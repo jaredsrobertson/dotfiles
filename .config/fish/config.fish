@@ -1,0 +1,45 @@
+# Fish Configuration
+source /usr/share/cachyos-fish-config/cachyos-config.fish
+
+# --- Editors ---
+set -gx EDITOR micro
+set -gx VISUAL "codium --wait"
+set -gx TERMINAL kitty
+set -gx BROWSER zen-browser
+
+# --- Path ---
+fish_add_path -g ~/.local/bin
+
+# --- Aliases ---
+alias ll='eza -la --icons --group-directories-first'
+alias lt='eza -la --icons --tree --level=2'
+alias cat='bat'
+alias grep='rg'
+alias du='dust'
+alias top='btop'
+
+# Dotfiles bare repo
+alias dotfiles='git --git-dir=$HOME/.dotfiles --work-tree=$HOME'
+
+# Quick config access
+alias hyprconf='micro ~/.config/hypr/hyprland.conf'
+alias kittyconf='micro ~/.config/kitty/kitty.conf'
+alias fishconf='micro ~/.config/fish/config.fish'
+
+# Theme
+alias theme='~/.local/bin/theme-switch'
+
+# --- Yazi wrapper (cd into directory on exit) ---
+function y
+    set tmp (mktemp -t "yazi-cwd.XXXXXX")
+    yazi $argv --cwd-file="$tmp"
+    if set cwd (cat -- "$tmp"); and [ -n "$cwd" ]; and [ "$cwd" != "$PWD" ]
+        cd -- "$cwd"
+    end
+    rm -f -- "$tmp"
+end
+
+# --- Greeting ---
+function fish_greeting
+    # Clean greeting — remove or customize
+end

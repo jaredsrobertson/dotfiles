@@ -1,0 +1,40 @@
+{
+  "name": "Gruvbox Dark",
+  "id": "gruvbox-dark",
+  "variant": "dark",
+  "colors": {
+    "bg":            "#282828",
+    "fg":            "#ebdbb2",
+    "cursor":        "#ebdbb2",
+    "selection_bg":  "#504945",
+    "selection_fg":  "#ebdbb2",
+    "accent":        "#d79921",
+    "accent_alt":    "#b8bb26",
+    "surface0":      "#1d2021",
+    "surface1":      "#282828",
+    "surface2":      "#3c3836",
+    "red":           "#cc241d",
+    "green":         "#98971a",
+    "yellow":        "#d79921",
+    "blue":          "#458588",
+    "magenta":       "#b16286",
+    "cyan":          "#689d6a",
+    "orange":        "#d65d0e",
+    "white":         "#ebdbb2",
+    "bright_black":  "#665c54",
+    "bright_red":    "#fb4934",
+    "bright_green":  "#b8bb26",
+    "bright_yellow": "#fabd2f",
+    "bright_blue":   "#83a598",
+    "bright_magenta":"#d3869b",
+    "bright_cyan":   "#8ec07c",
+    "bright_white":  "#fbf1c7"
+  },
+  "apps": {
+    "kitty_theme":  "Gruvbox Dark",
+    "codium_theme": "Gruvbox Dark Medium",
+    "gtk_theme":    "adw-gtk3-dark",
+    "icon_theme":   "Papirus-Dark",
+    "cursor_theme": "Bibata-Modern-Classic"
+  }
+}

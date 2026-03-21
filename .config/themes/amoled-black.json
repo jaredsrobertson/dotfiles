@@ -1,0 +1,41 @@
+{
+  "name": "AMOLED Black",
+  "id": "amoled-black",
+  "variant": "dark",
+  "_comment": "Accent is configurable. Override via: theme-switch amoled-black --accent '#00ffd5'",
+  "colors": {
+    "bg":            "#000000",
+    "fg":            "#e0e0e0",
+    "cursor":        "#ffffff",
+    "selection_bg":  "#1a1a2e",
+    "selection_fg":  "#ffffff",
+    "accent":        "#00ff88",
+    "accent_alt":    "#00cc6a",
+    "surface0":      "#0a0a0a",
+    "surface1":      "#121212",
+    "surface2":      "#1e1e1e",
+    "red":           "#ff5555",
+    "green":         "#00ff88",
+    "yellow":        "#ffff55",
+    "blue":          "#55aaff",
+    "magenta":       "#ff55ff",
+    "cyan":          "#55ffff",
+    "orange":        "#ffaa00",
+    "white":         "#ffffff",
+    "bright_black":  "#444444",
+    "bright_red":    "#ff6e6e",
+    "bright_green":  "#69ff9e",
+    "bright_yellow": "#ffff88",
+    "bright_blue":   "#88ccff",
+    "bright_magenta":"#ff88ff",
+    "bright_cyan":   "#88ffff",
+    "bright_white":  "#ffffff"
+  },
+  "apps": {
+    "kitty_theme":  "AMOLED Black",
+    "codium_theme": "Default Dark Modern",
+    "gtk_theme":    "adw-gtk3-dark",
+    "icon_theme":   "Papirus-Dark",
+    "cursor_theme": "Bibata-Modern-Classic"
+  }
+}

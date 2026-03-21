@@ -1,0 +1,40 @@
+{
+  "name": "Nord",
+  "id": "nord",
+  "variant": "dark",
+  "colors": {
+    "bg":            "#2e3440",
+    "fg":            "#d8dee9",
+    "cursor":        "#d8dee9",
+    "selection_bg":  "#434c5e",
+    "selection_fg":  "#d8dee9",
+    "accent":        "#88c0d0",
+    "accent_alt":    "#81a1c1",
+    "surface0":      "#242933",
+    "surface1":      "#2e3440",
+    "surface2":      "#3b4252",
+    "red":           "#bf616a",
+    "green":         "#a3be8c",
+    "yellow":        "#ebcb8b",
+    "blue":          "#81a1c1",
+    "magenta":       "#b48ead",
+    "cyan":          "#8fbcbb",
+    "orange":        "#d08770",
+    "white":         "#e5e9f0",
+    "bright_black":  "#4c566a",
+    "bright_red":    "#bf616a",
+    "bright_green":  "#a3be8c",
+    "bright_yellow": "#ebcb8b",
+    "bright_blue":   "#81a1c1",
+    "bright_magenta":"#b48ead",
+    "bright_cyan":   "#8fbcbb",
+    "bright_white":  "#eceff4"
+  },
+  "apps": {
+    "kitty_theme":  "Nord",
+    "codium_theme": "Nord",
+    "gtk_theme":    "adw-gtk3-dark",
+    "icon_theme":   "Papirus-Dark",
+    "cursor_theme": "Bibata-Modern-Classic"
+  }
+}

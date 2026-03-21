@@ -1,0 +1,40 @@
+{
+  "name": "Kanagawa",
+  "id": "kanagawa",
+  "variant": "dark",
+  "colors": {
+    "bg":            "#1f1f28",
+    "fg":            "#dcd7ba",
+    "cursor":        "#c8c093",
+    "selection_bg":  "#2d4f67",
+    "selection_fg":  "#c8c093",
+    "accent":        "#7e9cd8",
+    "accent_alt":    "#957fb8",
+    "surface0":      "#16161d",
+    "surface1":      "#1f1f28",
+    "surface2":      "#2a2a37",
+    "red":           "#c34043",
+    "green":         "#76946a",
+    "yellow":        "#c0a36e",
+    "blue":          "#7e9cd8",
+    "magenta":       "#957fb8",
+    "cyan":          "#7fb4ca",
+    "orange":        "#ffa066",
+    "white":         "#dcd7ba",
+    "bright_black":  "#54546d",
+    "bright_red":    "#e82424",
+    "bright_green":  "#98bb6c",
+    "bright_yellow": "#e6c384",
+    "bright_blue":   "#7fb4ca",
+    "bright_magenta":"#938aa9",
+    "bright_cyan":   "#a3d4d5",
+    "bright_white":  "#c8c093"
+  },
+  "apps": {
+    "kitty_theme":  "Kanagawa",
+    "codium_theme": "Kanagawa",
+    "gtk_theme":    "adw-gtk3-dark",
+    "icon_theme":   "Papirus-Dark",
+    "cursor_theme": "Bibata-Modern-Classic"
+  }
+}
