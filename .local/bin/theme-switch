@@ -8,6 +8,7 @@
 #   theme-switch <theme-id>   # Set specific theme (e.g. "tokyo-night")
 #   theme-switch <theme-id> --accent '#ff00ff'   # Override accent (AMOLED)
 #   theme-switch --status     # Print current theme without switching
+#   theme-switch --dry-run <theme-id>   # Preview what would be generated
 # =============================================================================
 set -euo pipefail
 
@@ -17,8 +18,12 @@ QS_GLOBALS="$HOME/.config/quickshell/globals"
 WALLPAPER_DIR="$HOME/.config/wallpapers"
 WALLPAPER_SOLID="/tmp/theme-wallpaper-solid.png"
 WALLPAPER_IMAGE="/tmp/theme-wallpaper-image.png"
-WALLPAPER_MODE_FILE="/tmp/theme-wallpaper-mode"
+WALLPAPER_LINK="/tmp/theme-wallpaper.png"
 COMPOSE_SCRIPT="$HOME/.config/scripts/wallpaper-compose.py"
+
+# Persistent state directory (survives reboot)
+STATE_DIR="$HOME/.local/state/quickshell"
+WALLPAPER_MODE_FILE="$STATE_DIR/wallpaper-mode"
 
 # Monitor dimensions for wallpaper generation
 MONITOR_W=2560
@@ -34,6 +39,12 @@ THEMES=(
     "kanagawa"
     "everforest-dark"
 )
+
+# ---------------------------------------------------------------------------
+# Flags
+# ---------------------------------------------------------------------------
+
+DRY_RUN=false
 
 # ---------------------------------------------------------------------------
 # Dependency checks
@@ -96,8 +107,23 @@ read_json_field() {
 ACCENT_OVERRIDE=""
 TARGET=""
 
+# Parse --dry-run from any position
+POSITIONAL=()
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) DRY_RUN=true ;;
+        *) POSITIONAL+=("$arg") ;;
+    esac
+done
+set -- "${POSITIONAL[@]+"${POSITIONAL[@]}"}"
+
 case "${1:-}" in
     "")
+        if $DRY_RUN; then
+            echo "Error: --dry-run requires a theme target" >&2
+            echo "Usage: theme-switch --dry-run <theme-id>" >&2
+            exit 1
+        fi
         if ! command -v rofi &>/dev/null; then
             echo "Error: rofi not found (needed for picker mode)" >&2
             echo "Usage: theme-switch <theme-id> to switch directly" >&2
@@ -125,7 +151,8 @@ case "${1:-}" in
         if [[ -f "$THEME_FILE" ]]; then
             NAME=$(jq -r '.name' "$THEME_FILE")
             MODE=$(cat "$WALLPAPER_MODE_FILE" 2>/dev/null || echo "solid")
-            echo "$NAME ($CURRENT) [wallpaper: $MODE]"
+            TRANSP=$(cat "$STATE_DIR/transparency-mode" 2>/dev/null || echo "solid")
+            echo "$NAME ($CURRENT) [wallpaper: $MODE, transparency: $TRANSP]"
         else
             echo "$CURRENT"
         fi
@@ -204,7 +231,48 @@ gtk_theme=$(read_json_field '.apps.gtk_theme')
 icon_theme=$(read_json_field '.apps.icon_theme')
 cursor_theme=$(read_json_field '.apps.cursor_theme')
 
+# ---------------------------------------------------------------------------
+# Dry-run: print summary and exit
+# ---------------------------------------------------------------------------
+
+if $DRY_RUN; then
+    echo "=== Dry Run: $THEME_NAME ($THEME_ID) ==="
+    echo ""
+    echo "Colors:"
+    echo "  bg=$bg  fg=$fg  accent=$accent"
+    echo "  accent_alt=$accent_alt  red=$red  green=$green"
+    echo "  yellow=$yellow  blue=$blue  magenta=$magenta  cyan=$cyan"
+    echo "  surface0=$surface0  surface1=$surface1  surface2=$surface2"
+    [[ -n "$ACCENT_OVERRIDE" ]] && echo "  (accent overridden to $ACCENT_OVERRIDE)"
+    echo ""
+    echo "Would write:"
+    echo "  $QS_GLOBALS/Theme.qml          (QuickShell palette)"
+    echo "  ~/.config/hypr/theme/colors.conf        (Hyprland colors)"
+    echo "  ~/.config/hypr/theme/hyprlock-colors.conf (Lock screen)"
+    echo "  ~/.config/kitty/current-theme.conf       (Kitty: $kitty_theme)"
+    echo "  ~/.config/rofi/colors.rasi               (Rofi)"
+    echo "  ~/.config/mako/config                    (Notifications)"
+    echo "  $WALLPAPER_SOLID                         (Solid wallpaper)"
+    WALLPAPER_SOURCE="$WALLPAPER_DIR/$WALLPAPER_NAME"
+    if [[ -n "$WALLPAPER_NAME" && "$WALLPAPER_NAME" != "null" && -f "$WALLPAPER_SOURCE" ]]; then
+        echo "  $WALLPAPER_IMAGE                         (Composed wallpaper from $WALLPAPER_NAME)"
+    else
+        echo "  (no image wallpaper — source not found)"
+    fi
+    echo "  $WALLPAPER_LINK → active wallpaper       (Symlink for hyprlock)"
+    echo ""
+    echo "Would reload: hyprctl, kitty, mako, gsettings, VSCodium ($codium_theme), swww"
+    echo "Would restore: transparency mode from $STATE_DIR/transparency-mode"
+    echo "Would update: login screen (ReGreet CSS + wallpaper via sudo)"
+    echo ""
+    echo "Apps: GTK=$gtk_theme  Icons=$icon_theme  Cursor=$cursor_theme"
+    exit 0
+fi
+
 echo "Switching to: $THEME_NAME"
+
+# Ensure persistent state directory exists
+mkdir -p "$STATE_DIR"
 
 # ---------------------------------------------------------------------------
 # 1. Save state
@@ -395,8 +463,7 @@ cat > "$HOME/.config/hypr/theme/hyprlock-colors.conf" << LOCKEOF
 LOCKEOF
 
 # ---------------------------------------------------------------------------
-
-# 9. Generate wallpapers and apply
+# 8. Generate wallpapers and apply
 # ---------------------------------------------------------------------------
 
 # Ensure swww is running
@@ -429,7 +496,7 @@ else
     rm -f "$WALLPAPER_IMAGE"
 fi
 
-# Read user's wallpaper mode preference
+# Read user's wallpaper mode preference (persisted across reboots)
 WP_MODE=$(cat "$WALLPAPER_MODE_FILE" 2>/dev/null || echo "solid")
 
 # Apply wallpaper based on preference
@@ -440,22 +507,31 @@ if [[ "$WP_MODE" == "image" && "$HAS_IMAGE" == true ]]; then
             --transition-type fade \
             --transition-duration 0.5 \
             --transition-fps 60 &
+        ln -sf "$WALLPAPER_IMAGE" "$WALLPAPER_LINK"
     else
         swww img "$WALLPAPER_SOLID" \
             --transition-type fade \
             --transition-duration 0.5 \
             --transition-fps 60 &
         echo "solid" > "$WALLPAPER_MODE_FILE"
+        ln -sf "$WALLPAPER_SOLID" "$WALLPAPER_LINK"
     fi
 else
     swww img "$WALLPAPER_SOLID" \
         --transition-type fade \
         --transition-duration 0.5 \
         --transition-fps 60 &
+    ln -sf "$WALLPAPER_SOLID" "$WALLPAPER_LINK"
+fi
+
+# Wait for compose to finish even if we're in solid mode (prevents race if user
+# immediately toggles to image mode via wallpaper-toggle.sh)
+if [[ "$HAS_IMAGE" == true ]]; then
+    wait "$COMPOSE_PID" 2>/dev/null || true
 fi
 
 # ---------------------------------------------------------------------------
-# 10. Reload running applications
+# 9. Reload running applications
 # ---------------------------------------------------------------------------
 
 hyprctl reload &>/dev/null &
@@ -471,6 +547,119 @@ CODIUM_SETTINGS="$HOME/.config/VSCodium/User/settings.json"
 if [[ -f "$CODIUM_SETTINGS" ]]; then
     tmp=$(mktemp)
     jq --arg theme "$codium_theme" '.["workbench.colorTheme"] = $theme' "$CODIUM_SETTINGS" > "$tmp" && mv "$tmp" "$CODIUM_SETTINGS"
+fi
+
+# ---------------------------------------------------------------------------
+# 10. Update login screen (ReGreet)
+# ---------------------------------------------------------------------------
+# Generates CSS and copies wallpaper to greeter-accessible paths via sudo helper
+
+GREETER_CSS="/tmp/regreet-theme.css"
+GREETER_SCRIPT="$HOME/.config/scripts/update-greeter.sh"
+
+if [[ -x "$GREETER_SCRIPT" ]]; then
+    cat > "$GREETER_CSS" << CSSEOF
+/* Auto-generated by theme-switch — do not edit manually */
+/* Active theme: $THEME_NAME */
+
+window {
+    background-color: ${bg};
+}
+
+box#body {
+    border-radius: 12px;
+    padding: 24px;
+    background-color: alpha(${bg}, 0.85);
+    border: 1px solid alpha(${fg}, 0.15);
+}
+
+entry {
+    border-radius: 8px;
+    padding: 8px 12px;
+    background-color: ${surface2};
+    color: ${fg};
+    caret-color: ${accent};
+    border: 1px solid alpha(${fg}, 0.15);
+    font-family: "JetBrainsMono Nerd Font";
+    font-size: 14px;
+}
+
+entry:focus {
+    border-color: ${accent};
+}
+
+button {
+    border-radius: 8px;
+    padding: 8px 16px;
+    background-color: ${surface2};
+    color: ${fg};
+    font-family: "JetBrainsMono Nerd Font";
+    font-size: 13px;
+}
+
+button:hover {
+    background-color: alpha(${fg}, 0.08);
+}
+
+button.suggested-action {
+    background-color: ${accent};
+    color: ${bg};
+    font-weight: bold;
+}
+
+button.suggested-action:hover {
+    background-color: lighter(${accent});
+}
+
+button.destructive-action {
+    background-color: ${red};
+    color: ${bg};
+}
+
+label {
+    color: ${fg};
+    font-family: "JetBrainsMono Nerd Font";
+}
+
+label.time {
+    font-size: 64px;
+    font-weight: bold;
+    color: ${fg};
+}
+
+label.date {
+    font-size: 16px;
+    color: alpha(${fg}, 0.5);
+}
+
+combobox button {
+    background-color: ${surface2};
+    color: ${fg};
+    border-radius: 8px;
+}
+CSSEOF
+
+    # Determine which wallpaper to send to greeter
+    GREETER_WP="$WALLPAPER_SOLID"
+    if [[ "$WP_MODE" == "image" && -f "$WALLPAPER_IMAGE" ]]; then
+        GREETER_WP="$WALLPAPER_IMAGE"
+    fi
+
+    # Update greeter files (requires sudo — passwordless via sudoers rule)
+    sudo "$GREETER_SCRIPT" "$GREETER_CSS" "$GREETER_WP" 2>/dev/null || true
+    rm -f "$GREETER_CSS"
+fi
+
+# ---------------------------------------------------------------------------
+# 11. Restore transparency settings
+# ---------------------------------------------------------------------------
+# hyprctl reload resets decoration settings to appearance.conf defaults (solid).
+# If the user had blur/glass active, re-apply it after a brief delay to ensure
+# hyprctl reload has completed.
+
+TRANSP_MODE=$(cat "$STATE_DIR/transparency-mode" 2>/dev/null || echo "solid")
+if [[ "$TRANSP_MODE" != "solid" ]]; then
+    (sleep 0.3 && ~/.config/scripts/transparency-toggle.sh apply) &>/dev/null &
 fi
 
 echo "Done: $THEME_NAME applied."

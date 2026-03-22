@@ -21,10 +21,10 @@ Column {
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter
         }
-        Text { text: "·"; color: Theme.fgAlpha(0.25); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
+        Text { text: "·"; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
         Text {
             text: SystemState.isCharging ? "Charging" : "On battery"
-            color: Theme.fgAlpha(0.4); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
             anchors.verticalCenter: parent.verticalCenter
         }
     }
@@ -41,7 +41,7 @@ Column {
             Rectangle {
                 required property var modelData; required property int index
                 width: Math.floor((parent.width - 8) / 3) + (index === 2 ? (parent.width - 8) % 3 : 0); height: 30; radius: 6
-                color: SystemState.powerProfile === modelData.value ? Theme.accentAlpha(0.2) : Theme.fgAlpha(0.06)
+                color: SystemState.powerProfile === modelData.value ? Theme.accentAlpha(Config.alphaActiveButton) : Theme.fgAlpha(Config.alphaHover)
                 border.color: SystemState.powerProfile === modelData.value ? Theme.accent : "transparent"; border.width: 1
                 Text {
                     anchors.centerIn: parent; text: modelData.label

@@ -5,15 +5,17 @@
 # Usage:
 #   transparency-toggle.sh global    # Cycle all windows: solid → blur → glass → solid
 #   transparency-toggle.sh window    # Cycle focused window: solid → blur → glass → solid
+#   transparency-toggle.sh apply     # Re-apply current global mode (used after hyprctl reload)
 #
-# Note: Per-window overrides persist until that window is individually cycled
-# back to solid. Switching global mode affects all windows WITHOUT per-window
-# overrides. This is by design — it lets you make specific windows opaque
-# while the rest follow the global setting.
+# Global mode persists across reboots via ~/.local/state/quickshell/
+# Per-window overrides are session-scoped (/tmp, cleared on reboot)
 # =============================================================================
 
-GLOBAL_STATE="/tmp/hypr-transparency-global"
+STATE_DIR="$HOME/.local/state/quickshell"
+GLOBAL_STATE="$STATE_DIR/transparency-mode"
 WINDOW_STATES="/tmp/hypr-transparency-windows"
+
+mkdir -p "$STATE_DIR"
 
 next_mode() {
     local current="$1"
@@ -70,11 +72,11 @@ apply_window() {
             ;;
         blur)
             hyprctl dispatch setprop active opaque 0
-            hyprctl dispatch setprop active opacity 0.88 override 0.78 override 1.0 override
+            hyprctl dispatch setprop active opacity 0.90 override 0.80 override 1.0 override
             ;;
         glass)
             hyprctl dispatch setprop active opaque 0
-            hyprctl dispatch setprop active opacity 0.92 override 0.84 override 1.0 override
+            hyprctl dispatch setprop active opacity 0.94 override 0.86 override 1.0 override
             ;;
     esac
 }
@@ -85,7 +87,7 @@ case "${1:-global}" in
         NEXT=$(next_mode "$CURRENT")
         apply_global "$NEXT"
         echo "$NEXT" > "$GLOBAL_STATE"
-        # Clear per-window state file so note below stays accurate
+        # Clear per-window state file
         rm -f "$WINDOW_STATES"
         notify_mode "$NEXT" "Global"
         ;;
@@ -114,8 +116,16 @@ case "${1:-global}" in
         CLASS=$(hyprctl activewindow -j | jq -r '.class' 2>/dev/null | head -c 20)
         notify_mode "$NEXT" "$CLASS"
         ;;
+    apply)
+        # Silent re-apply of current global mode (no notification, no mode change)
+        # Used after hyprctl reload or on boot to restore transparency settings
+        CURRENT=$(cat "$GLOBAL_STATE" 2>/dev/null || echo "solid")
+        if [[ "$CURRENT" != "solid" ]]; then
+            apply_global "$CURRENT"
+        fi
+        ;;
     *)
-        echo "Usage: transparency-toggle.sh {global|window}" >&2
+        echo "Usage: transparency-toggle.sh {global|window|apply}" >&2
         exit 1
         ;;
 esac

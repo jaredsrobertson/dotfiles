@@ -46,7 +46,6 @@ Item {
             }
         }
         onExited: function(exitCode, exitStatus) {
-            // playerctl returns non-zero when no players found — hide media widget
             if (exitCode !== 0) root.mediaActive = false;
         }
     }
@@ -68,7 +67,6 @@ Item {
         }
     }
 
-    // Event-driven: playerctl --follow fires on any MPRIS event
     Process {
         id: followProcess
         command: ["playerctl", "status", "--follow"]
@@ -82,7 +80,6 @@ Item {
             }
         }
         onExited: function(exitCode, exitStatus) {
-            // playerctl --follow exits when last player disappears — retry after delay
             if (root.playerctlAvailable) retryTimer.start();
             root.mediaActive = false;
         }
@@ -106,7 +103,6 @@ Item {
         }
     }
 
-    // Retry follow processes after they exit (player closed, will reattach when new player starts)
     Timer {
         id: retryTimer; interval: 5000; repeat: false
         onTriggered: {
@@ -132,15 +128,15 @@ Item {
 
         Text {
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeSmall
-            color: Theme.fgAlpha(0.7); text: "󰒮"
-            anchors.verticalCenter: parent.verticalCenter
+            color: Theme.fgAlpha(Config.alphaBarIcon)
+            anchors.verticalCenter: parent.verticalCenter; text: "󰒮"
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: prevProcess.running = true }
         }
 
         Text {
             font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeSmall
-            color: Theme.fgAlpha(0.7); text: "󰒭"
-            anchors.verticalCenter: parent.verticalCenter
+            color: Theme.fgAlpha(Config.alphaBarIcon)
+            anchors.verticalCenter: parent.verticalCenter; text: "󰒭"
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: nextProcess.running = true }
         }
 

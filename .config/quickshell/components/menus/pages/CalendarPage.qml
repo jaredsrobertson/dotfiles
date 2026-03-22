@@ -46,13 +46,13 @@ Column {
         text: calRoot.todayLabel; color: Theme.accent
         font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
     }
-    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(0.08) }
+    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
 
     // --- Month Navigation ---
     Row {
         width: parent.width
         Text {
-            text: "󰅁"; color: Theme.fgAlpha(0.5); font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize; width: 24
+            text: "󰅁"; color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize; width: 24
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: calRoot.prevMonth() }
         }
         Text {
@@ -62,7 +62,7 @@ Column {
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: calRoot.resetToToday() }
         }
         Text {
-            text: "󰅂"; color: Theme.fgAlpha(0.5); font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize; width: 24; horizontalAlignment: Text.AlignRight
+            text: "󰅂"; color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize; width: 24; horizontalAlignment: Text.AlignRight
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: calRoot.nextMonth() }
         }
     }
@@ -78,7 +78,7 @@ Column {
             model: ["Mo","Tu","We","Th","Fr","Sa","Su"]
             Text {
                 width: calGrid.cellW; height: 24; text: modelData
-                color: Theme.fgAlpha(0.4); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
+                color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             }
         }
@@ -90,7 +90,7 @@ Column {
                 property int dayNum: calRoot.calendarDays[index] || 0
                 property bool isToday: dayNum === SystemState.todayDate && calRoot.viewMonth === SystemState.todayMonth && calRoot.viewYear === SystemState.todayYear
                 width: calGrid.cellW; height: 34; radius: 6
-                color: isToday ? Theme.accentAlpha(0.2) : "transparent"
+                color: isToday ? Theme.accentAlpha(Config.alphaActiveButton) : "transparent"
                 Text {
                     anchors.centerIn: parent
                     text: dayNum > 0 ? dayNum.toString() : ""

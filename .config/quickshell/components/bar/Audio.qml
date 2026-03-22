@@ -11,7 +11,7 @@ Item {
     Text {
         id: iconText; anchors.centerIn: parent
         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeIcon
-        color: SystemState.isMuted ? (Theme.red || "#ff5555") : (Theme.fg || "#ffffff")
+        color: SystemState.isMuted ? Theme.red : Theme.fgAlpha(Config.alphaBarIcon)
         text: SystemState.isMuted ? "󰝟" : "󰓃"
     }
 

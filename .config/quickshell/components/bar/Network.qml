@@ -12,7 +12,7 @@ Item {
         id: iconText; anchors.centerIn: parent
         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeIcon
         text: SystemState.wifiState === "connected" ? "󰤨" : "󰤭"
-        color: SystemState.wifiState === "connected" ? (Theme.fg || "#ffffff") : (Theme.red || "#ff5555")
+        color: SystemState.wifiState === "connected" ? Theme.fgAlpha(Config.alphaBarIcon) : Theme.red
     }
 
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: openProcess.running = true }

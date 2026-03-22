@@ -43,6 +43,10 @@ PanelWindow {
         spacing: 12
         rightPadding: 8
 
+        Tray {
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
         Audio {
             anchors.verticalCenter: parent.verticalCenter
         }

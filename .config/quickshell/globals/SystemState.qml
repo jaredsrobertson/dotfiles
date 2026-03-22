@@ -43,4 +43,7 @@ QtObject {
         todayMonth = now.getMonth() + 1;
         todayYear = now.getFullYear();
     }
+
+    // --- Notification History (populated by shell.qml from notification-logger.py output) ---
+    property var notifications: []
 }

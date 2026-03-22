@@ -11,7 +11,7 @@ Item {
     Text {
         id: icon; anchors.centerIn: parent
         font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeIcon
-        color: Theme.fgAlpha(0.7); text: "󰍜"
+        color: Theme.fgAlpha(Config.alphaBarIcon); text: "󰍜"
     }
 
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: openProcess.running = true }

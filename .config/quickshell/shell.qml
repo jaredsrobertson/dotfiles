@@ -9,6 +9,25 @@ import "components/osd"
 ShellRoot {
     property bool barVisible: true
     property bool menuVisible: false
+    property string menuPage: "all"
+
+    // Preserve UI state across QuickShell hot-reloads (theme switches write Theme.qml → full reload)
+    PersistentProperties {
+        id: persist
+        reloadableId: "shellState"
+
+        property bool pMenuVisible: menuVisible
+        property string pMenuPage: menuPage
+    }
+
+    Component.onCompleted: {
+        // Restore persisted state after reload
+        menuVisible = persist.pMenuVisible;
+        menuPage = persist.pMenuPage;
+        menu.currentPage = menuPage;
+        readBarPosition.running = true;
+        detectWifiDevice.running = true;
+    }
 
     Bar { visible: barVisible }
 
@@ -19,6 +38,27 @@ ShellRoot {
 
     Osd { id: osdPopup }
     Process { id: themeProcess }
+
+    // =========================================================================
+    // Persistent State — bar position
+    // =========================================================================
+
+    Process {
+        id: readBarPosition
+        command: ["bash", "-c", "cat $HOME/.local/state/quickshell/bar-position 2>/dev/null || echo top"]
+        stdout: SplitParser {
+            onRead: message => {
+                let pos = message.trim();
+                if (pos === "top" || pos === "bottom") Config.barPosition = pos;
+            }
+        }
+    }
+
+    Process {
+        id: writeBarPosition
+        property string pos: "top"
+        command: ["bash", "-c", "mkdir -p $HOME/.local/state/quickshell && echo " + pos + " > $HOME/.local/state/quickshell/bar-position"]
+    }
 
     // =========================================================================
     // Centralized System Monitors — write to SystemState singleton
@@ -39,10 +79,10 @@ ShellRoot {
                 fetchWifiDetails.running = true;
                 fetchPowerProfile.running = true;
                 fetchRadioStatus.running = true;
+                fetchNotifications.running = true;
             }
         }
     }
-    Component.onCompleted: detectWifiDevice.running = true
 
     // --- Audio monitoring ---
     Process {
@@ -103,7 +143,7 @@ ShellRoot {
     }
     Process {
         id: fetchWifiDetails
-        command: ["bash", "-c", "nmcli -t -f SIGNAL device wifi list ifname " + SystemState.wifiDevice + " 2>/dev/null | head -1 && ip -4 -o addr show " + SystemState.wifiDevice + " 2>/dev/null | awk '{print $4}' | cut -d/ -f1"]
+        command: ["bash", "-c", "nmcli -t -f SIGNAL,ACTIVE device wifi list ifname " + SystemState.wifiDevice + " 2>/dev/null | grep ':yes$' | cut -d: -f1 | head -1 && ip -4 -o addr show " + SystemState.wifiDevice + " 2>/dev/null | awk '{print $4}' | cut -d/ -f1"]
         stdout: StdioCollector {
             onStreamFinished: {
                 let lines = text.trim().split('\n');
@@ -144,14 +184,50 @@ ShellRoot {
         stdout: SplitParser { onRead: message => { SystemState.powerProfile = message.trim() } }
     }
 
+    // --- Notification history (reads from notification-logger.py JSON output) ---
+    Process {
+        id: fetchNotifications
+        command: ["cat", "/tmp/notification-history.json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let parsed = JSON.parse(text);
+                    // Newest first, cap at 25
+                    SystemState.notifications = parsed.slice(-25).reverse();
+                } catch (e) {
+                    SystemState.notifications = [];
+                }
+            }
+        }
+        onExited: function(exitCode, exitStatus) {
+            if (exitCode !== 0) SystemState.notifications = [];
+        }
+    }
+
     // =========================================================================
     // Battery Notifications
     // =========================================================================
 
+    property int lastNotifiedThreshold: -1
+
     Timer { interval: 60000; running: true; repeat: true; onTriggered: {
         let level = SystemState.battPercent;
-        if (level > 0 && level <= 15) { batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery", "Battery Critical", level + "% remaining"]; batteryNotify.running = true; }
-        else if (level > 15 && level <= 25) { batteryNotify.command = ["notify-send", "--app-name=Battery", "Battery Low", level + "% remaining"]; batteryNotify.running = true; }
+
+        // Reset when charging or above 30%
+        if (SystemState.isCharging || level > 30) {
+            lastNotifiedThreshold = -1;
+            return;
+        }
+
+        if (level > 0 && level <= 15 && lastNotifiedThreshold !== 15) {
+            batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery", "Battery Critical", level + "% remaining"];
+            batteryNotify.running = true;
+            lastNotifiedThreshold = 15;
+        } else if (level > 15 && level <= 25 && lastNotifiedThreshold !== 25) {
+            batteryNotify.command = ["notify-send", "--app-name=Battery", "Battery Low", level + "% remaining"];
+            batteryNotify.running = true;
+            lastNotifiedThreshold = 25;
+        }
     }}
     Process { id: batteryNotify }
 
@@ -160,21 +236,13 @@ ShellRoot {
     // =========================================================================
 
     Timer {
-        id: midnightTimer
-        interval: {
-            let now = new Date();
-            let midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
-            return midnight.getTime() - now.getTime();
-        }
-        running: true
-        repeat: false
+        interval: 60000; running: true; repeat: true
         onTriggered: {
-            SystemState.refreshToday();
-            // Re-arm for next midnight
             let now = new Date();
-            let next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
-            interval = next.getTime() - now.getTime();
-            running = true;
+            if (now.getDate() !== SystemState.todayDate ||
+                now.getMonth() + 1 !== SystemState.todayMonth) {
+                SystemState.refreshToday();
+            }
         }
     }
 
@@ -186,8 +254,14 @@ ShellRoot {
         target: "shell"
 
         function toggleBar(): void { barVisible = !barVisible }
-        function toggleBarPosition(): void { barVisible = false; Config.toggleBarPosition(); barRepositionTimer.start(); }
-        function cycleTransparency(): void { Config.cycleTransparency() }
+        function toggleBarPosition(): void {
+            barVisible = false;
+            Config.toggleBarPosition();
+            // Persist to disk
+            writeBarPosition.pos = Config.barPosition;
+            writeBarPosition.running = true;
+            barRepositionTimer.start();
+        }
         function cycleTheme(): void { themeProcess.command = ["bash", "-c", "theme-switch next"]; themeProcess.running = true; }
 
         function openMenu(page: string): void {
@@ -195,8 +269,10 @@ ShellRoot {
                 menuVisible = false;
             } else if (menuVisible) {
                 menu.setPage(page);
+                menuPage = page;
             } else {
                 menu.currentPage = page;
+                menuPage = page;
                 menuVisible = true;
             }
         }
@@ -208,6 +284,7 @@ ShellRoot {
                 menuVisible = false;
             } else {
                 menu.currentPage = "all";
+                menuPage = "all";
                 menuVisible = true;
             }
         }
@@ -230,6 +307,7 @@ ShellRoot {
         function refreshBrightness(): void { fetchBrightness.running = true }
         function refreshWifi(): void { fetchWifiState.running = true; fetchWifiDetails.running = true; fetchRadioStatus.running = true }
         function refreshPowerProfile(): void { fetchPowerProfile.running = true }
+        function refreshNotifications(): void { fetchNotifications.running = true }
     }
 
     Timer { id: barRepositionTimer; interval: 50; repeat: false; onTriggered: barVisible = true }

@@ -10,23 +10,31 @@ Column {
     // --- Volume ---
     Column {
         width: parent.width; spacing: 6
-        Row {
-            width: parent.width
+        Item {
+            width: parent.width; height: vpVolIcon.implicitHeight
             Text {
+                id: vpVolIcon
                 text: SystemState.isMuted ? "󰝟" : "󰓃"
                 color: SystemState.isMuted ? Theme.red : Theme.fg
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
+                anchors.verticalCenter: parent.verticalCenter
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: toggleMuteProcess.running = true }
             }
-            Item { width: 8; height: 1 }
-            Text { text: "Volume"; color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
-            Item { width: parent.width - 130; height: 1 }
-            Text { text: SystemState.volume + "%"; color: Theme.fgAlpha(0.4); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
+            Text {
+                id: vpVolLabel; text: "Volume"; color: Theme.fg
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.left: vpVolIcon.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: vpVolValue; text: SystemState.volume + "%"; color: Theme.fgAlpha(Config.alphaMeta)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            }
         }
         Item {
             width: parent.width; height: 18
             Rectangle {
-                anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3; color: Theme.fgAlpha(0.12)
+                anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3; color: Theme.fgAlpha(Config.alphaTrack)
                 Rectangle { width: parent.width * (Math.min(SystemState.volume, 100) / 100); height: parent.height; radius: 3; color: SystemState.isMuted ? Theme.red : Theme.accent; Behavior on width { NumberAnimation { duration: 100 } } }
             }
             MouseArea {
@@ -43,18 +51,28 @@ Column {
     // --- Brightness ---
     Column {
         width: parent.width; spacing: 6
-        Row {
-            width: parent.width
-            Text { text: "󰃠"; color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize }
-            Item { width: 8; height: 1 }
-            Text { text: "Brightness"; color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
-            Item { width: parent.width - 140; height: 1 }
-            Text { text: SystemState.brightness + "%"; color: Theme.fgAlpha(0.4); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
+        Item {
+            width: parent.width; height: vpBrightIcon.implicitHeight
+            Text {
+                id: vpBrightIcon; text: "󰃠"; color: Theme.fg
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: vpBrightLabel; text: "Brightness"; color: Theme.fg
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.left: vpBrightIcon.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: vpBrightValue; text: SystemState.brightness + "%"; color: Theme.fgAlpha(Config.alphaMeta)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            }
         }
         Item {
             width: parent.width; height: 18
             Rectangle {
-                anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3; color: Theme.fgAlpha(0.12)
+                anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3; color: Theme.fgAlpha(Config.alphaTrack)
                 Rectangle { width: parent.width * (SystemState.brightness / 100); height: parent.height; radius: 3; color: Theme.yellow; Behavior on width { NumberAnimation { duration: 100 } } }
             }
             MouseArea {

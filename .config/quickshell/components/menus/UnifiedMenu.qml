@@ -34,11 +34,10 @@ PanelWindow {
 
     onVisibleChanged: {
         if (visible) {
-            // Refresh state when menu opens
             refreshIpc.running = true;
         }
     }
-    Process { id: refreshIpc; command: ["bash", "-c", "quickshell ipc call shell refreshVolume && quickshell ipc call shell refreshBrightness && quickshell ipc call shell refreshWifi && quickshell ipc call shell refreshPowerProfile"] }
+    Process { id: refreshIpc; command: ["bash", "-c", "quickshell ipc call shell refreshVolume && quickshell ipc call shell refreshBrightness && quickshell ipc call shell refreshWifi && quickshell ipc call shell refreshPowerProfile && quickshell ipc call shell refreshNotifications"] }
 
     onCurrentPageChanged: {
         pageLoader.source = getPageSource(currentPage);
@@ -50,6 +49,7 @@ PanelWindow {
             case "wifi":     return "pages/WifiPage.qml";
             case "battery":  return "pages/BatteryPage.qml";
             case "calendar": return "pages/CalendarPage.qml";
+            case "tray":     return "pages/TrayPage.qml";
             default:         return "pages/AllPage.qml";
         }
     }
@@ -58,7 +58,7 @@ PanelWindow {
     Rectangle {
         anchors.fill: parent
         color: Theme.bgAlpha(Config.menuOpacity)
-        border.color: Theme.fgAlpha(0.15)
+        border.color: Theme.fgAlpha(Config.alphaBorder)
         border.width: 1
         radius: 8
 
