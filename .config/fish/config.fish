@@ -1,5 +1,9 @@
 # Fish Configuration
-source /usr/share/cachyos-fish-config/cachyos-config.fish
+
+# CachyOS defaults — sourced first so user overrides below always win
+if test -f /usr/share/cachyos-fish-config/cachyos-config.fish
+    source /usr/share/cachyos-fish-config/cachyos-config.fish
+end
 
 # --- Editors ---
 set -gx EDITOR micro

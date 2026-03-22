@@ -2,6 +2,7 @@
   "name": "Gruvbox Dark",
   "id": "gruvbox-dark",
   "variant": "dark",
+  "wallpaper": "cloud2.jpg",
   "colors": {
     "bg":            "#282828",
     "fg":            "#ebdbb2",

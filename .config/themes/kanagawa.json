@@ -2,6 +2,7 @@
   "name": "Kanagawa",
   "id": "kanagawa",
   "variant": "dark",
+  "wallpaper": "fiji.jpg",
   "colors": {
     "bg":            "#1f1f28",
     "fg":            "#dcd7ba",
@@ -32,7 +33,7 @@
   },
   "apps": {
     "kitty_theme":  "Kanagawa",
-    "codium_theme": "Kanagawa",
+    "codium_theme": "Kanagawa Wave",
     "gtk_theme":    "adw-gtk3-dark",
     "icon_theme":   "Papirus-Dark",
     "cursor_theme": "Bibata-Modern-Classic"

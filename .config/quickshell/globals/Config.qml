@@ -9,34 +9,21 @@ QtObject {
     // Bar position: "top" or "bottom" — toggled via IPC
     property string barPosition: "top"
 
-    // Transparency mode for panels/menus: "blur", "glass", or "opaque"
-    //   blur   = bg color with opacity + compositor blur behind
-    //   glass  = slightly lighter bg with high opacity
-    //   opaque = solid bg color, no transparency
-    property string transparencyMode: "opaque"
-
-    // Opacity values per transparency mode
-    readonly property real barOpacity: {
-        if (transparencyMode === "blur") return 0.65
-        if (transparencyMode === "glass") return 0.85
-        return 1.0
-    }
-
-    readonly property real menuOpacity: {
-        if (transparencyMode === "blur") return 0.75
-        if (transparencyMode === "glass") return 0.90
-        return 1.0
-    }
-
-    readonly property real osdOpacity: {
-        if (transparencyMode === "blur") return 0.80
-        if (transparencyMode === "glass") return 0.92
-        return 1.0
-    }
+    // Panel opacity (fixed — window transparency is handled by Hyprland)
+    readonly property real barOpacity: 1.0
+    readonly property real menuOpacity: 1.0
+    readonly property real osdOpacity: 1.0
 
     // Bar dimensions
     readonly property int barHeight: 22
     readonly property int barMargin: 4
+
+    // Menu layout
+    readonly property int menuWidth: 330
+    readonly property int menuPadding: 14
+    readonly property int menuHeaderSize: 16
+    readonly property int menuTextSize: 14
+    readonly property int menuIconSize: 16
 
     // Animation durations (ms)
     readonly property int animFast: 120
@@ -49,12 +36,5 @@ QtObject {
     // Bar position toggle
     function toggleBarPosition() {
         barPosition = (barPosition === "top") ? "bottom" : "top"
-    }
-
-    // Transparency mode cycle
-    function cycleTransparency() {
-        if (transparencyMode === "opaque") transparencyMode = "blur"
-        else if (transparencyMode === "blur") transparencyMode = "glass"
-        else transparencyMode = "opaque"
     }
 }

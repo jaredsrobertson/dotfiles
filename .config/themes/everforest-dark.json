@@ -2,6 +2,7 @@
   "name": "Everforest Dark",
   "id": "everforest-dark",
   "variant": "dark",
+  "wallpaper": "ani_forest.jpg",
   "colors": {
     "bg":            "#2d353b",
     "fg":            "#d3c6aa",

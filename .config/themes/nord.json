@@ -2,6 +2,7 @@
   "name": "Nord",
   "id": "nord",
   "variant": "dark",
+  "wallpaper": "bw_mtn.jpg",
   "colors": {
     "bg":            "#2e3440",
     "fg":            "#d8dee9",

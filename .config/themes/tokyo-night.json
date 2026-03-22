@@ -2,6 +2,7 @@
   "name": "Tokyo Night",
   "id": "tokyo-night",
   "variant": "dark",
+  "wallpaper": "ani_landscape.jpg",
   "colors": {
     "bg":            "#1a1b26",
     "fg":            "#a9b1d6",

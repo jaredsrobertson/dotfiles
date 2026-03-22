@@ -3,6 +3,7 @@
   "id": "amoled-black",
   "variant": "dark",
   "_comment": "Accent is configurable. Override via: theme-switch amoled-black --accent '#00ffd5'",
+  "wallpaper": "moon.jpg",
   "colors": {
     "bg":            "#000000",
     "fg":            "#e0e0e0",

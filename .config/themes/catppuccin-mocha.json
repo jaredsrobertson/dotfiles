@@ -2,6 +2,7 @@
   "name": "Catppuccin Mocha",
   "id": "catppuccin-mocha",
   "variant": "dark",
+  "wallpaper": "sunset_ani.jpg",
   "colors": {
     "bg":            "#1e1e2e",
     "fg":            "#cdd6f4",
