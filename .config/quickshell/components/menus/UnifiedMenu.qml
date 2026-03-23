@@ -21,10 +21,11 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
     implicitWidth: Config.menuWidth
-    implicitHeight: pageLoader.item ? pageLoader.item.height + 2 * Config.menuPadding : 100
+    implicitHeight: 600
 
     property string currentPage: "all"
     property string requestedPage: ""
+    property real contentHeight: pageLoader.item ? pageLoader.item.height + 2 * Config.menuPadding : 100
 
     function setPage(page) {
         if (root.currentPage === page) return;
@@ -37,7 +38,7 @@ PanelWindow {
             refreshIpc.running = true;
         }
     }
-    Process { id: refreshIpc; command: ["bash", "-c", "quickshell ipc call shell refreshVolume && quickshell ipc call shell refreshBrightness && quickshell ipc call shell refreshWifi && quickshell ipc call shell refreshPowerProfile && quickshell ipc call shell refreshNotifications"] }
+    Process { id: refreshIpc; command: ["bash", "-c", "quickshell ipc call shell refreshVolume && quickshell ipc call shell refreshBrightness && quickshell ipc call shell refreshWifi && quickshell ipc call shell refreshPowerProfile"] }
 
     onCurrentPageChanged: {
         pageLoader.source = getPageSource(currentPage);
@@ -54,13 +55,21 @@ PanelWindow {
         }
     }
 
-    // Menu container
+    // Menu container — anchored to top or bottom of invisible fixed-size window
     Rectangle {
-        anchors.fill: parent
+        id: menuRect
+        anchors.right: parent.right
+        anchors.left: parent.left
+        anchors.top: Config.barPosition === "top" ? parent.top : undefined
+        anchors.bottom: Config.barPosition === "bottom" ? parent.bottom : undefined
+        height: root.contentHeight
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
         border.width: 1
         radius: 8
+        clip: true
+
+        Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 
         Flickable {
             id: flick

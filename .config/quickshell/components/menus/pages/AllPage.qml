@@ -84,11 +84,13 @@ Column {
                 }
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: function(mouse) {
-                        let v = Math.max(0, Math.min(100, Math.round(mouse.x / width * 100)));
+                    function setVol(mx) {
+                        let v = Math.max(0, Math.min(100, Math.round(mx / width * 100)));
                         SystemState.volume = v;
                         setVolProcess.targetVol = v; setVolProcess.running = true;
                     }
+                    onClicked: function(mouse) { setVol(mouse.x) }
+                    onPositionChanged: function(mouse) { if (pressed) setVol(mouse.x) }
                 }
             }
         }
@@ -122,11 +124,13 @@ Column {
                 }
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: function(mouse) {
-                        let b = Math.max(5, Math.min(100, Math.round(mouse.x / width * 100)));
+                    function setBright(mx) {
+                        let b = Math.max(5, Math.min(100, Math.round(mx / width * 100)));
                         SystemState.brightness = b;
                         setBrightProcess.targetBright = b; setBrightProcess.running = true;
                     }
+                    onClicked: function(mouse) { setBright(mouse.x) }
+                    onPositionChanged: function(mouse) { if (pressed) setBright(mouse.x) }
                 }
             }
         }
@@ -313,8 +317,8 @@ Column {
                     MouseArea {
                         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            let txt = (modelData.summary || "") + "\n" + (modelData.body || "");
-                            copyProcess.command = ["bash", "-c", "echo -n " + JSON.stringify(txt.trim()) + " | wl-copy"];
+                            let txt = ((modelData.summary || "") + "\n" + (modelData.body || "")).trim();
+                            copyProcess.command = ["wl-copy", "--", txt];
                             copyProcess.running = true;
                         }
                     }

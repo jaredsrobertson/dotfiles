@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Caps lock OSD — signals QuickShell to toggle caps state
-# The LED state has a race condition (updates after keypress event),
-# so we let QuickShell track the toggle internally
+# Debounce — bindl fires twice (press + release), only first gets through
+LOCK="/tmp/caps-osd-lock"
+[ -f "$LOCK" ] && exit 0
+touch "$LOCK"
 quickshell ipc call shell toggleOsdCapsLock
+(sleep 0.3 && rm -f "$LOCK") &
