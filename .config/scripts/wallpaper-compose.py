@@ -80,24 +80,19 @@ def make_shadow(
     opacity: float,
 ) -> Image.Image:
     """Create a drop shadow image (RGBA) for a rectangle of given size."""
-    # Shadow canvas needs extra space for blur spread + offset
     pad = blur_radius * 2 + offset
     sw = width + pad * 2
     sh = height + pad * 2
 
     shadow = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
 
-    # Draw the shadow rectangle (solid black at target opacity)
     alpha = int(255 * opacity)
     shadow_rect = Image.new("RGBA", (width, height), (0, 0, 0, alpha))
 
-    # Paste at offset position (shifted down-right)
     sx = pad + offset
     sy = pad + offset
     shadow.paste(shadow_rect, (sx, sy))
 
-    # Blur the entire shadow
-    # Split channels, blur alpha only, recombine
     r, g, b, a = shadow.split()
     a = a.filter(ImageFilter.GaussianBlur(radius=blur_radius))
     shadow = Image.merge("RGBA", (r, g, b, a))
@@ -144,8 +139,6 @@ def compose(
     cy = (MONITOR_H - frame_h) // 2
 
     # Add drop shadow if bg is dark enough for it to show
-    # Shadow is always darker than bg, so it shows best on medium-to-dark backgrounds
-    # On very dark bgs (lum < 0.02) like AMOLED, reduce shadow since there's nowhere darker to go
     if bg_lum < 0.02:
         effective_shadow_opacity = shadow_opacity * 0.3
     elif bg_lum < 0.05:
@@ -158,14 +151,13 @@ def compose(
             frame_w, frame_h,
             shadow_offset, shadow_blur, effective_shadow_opacity,
         )
-        # Position shadow so its rectangle aligns with where the frame goes
         shadow_x = cx - shadow_pad
         shadow_y = cy - shadow_pad
         canvas = Image.alpha_composite(canvas, _place_on_canvas(
             shadow_img, MONITOR_W, MONITOR_H, shadow_x, shadow_y,
         ))
 
-    # Paste the framed photo (crisp, no blur)
+    # Paste the framed photo
     frame_rgba = frame.convert("RGBA")
     canvas.paste(frame_rgba, (cx, cy), frame_rgba)
 

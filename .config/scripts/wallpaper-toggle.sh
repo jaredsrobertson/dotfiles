@@ -7,6 +7,7 @@ STATE_FILE="$STATE_DIR/wallpaper-mode"
 SOLID="/tmp/theme-wallpaper-solid.png"
 IMAGE="/tmp/theme-wallpaper-image.png"
 LINK="/tmp/theme-wallpaper.png"
+BLURRED="/tmp/theme-wallpaper-blurred.png"
 
 mkdir -p "$STATE_DIR"
 
@@ -28,3 +29,12 @@ elif [[ -f "$SOLID" ]]; then
     echo "solid" > "$STATE_FILE"
     ln -sf "$SOLID" "$LINK"
 fi
+
+# Sync blurred wallpaper to SDDM login screen (matches hyprlock blur)
+python3 -c "
+from PIL import Image, ImageFilter
+img = Image.open('$(readlink -f "$LINK")')
+for _ in range(3):
+    img = img.filter(ImageFilter.GaussianBlur(radius=8))
+img.save('${BLURRED}')
+" 2>/dev/null && sudo cp "$BLURRED" /usr/share/sddm/themes/hypr-greeter/wallpaper.png 2>/dev/null || true

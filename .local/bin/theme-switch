@@ -8,7 +8,6 @@
 #   theme-switch <theme-id>   # Set specific theme (e.g. "tokyo-night")
 #   theme-switch <theme-id> --accent '#ff00ff'   # Override accent (AMOLED)
 #   theme-switch --status     # Print current theme without switching
-#   theme-switch --dry-run <theme-id>   # Preview what would be generated
 # =============================================================================
 set -euo pipefail
 
@@ -19,6 +18,7 @@ WALLPAPER_DIR="$HOME/.config/wallpapers"
 WALLPAPER_SOLID="/tmp/theme-wallpaper-solid.png"
 WALLPAPER_IMAGE="/tmp/theme-wallpaper-image.png"
 WALLPAPER_LINK="/tmp/theme-wallpaper.png"
+WALLPAPER_BLURRED="/tmp/theme-wallpaper-blurred.png"
 COMPOSE_SCRIPT="$HOME/.config/scripts/wallpaper-compose.py"
 
 # Persistent state directory (survives reboot)
@@ -39,35 +39,6 @@ THEMES=(
     "kanagawa"
     "everforest-dark"
 )
-
-# ---------------------------------------------------------------------------
-# Flags
-# ---------------------------------------------------------------------------
-
-DRY_RUN=false
-
-# ---------------------------------------------------------------------------
-# Dependency checks
-# ---------------------------------------------------------------------------
-
-MISSING=()
-for cmd in jq python3 swww hyprctl makoctl gsettings brightnessctl; do
-    if ! command -v "$cmd" &>/dev/null; then
-        MISSING+=("$cmd")
-    fi
-done
-
-if command -v python3 &>/dev/null; then
-    if ! python3 -c "import PIL" &>/dev/null 2>&1; then
-        MISSING+=("python3-pillow")
-    fi
-fi
-
-if [[ ${#MISSING[@]} -gt 0 ]]; then
-    echo "Error: Missing dependencies: ${MISSING[*]}" >&2
-    echo "Install with: paru -S ${MISSING[*]}" >&2
-    exit 1
-fi
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -100,6 +71,18 @@ read_json_field() {
     jq -r "$1" "$THEME_FILE"
 }
 
+blur_wallpaper() {
+    # Pre-blur wallpaper for SDDM login screen (matches hyprlock: 3 passes, radius 8)
+    local src="$1" dest="$2"
+    python3 -c "
+from PIL import Image, ImageFilter
+img = Image.open('${src}')
+for _ in range(3):
+    img = img.filter(ImageFilter.GaussianBlur(radius=8))
+img.save('${dest}')
+"
+}
+
 # ---------------------------------------------------------------------------
 # Determine target theme
 # ---------------------------------------------------------------------------
@@ -107,23 +90,8 @@ read_json_field() {
 ACCENT_OVERRIDE=""
 TARGET=""
 
-# Parse --dry-run from any position
-POSITIONAL=()
-for arg in "$@"; do
-    case "$arg" in
-        --dry-run) DRY_RUN=true ;;
-        *) POSITIONAL+=("$arg") ;;
-    esac
-done
-set -- "${POSITIONAL[@]+"${POSITIONAL[@]}"}"
-
 case "${1:-}" in
     "")
-        if $DRY_RUN; then
-            echo "Error: --dry-run requires a theme target" >&2
-            echo "Usage: theme-switch --dry-run <theme-id>" >&2
-            exit 1
-        fi
         if ! command -v rofi &>/dev/null; then
             echo "Error: rofi not found (needed for picker mode)" >&2
             echo "Usage: theme-switch <theme-id> to switch directly" >&2
@@ -231,44 +199,6 @@ gtk_theme=$(read_json_field '.apps.gtk_theme')
 icon_theme=$(read_json_field '.apps.icon_theme')
 cursor_theme=$(read_json_field '.apps.cursor_theme')
 
-# ---------------------------------------------------------------------------
-# Dry-run: print summary and exit
-# ---------------------------------------------------------------------------
-
-if $DRY_RUN; then
-    echo "=== Dry Run: $THEME_NAME ($THEME_ID) ==="
-    echo ""
-    echo "Colors:"
-    echo "  bg=$bg  fg=$fg  accent=$accent"
-    echo "  accent_alt=$accent_alt  red=$red  green=$green"
-    echo "  yellow=$yellow  blue=$blue  magenta=$magenta  cyan=$cyan"
-    echo "  surface0=$surface0  surface1=$surface1  surface2=$surface2"
-    [[ -n "$ACCENT_OVERRIDE" ]] && echo "  (accent overridden to $ACCENT_OVERRIDE)"
-    echo ""
-    echo "Would write:"
-    echo "  $QS_GLOBALS/Theme.qml          (QuickShell palette)"
-    echo "  ~/.config/hypr/theme/colors.conf        (Hyprland colors)"
-    echo "  ~/.config/hypr/theme/hyprlock-colors.conf (Lock screen)"
-    echo "  ~/.config/kitty/current-theme.conf       (Kitty: $kitty_theme)"
-    echo "  ~/.config/rofi/colors.rasi               (Rofi)"
-    echo "  ~/.config/mako/config                    (Notifications)"
-    echo "  $WALLPAPER_SOLID                         (Solid wallpaper)"
-    WALLPAPER_SOURCE="$WALLPAPER_DIR/$WALLPAPER_NAME"
-    if [[ -n "$WALLPAPER_NAME" && "$WALLPAPER_NAME" != "null" && -f "$WALLPAPER_SOURCE" ]]; then
-        echo "  $WALLPAPER_IMAGE                         (Composed wallpaper from $WALLPAPER_NAME)"
-    else
-        echo "  (no image wallpaper — source not found)"
-    fi
-    echo "  $WALLPAPER_LINK → active wallpaper       (Symlink for hyprlock)"
-    echo "  SDDM theme.conf + wallpaper              (Login screen via sudo helper)"
-    echo ""
-    echo "Would reload: hyprctl, kitty, mako, gsettings, VSCodium ($codium_theme), swww"
-    echo "Would restore: transparency mode from $STATE_DIR/transparency-mode"
-    echo ""
-    echo "Apps: GTK=$gtk_theme  Icons=$icon_theme  Cursor=$cursor_theme"
-    exit 0
-fi
-
 echo "Switching to: $THEME_NAME"
 
 # Ensure persistent state directory exists
@@ -325,7 +255,7 @@ QtObject {
     readonly property int fontSizeSmall: 11
     readonly property int fontSizeIcon: 16
 
-    // Helpers — semi-transparent variants of fg
+    // Helpers — semi-transparent variants
     function fgAlpha(a) { return Qt.rgba(fg.r, fg.g, fg.b, a) }
     function bgAlpha(a) { return Qt.rgba(bg.r, bg.g, bg.b, a) }
     function accentAlpha(a) { return Qt.rgba(accent.r, accent.g, accent.b, a) }
@@ -435,13 +365,14 @@ border-color=${accent}
 border-radius=8
 border-size=2
 padding=12
-margin=8
+margin=36,8,8,8
 default-timeout=5000
 max-visible=3
 layer=overlay
 anchor=top-right
 icon-path=/usr/share/icons/Papirus-Dark
 max-icon-size=48
+width=320
 
 [urgency=critical]
 background-color=${red}
@@ -550,9 +481,8 @@ if [[ -f "$CODIUM_SETTINGS" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 10. Update login screen (SDDM)
+# 10. Update login screen (SDDM) — blurred wallpaper matching hyprlock
 # ---------------------------------------------------------------------------
-# Generates theme.conf and copies wallpaper to SDDM theme directory via sudo helper
 
 SDDM_CONF="/tmp/sddm-theme.conf"
 GREETER_SCRIPT="$HOME/.config/scripts/update-greeter.sh"
@@ -572,23 +502,20 @@ fontFamily=JetBrainsMono Nerd Font
 wallpaper=/usr/share/sddm/themes/hypr-greeter/wallpaper.png
 SDDMEOF
 
-    # Determine which wallpaper to send to greeter
+    # Generate blurred wallpaper for login screen (matches hyprlock blur settings)
     GREETER_WP="$WALLPAPER_SOLID"
     if [[ "$WP_MODE" == "image" && -f "$WALLPAPER_IMAGE" ]]; then
         GREETER_WP="$WALLPAPER_IMAGE"
     fi
+    blur_wallpaper "$GREETER_WP" "$WALLPAPER_BLURRED"
 
-    # Update SDDM theme files (requires sudo — passwordless via sudoers rule)
-    sudo "$GREETER_SCRIPT" "$SDDM_CONF" "$GREETER_WP" 2>/dev/null || true
+    sudo "$GREETER_SCRIPT" "$SDDM_CONF" "$WALLPAPER_BLURRED" 2>/dev/null || true
     rm -f "$SDDM_CONF"
 fi
 
 # ---------------------------------------------------------------------------
 # 11. Restore transparency settings
 # ---------------------------------------------------------------------------
-# hyprctl reload resets decoration settings to appearance.conf defaults (solid).
-# If the user had blur/glass active, re-apply it after a brief delay to ensure
-# hyprctl reload has completed.
 
 TRANSP_MODE=$(cat "$STATE_DIR/transparency-mode" 2>/dev/null || echo "solid")
 if [[ "$TRANSP_MODE" != "solid" ]]; then

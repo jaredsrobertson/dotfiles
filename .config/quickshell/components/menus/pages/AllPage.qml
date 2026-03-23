@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Services.SystemTray
 import Quickshell.Widgets
 import "../../../globals"
+import "../../controls"
 
 Column {
     id: allPageRoot
@@ -51,89 +52,8 @@ Column {
     // --- Volume + Brightness ---
     Column {
         width: parent.width; spacing: 10
-
-        // Volume
-        Column {
-            width: parent.width; spacing: 6
-            Item {
-                width: parent.width; height: volIcon.implicitHeight
-                Text {
-                    id: volIcon
-                    text: SystemState.isMuted ? "󰝟" : "󰓃"
-                    color: SystemState.isMuted ? Theme.red : Theme.fg
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
-                    anchors.verticalCenter: parent.verticalCenter
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: toggleMuteProcess.running = true }
-                }
-                Text {
-                    id: volLabel; text: "Volume"; color: Theme.fg
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                    anchors.left: volIcon.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                }
-                Text {
-                    id: volValue; text: SystemState.volume + "%"; color: Theme.fgAlpha(Config.alphaMeta)
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-            Item {
-                width: parent.width; height: 18
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3; color: Theme.fgAlpha(Config.alphaTrack)
-                    Rectangle { width: parent.width * (Math.min(SystemState.volume, 100) / 100); height: parent.height; radius: 3; color: SystemState.isMuted ? Theme.red : Theme.accent; Behavior on width { NumberAnimation { duration: 100 } } }
-                }
-                MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    function setVol(mx) {
-                        let v = Math.max(0, Math.min(100, Math.round(mx / width * 100)));
-                        SystemState.volume = v;
-                        setVolProcess.targetVol = v; setVolProcess.running = true;
-                    }
-                    onClicked: function(mouse) { setVol(mouse.x) }
-                    onPositionChanged: function(mouse) { if (pressed) setVol(mouse.x) }
-                }
-            }
-        }
-
-        // Brightness
-        Column {
-            width: parent.width; spacing: 6
-            Item {
-                width: parent.width; height: brightIcon.implicitHeight
-                Text {
-                    id: brightIcon; text: "󰃠"; color: Theme.fg
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Text {
-                    id: brightLabel; text: "Brightness"; color: Theme.fg
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                    anchors.left: brightIcon.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                }
-                Text {
-                    id: brightValue; text: SystemState.brightness + "%"; color: Theme.fgAlpha(Config.alphaMeta)
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-            Item {
-                width: parent.width; height: 18
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3; color: Theme.fgAlpha(Config.alphaTrack)
-                    Rectangle { width: parent.width * (SystemState.brightness / 100); height: parent.height; radius: 3; color: Theme.yellow; Behavior on width { NumberAnimation { duration: 100 } } }
-                }
-                MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    function setBright(mx) {
-                        let b = Math.max(5, Math.min(100, Math.round(mx / width * 100)));
-                        SystemState.brightness = b;
-                        setBrightProcess.targetBright = b; setBrightProcess.running = true;
-                    }
-                    onClicked: function(mouse) { setBright(mouse.x) }
-                    onPositionChanged: function(mouse) { if (pressed) setBright(mouse.x) }
-                }
-            }
-        }
+        VolumeControl { width: parent.width }
+        BrightnessControl { width: parent.width }
     }
 
     Item { width: 1; height: 8 }
@@ -156,30 +76,7 @@ Column {
             Text { text: SystemState.isCharging ? "Charging" : "On battery"; color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
         }
 
-        Row {
-            width: parent.width; spacing: 4
-            Repeater {
-                model: [
-                    { label: "Quiet", value: "power-saver" },
-                    { label: "Balanced", value: "balanced" },
-                    { label: "Performance", value: "performance" }
-                ]
-                Rectangle {
-                    required property var modelData; required property int index
-                    width: Math.floor((parent.width - 8) / 3) + (index === 2 ? (parent.width - 8) % 3 : 0); height: 30; radius: 6
-                    color: SystemState.powerProfile === modelData.value ? Theme.accentAlpha(Config.alphaActiveButton) : Theme.fgAlpha(Config.alphaHover)
-                    border.color: SystemState.powerProfile === modelData.value ? Theme.accent : "transparent"; border.width: 1
-                    Text {
-                        anchors.centerIn: parent; text: modelData.label
-                        color: SystemState.powerProfile === modelData.value ? Theme.accent : Theme.fg
-                        font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                        font.weight: SystemState.powerProfile === modelData.value ? Font.DemiBold : Font.Normal
-                    }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { setProfileProcess.targetProfile = modelData.value; setProfileProcess.running = true; } }
-                    Behavior on color { ColorAnimation { duration: Config.animFast } }
-                }
-            }
-        }
+        PowerProfileChips { width: parent.width }
     }
 
     // --- System Tray (compact icons, hidden when empty) ---
@@ -338,11 +235,7 @@ Column {
         }
     }
 
-    // --- Action Processes ---
-    Process { id: toggleMuteProcess; command: ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"] }
-    Process { id: setVolProcess; property int targetVol: 50; command: ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", (targetVol / 100).toFixed(2)] }
-    Process { id: setBrightProcess; property int targetBright: 50; command: ["brightnessctl", "-d", "nvidia_0", "set", targetBright + "%"] }
-    Process { id: setProfileProcess; property string targetProfile: "balanced"; command: ["powerprofilesctl", "set", targetProfile]; onExited: { SystemState.powerProfile = targetProfile } }
+    // --- Processes (page-specific only — control processes live in their components) ---
     Process { id: copyProcess }
     Process { id: clearNotifProcess; command: ["bash", "-c", "echo '[]' > /tmp/notification-history.json"]; onExited: { SystemState.notifications = [] } }
 }

@@ -1,27 +1,26 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import "../../globals"
 
 PanelWindow {
     id: root
 
+    // Full-screen transparent overlay — catches clicks outside menu to dismiss
     anchors {
-        top: Config.barPosition === "top"
-        bottom: Config.barPosition === "bottom"
+        top: true
+        bottom: true
+        left: true
         right: true
-    }
-
-    margins {
-        top: Config.barPosition === "top" ? Config.barHeight + Config.barMargin + 4 : 0
-        bottom: Config.barPosition === "bottom" ? Config.barHeight + Config.barMargin + 4 : 0
-        right: 5
     }
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-    implicitWidth: Config.menuWidth
-    implicitHeight: 600
+
+    // Request keyboard input from the compositor while menu is visible
+    // Without this, layer-shell surfaces receive no key events at all
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
     property string currentPage: "all"
     property string requestedPage: ""
@@ -36,6 +35,7 @@ PanelWindow {
     onVisibleChanged: {
         if (visible) {
             refreshIpc.running = true;
+            backdrop.forceActiveFocus();
         }
     }
     Process { id: refreshIpc; command: ["bash", "-c", "quickshell ipc call shell refreshVolume && quickshell ipc call shell refreshBrightness && quickshell ipc call shell refreshWifi && quickshell ipc call shell refreshPowerProfile"] }
@@ -55,13 +55,43 @@ PanelWindow {
         }
     }
 
-    // Menu container — anchored to top or bottom of invisible fixed-size window
+    // --- Backdrop: catches outside clicks and keyboard events ---
+    MouseArea {
+        id: backdrop
+        anchors.fill: parent
+        focus: true
+
+        onClicked: closeMenuIpc.running = true
+
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Escape) {
+                closeMenuIpc.running = true;
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Left) {
+                let pages = ["tray", "volume", "wifi", "battery", "calendar", "all"];
+                let idx = pages.indexOf(root.currentPage);
+                if (idx > 0) root.setPage(pages[idx - 1]);
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Right) {
+                let pages = ["tray", "volume", "wifi", "battery", "calendar", "all"];
+                let idx = pages.indexOf(root.currentPage);
+                if (idx < pages.length - 1) root.setPage(pages[idx + 1]);
+                event.accepted = true;
+            }
+        }
+    }
+    Process { id: closeMenuIpc; command: ["quickshell", "ipc", "call", "shell", "closeMenu"] }
+
+    // --- Menu container — anchored to top-right or bottom-right ---
     Rectangle {
         id: menuRect
+        width: Config.menuWidth
         anchors.right: parent.right
-        anchors.left: parent.left
+        anchors.rightMargin: 5
         anchors.top: Config.barPosition === "top" ? parent.top : undefined
         anchors.bottom: Config.barPosition === "bottom" ? parent.bottom : undefined
+        anchors.topMargin: Config.barPosition === "top" ? Config.barHeight + Config.barMargin + 4 : 0
+        anchors.bottomMargin: Config.barPosition === "bottom" ? Config.barHeight + Config.barMargin + 4 : 0
         height: root.contentHeight
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
@@ -70,6 +100,12 @@ PanelWindow {
         clip: true
 
         Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+
+        // Swallow clicks inside the menu so they don't hit the backdrop
+        MouseArea {
+            anchors.fill: parent
+            onClicked: function(mouse) { /* absorb */ }
+        }
 
         Flickable {
             id: flick

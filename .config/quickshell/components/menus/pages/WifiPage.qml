@@ -50,16 +50,38 @@ Column {
         width: parent.width; height: 210; clip: true
         ListView {
             id: netList; anchors.fill: parent; spacing: 1; model: networkModel
+            focus: true
+            keyNavigationEnabled: true
+            highlightFollowsCurrentItem: false
+
+            // Keyboard: Enter to connect or toggle password input
+            Keys.onReturnPressed: {
+                if (netList.currentIndex < 0 || netList.currentIndex >= networkModel.count) return;
+                let item = networkModel.get(netList.currentIndex);
+                if (item.isSecured) {
+                    networkModel.setProperty(netList.currentIndex, "showInput", !item.showInput);
+                } else {
+                    connectProcess.targetSsid = item.ssid;
+                    connectProcess.targetPass = "";
+                    connectProcess.running = true;
+                }
+            }
+
             delegate: Item {
+                id: delegateRoot
                 width: ListView.view.width; height: model.showInput ? 60 : 32
+
+                property bool isHighlighted: ListView.isCurrentItem && netList.activeFocus
+
                 Rectangle {
-                    anchors.fill: parent; radius: 4; color: ma.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                    anchors.fill: parent; radius: 4
+                    color: delegateRoot.isHighlighted ? Theme.fgAlpha(Config.alphaHover) : (ma.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
                     Row {
                         anchors.verticalCenter: model.showInput ? undefined : parent.verticalCenter
                         anchors.top: model.showInput ? parent.top : undefined; anchors.topMargin: model.showInput ? 6 : 0
                         anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 6
                         Text { text: model.isSecured ? "󰌾" : " "; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 12; width: 14; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: model.ssid; color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; width: parent.width - 56; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: model.ssid; color: delegateRoot.isHighlighted ? Theme.accent : Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; width: parent.width - 56; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
                         Text { text: model.signal + "%"; color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
                     }
                     Row {
@@ -71,6 +93,14 @@ Column {
                                 id: passInput; anchors.fill: parent; anchors.leftMargin: 8
                                 color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                                 verticalAlignment: TextInput.AlignVCenter; echoMode: TextInput.Password; clip: true
+                                // Enter in password field triggers connect
+                                Keys.onReturnPressed: {
+                                    connectProcess.targetSsid = model.ssid;
+                                    connectProcess.targetPass = passInput.text;
+                                    connectProcess.running = true;
+                                }
+                                // Escape returns focus to the list
+                                Keys.onEscapePressed: netList.forceActiveFocus()
                             }
                         }
                         Rectangle {
@@ -89,6 +119,7 @@ Column {
                     MouseArea {
                         id: ma; anchors.fill: parent; hoverEnabled: true; z: -1; cursorShape: Qt.PointingHandCursor
                         onClicked: {
+                            netList.currentIndex = index;
                             if (model.isSecured) networkModel.setProperty(index, "showInput", !model.showInput);
                             else { connectProcess.targetSsid = model.ssid; connectProcess.targetPass = ""; connectProcess.running = true; }
                         }
@@ -120,11 +151,21 @@ Column {
                 for (let i = 0; i < lines.length; i++) {
                     let line = lines[i].trim();
                     if (line === "") continue;
+
+                    // Parse nmcli -t escaped output:
+                    //   \: = literal colon within a field
+                    //   \\ = literal backslash
                     let parts = [];
                     let current = "";
                     for (let c = 0; c < line.length; c++) {
-                        if (line[c] === '\\' && c + 1 < line.length && line[c + 1] === ':') {
-                            current += ':'; c++;
+                        if (line[c] === '\\' && c + 1 < line.length) {
+                            if (line[c + 1] === '\\') {
+                                current += '\\'; c++;
+                            } else if (line[c + 1] === ':') {
+                                current += ':'; c++;
+                            } else {
+                                current += line[c];
+                            }
                         } else if (line[c] === ':') {
                             parts.push(current); current = "";
                         } else {

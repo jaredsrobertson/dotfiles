@@ -6,9 +6,9 @@ import "../../globals"
 
 Item {
     id: root
-    width: visible ? iconText.implicitWidth : 0
+    width: iconText.implicitWidth
     height: parent.height
-    visible: SystemTray.items.count > 0
+    visible: true
 
     Text {
         id: iconText; anchors.centerIn: parent

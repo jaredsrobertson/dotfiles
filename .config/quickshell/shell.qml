@@ -62,6 +62,10 @@ ShellRoot {
 
     // =========================================================================
     // Centralized System Monitors — write to SystemState singleton
+    //
+    // Audio: pactl subscribe, filter in QML (no grep fork)
+    // Brightness: inotify on sysfs node (requires inotify-tools)
+    // Network: nmcli monitor debounced at 500ms
     // =========================================================================
 
     // --- Wifi device detection (runs once at startup) ---
@@ -72,7 +76,6 @@ ShellRoot {
             onRead: message => {
                 let dev = message.trim();
                 if (dev !== "") SystemState.wifiDevice = dev;
-                // After detection, start fetching state
                 fetchVolume.running = true;
                 fetchBrightness.running = true;
                 fetchWifiState.running = true;
@@ -84,7 +87,7 @@ ShellRoot {
         }
     }
 
-    // --- Audio monitoring ---
+    // --- Audio monitoring (no grep — filter in QML) ---
     Process {
         id: fetchVolume
         command: ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]
@@ -98,12 +101,16 @@ ShellRoot {
     }
     Process {
         id: audioMonitor
-        command: ["bash", "-c", "pactl subscribe | grep --line-buffered 'sink'"]
+        command: ["pactl", "subscribe"]
         running: true
-        stdout: SplitParser { onRead: message => { fetchVolume.running = true } }
+        stdout: SplitParser {
+            onRead: message => {
+                if (message.includes("sink")) fetchVolume.running = true;
+            }
+        }
     }
 
-    // --- Brightness (slow fallback poll — primary updates come via IPC from media_osd.sh) ---
+    // --- Brightness (inotify — requires inotify-tools package) ---
     Process {
         id: fetchBrightness
         command: ["brightnessctl", "-m", "-d", "nvidia_0"]
@@ -114,14 +121,16 @@ ShellRoot {
             }
         }
     }
-    Timer {
-        interval: 5000
+    Process {
+        id: brightnessMonitor
+        command: ["inotifywait", "-m", "-e", "modify", "/sys/class/backlight/nvidia_0/brightness"]
         running: true
-        repeat: true
-        onTriggered: fetchBrightness.running = true
+        stdout: SplitParser {
+            onRead: message => { fetchBrightness.running = true }
+        }
     }
 
-    // --- Network state monitoring ---
+    // --- Network state monitoring (debounced — 500ms batching) ---
     Process {
         id: fetchWifiState
         command: ["bash", "-c", "nmcli -t -f GENERAL.STATE,GENERAL.CONNECTION device show " + SystemState.wifiDevice + " 2>/dev/null"]
@@ -130,8 +139,11 @@ ShellRoot {
                 let lines = text.trim().split('\n');
                 for (let i = 0; i < lines.length; i++) {
                     let l = lines[i].trim();
-                    if (l.startsWith("GENERAL.STATE:"))
-                        SystemState.wifiState = l.includes("connected") ? "connected" : "disconnected";
+                    if (l.startsWith("GENERAL.STATE:")) {
+                        let stateVal = l.split(":").slice(1).join(":");
+                        SystemState.wifiState = (stateVal.includes("connected") && !stateVal.includes("disconnected"))
+                            ? "connected" : "disconnected";
+                    }
                     if (l.startsWith("GENERAL.CONNECTION:")) {
                         let s = l.split(":").slice(1).join(":").trim();
                         if (s && s !== "--") SystemState.wifiSsid = s;
@@ -152,16 +164,20 @@ ShellRoot {
             }
         }
     }
+    Timer {
+        id: networkDebounce; interval: 500; repeat: false
+        onTriggered: {
+            fetchWifiState.running = true;
+            fetchWifiDetails.running = true;
+            fetchRadioStatus.running = true;
+        }
+    }
     Process {
         id: networkMonitor
         command: ["nmcli", "monitor"]
         running: true
         stdout: SplitParser {
-            onRead: message => {
-                fetchWifiState.running = true;
-                fetchWifiDetails.running = true;
-                fetchRadioStatus.running = true;
-            }
+            onRead: message => { networkDebounce.restart() }
         }
     }
 
@@ -192,7 +208,6 @@ ShellRoot {
             onStreamFinished: {
                 try {
                     let parsed = JSON.parse(text);
-                    // Newest first, cap at 25
                     SystemState.notifications = parsed.slice(-25).reverse();
                 } catch (e) {
                     SystemState.notifications = [];
@@ -204,29 +219,49 @@ ShellRoot {
         }
     }
 
+
     // =========================================================================
-    // Battery Notifications
+    // Battery Notifications — thresholds adjust by power profile
+    // Performance drains faster → warn earlier
     // =========================================================================
 
     property int lastNotifiedThreshold: -1
 
+    // Dynamic thresholds based on power profile
+    readonly property int battWarnThreshold: {
+        switch (SystemState.powerProfile) {
+            case "performance": return 35;
+            case "balanced":    return 25;
+            default:            return 20;  // power-saver
+        }
+    }
+    readonly property int battCritThreshold: {
+        switch (SystemState.powerProfile) {
+            case "performance": return 20;
+            case "balanced":    return 15;
+            default:            return 10;  // power-saver
+        }
+    }
+
     Timer { interval: 60000; running: true; repeat: true; onTriggered: {
         let level = SystemState.battPercent;
 
-        // Reset when charging or above 30%
-        if (SystemState.isCharging || level > 30) {
+        // Reset when charging or above warning threshold
+        if (SystemState.isCharging || level > battWarnThreshold) {
             lastNotifiedThreshold = -1;
             return;
         }
 
-        if (level > 0 && level <= 15 && lastNotifiedThreshold !== 15) {
-            batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery", "Battery Critical", level + "% remaining"];
+        if (level > 0 && level <= battCritThreshold && lastNotifiedThreshold !== battCritThreshold) {
+            batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery",
+                "Battery Critical", level + "% remaining (" + SystemState.powerProfile + ")"];
             batteryNotify.running = true;
-            lastNotifiedThreshold = 15;
-        } else if (level > 15 && level <= 25 && lastNotifiedThreshold !== 25) {
-            batteryNotify.command = ["notify-send", "--app-name=Battery", "Battery Low", level + "% remaining"];
+            lastNotifiedThreshold = battCritThreshold;
+        } else if (level > battCritThreshold && level <= battWarnThreshold && lastNotifiedThreshold !== battWarnThreshold) {
+            batteryNotify.command = ["notify-send", "--app-name=Battery",
+                "Battery Low", level + "% remaining (" + SystemState.powerProfile + ")"];
             batteryNotify.running = true;
-            lastNotifiedThreshold = 25;
+            lastNotifiedThreshold = battWarnThreshold;
         }
     }}
     Process { id: batteryNotify }
