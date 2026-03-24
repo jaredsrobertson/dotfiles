@@ -5,7 +5,7 @@ import "../../globals"
 
 Item {
     id: root
-    width: iconText.implicitWidth
+    width: iconText.implicitWidth + 8
     height: parent.height
 
     Text {

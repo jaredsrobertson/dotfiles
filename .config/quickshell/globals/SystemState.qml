@@ -46,4 +46,7 @@ QtObject {
 
     // --- Notification History (populated by shell.qml from notification-logger.py output) ---
     property var notifications: []
+
+    // --- System Tray (populated by shell.qml from systray-monitor.py output) ---
+    property var trayItems: []
 }

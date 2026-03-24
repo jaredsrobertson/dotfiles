@@ -5,7 +5,7 @@ import "../../globals"
 
 Item {
     id: root
-    width: battText.implicitWidth
+    width: battText.implicitWidth + 8
     height: parent.height
 
     Text {

@@ -5,7 +5,7 @@ import "../../globals"
 
 Item {
     id: root
-    width: timeText.implicitWidth
+    width: timeText.implicitWidth + 8
     height: parent.height
 
     SystemClock { id: sysClock }

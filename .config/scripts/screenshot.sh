@@ -35,6 +35,9 @@ wl-copy < "$FILEPATH"
         "$FILENAME")
 
     if [[ "$ACTION" == "edit" ]]; then
-        satty --filename "$FILEPATH" --output-filename "$FILEPATH"
+        if ! satty --filename "$FILEPATH" --output-filename "$FILEPATH" 2>/dev/null; then
+            notify-send --app-name "Screenshot" --urgency=normal \
+                "Editor failed" "satty exited with an error"
+        fi
     fi
 ) &

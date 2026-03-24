@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.SystemTray
 import Quickshell.Widgets
 import "../../../globals"
 import "../../controls"
@@ -82,7 +81,7 @@ Column {
     // --- System Tray (compact icons, hidden when empty) ---
     Column {
         width: parent.width
-        visible: SystemTray.items.count > 0
+        visible: SystemState.trayItems.length > 0
 
         Item { width: 1; height: 8 }
         Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
@@ -92,18 +91,28 @@ Column {
             width: parent.width; spacing: 8
 
             Repeater {
-                model: SystemTray.items
+                model: SystemState.trayItems.length
 
                 Rectangle {
                     id: allTrayDelegate
-                    required property var modelData
+                    property var itemData: SystemState.trayItems[index]
                     width: 30; height: 30; radius: 6
                     color: allTrayMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                     IconImage {
                         anchors.centerIn: parent
-                        source: allTrayDelegate.modelData.icon
+                        source: {
+                            let name = allTrayDelegate.itemData.icon_name || "";
+                            return name !== "" ? "image://icon/" + name : "";
+                        }
                         implicitSize: 18
+                        visible: (allTrayDelegate.itemData.icon_name || "") !== ""
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: (allTrayDelegate.itemData.icon_name || "") === ""
+                        text: "󰇙"; color: Theme.fgAlpha(Config.alphaMuted)
+                        font.family: Theme.fontFamily; font.pixelSize: 14
                     }
 
                     MouseArea {
@@ -111,10 +120,16 @@ Column {
                         cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton || allTrayDelegate.modelData.onlyMenu) {
-                                allTrayDelegate.modelData.display(allPageRoot.QsWindow.window, mouse.x, mouse.y);
+                            if (mouse.button === Qt.RightButton || allTrayDelegate.itemData.only_menu) {
+                                openTrayMenu.running = true;
                             } else {
-                                allTrayDelegate.modelData.activate();
+                                allTrayActivate.command = [
+                                    "bash", "-c",
+                                    "~/.config/scripts/systray-action.sh activate '"
+                                    + allTrayDelegate.itemData.bus_name + "' '"
+                                    + allTrayDelegate.itemData.obj_path + "'"
+                                ];
+                                allTrayActivate.running = true;
                             }
                         }
                     }
@@ -235,7 +250,9 @@ Column {
         }
     }
 
-    // --- Processes (page-specific only — control processes live in their components) ---
+    // --- Processes ---
     Process { id: copyProcess }
     Process { id: clearNotifProcess; command: ["bash", "-c", "echo '[]' > /tmp/notification-history.json"]; onExited: { SystemState.notifications = [] } }
+    Process { id: allTrayActivate }
+    Process { id: openTrayMenu; command: ["quickshell", "ipc", "call", "shell", "openMenu", "tray"] }
 }

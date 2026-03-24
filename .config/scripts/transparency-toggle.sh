@@ -48,18 +48,18 @@ apply_global() {
             hyprctl keyword decoration:blur:enabled false
             ;;
         blur)
-            hyprctl keyword decoration:active_opacity 0.90
-            hyprctl keyword decoration:inactive_opacity 0.80
+            hyprctl keyword decoration:active_opacity 0.97
+            hyprctl keyword decoration:inactive_opacity 0.90
             hyprctl keyword decoration:blur:enabled true
             hyprctl keyword decoration:blur:xray true
-            hyprctl keyword decoration:blur:passes 3
+            hyprctl keyword decoration:blur:passes 2
             ;;
         glass)
-            hyprctl keyword decoration:active_opacity 0.94
-            hyprctl keyword decoration:inactive_opacity 0.86
-            hyprctl keyword decoration:blur:enabled true
+            hyprctl keyword decoration:active_opacity 0.95
+            hyprctl keyword decoration:inactive_opacity 0.85
+            hyprctl keyword decoration:blur:enabled false
             hyprctl keyword decoration:blur:xray false
-            hyprctl keyword decoration:blur:passes 4
+            hyprctl keyword decoration:blur:passes 1
             ;;
     esac
 }

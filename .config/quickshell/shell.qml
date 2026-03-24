@@ -5,26 +5,50 @@ import "globals"
 import "components/bar"
 import "components/menus"
 import "components/osd"
+import "components/launcher"
 
 ShellRoot {
     property bool barVisible: true
     property bool menuVisible: false
     property string menuPage: "all"
+    property bool launcherVisible: false
+    property string launcherPage: "apps"
+    property string launcherQuery: ""
 
     // Preserve UI state across QuickShell hot-reloads (theme switches write Theme.qml → full reload)
+    // NO binding expressions — bindings re-evaluate from defaults during reload and overwrite
+    // the restored values. Instead, sync explicitly via onChanged handlers.
     PersistentProperties {
         id: persist
         reloadableId: "shellState"
 
-        property bool pMenuVisible: menuVisible
-        property string pMenuPage: menuPage
+        property bool pMenuVisible: false
+        property string pMenuPage: "all"
+        property bool pLauncherVisible: false
+        property string pLauncherPage: "apps"
+        property string pLauncherQuery: ""
     }
+
+    onMenuVisibleChanged: { persist.pMenuVisible = menuVisible }
+    onMenuPageChanged: { persist.pMenuPage = menuPage }
+    onLauncherVisibleChanged: { persist.pLauncherVisible = launcherVisible }
+    onLauncherPageChanged: { persist.pLauncherPage = launcherPage }
+    onLauncherQueryChanged: { persist.pLauncherQuery = launcherQuery }
 
     Component.onCompleted: {
         // Restore persisted state after reload
         menuVisible = persist.pMenuVisible;
         menuPage = persist.pMenuPage;
-        menu.currentPage = menuPage;
+        if (menuVisible) {
+            menu.currentPage = menuPage;
+        }
+        launcherVisible = persist.pLauncherVisible;
+        launcherPage = persist.pLauncherPage;
+        launcherQuery = persist.pLauncherQuery;
+        if (launcherVisible) {
+            launcher.setPage(launcherPage);
+            if (launcherQuery) launcher.prefill(launcherQuery);
+        }
         readBarPosition.running = true;
         detectWifiDevice.running = true;
     }
@@ -34,6 +58,11 @@ ShellRoot {
     UnifiedMenu {
         id: menu
         visible: menuVisible
+    }
+
+    LauncherMenu {
+        id: launcher
+        visible: launcherVisible
     }
 
     Osd { id: osdPopup }
@@ -83,6 +112,7 @@ ShellRoot {
                 fetchPowerProfile.running = true;
                 fetchRadioStatus.running = true;
                 fetchNotifications.running = true;
+                fetchTrayItems.running = true;
             }
         }
     }
@@ -219,6 +249,36 @@ ShellRoot {
         }
     }
 
+    // =========================================================================
+    // System Tray (reads from systray-monitor.py JSON output)
+    // =========================================================================
+
+    Process {
+        id: fetchTrayItems
+        command: ["cat", "/tmp/systray-items.json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let parsed = JSON.parse(text);
+                    SystemState.trayItems = parsed;
+                } catch (e) {
+                    SystemState.trayItems = [];
+                }
+            }
+        }
+        onExited: function(exitCode, exitStatus) {
+            if (exitCode !== 0) SystemState.trayItems = [];
+        }
+    }
+    Process {
+        id: trayMonitor
+        command: ["inotifywait", "-m", "-e", "close_write,moved_to", "/tmp/systray-items.json"]
+        running: true
+        stdout: SplitParser {
+            onRead: message => { fetchTrayItems.running = true }
+        }
+    }
+
 
     // =========================================================================
     // Battery Notifications — thresholds adjust by power profile
@@ -299,6 +359,7 @@ ShellRoot {
         }
         function cycleTheme(): void { themeProcess.command = ["bash", "-c", "theme-switch next"]; themeProcess.running = true; }
 
+        // --- Right-side settings menu ---
         function openMenu(page: string): void {
             if (menuVisible && menu.currentPage === page) {
                 menuVisible = false;
@@ -324,6 +385,36 @@ ShellRoot {
             }
         }
 
+        // --- Center launcher menu ---
+        function toggleLauncher(): void {
+            if (launcherVisible) {
+                launcherVisible = false;
+            } else {
+                launcher.setPage("apps");
+                launcherPage = "apps";
+                launcherQuery = "";
+                launcherVisible = true;
+            }
+        }
+
+        function openLauncherPage(page: string): void {
+            launcher.setPage(page);
+            launcherPage = page;
+            launcherQuery = "";
+            launcherVisible = true;
+        }
+
+        function openLauncherCommands(): void {
+            launcher.setPage("apps");
+            launcher.prefill(":");
+            launcherPage = "apps";
+            launcherQuery = ":";
+            launcherVisible = true;
+        }
+
+        function closeLauncher(): void { launcherVisible = false; }
+
+        // --- OSD ---
         function setOsdVolume(vol: int, isMuted: bool): void {
             SystemState.volume = vol;
             SystemState.isMuted = isMuted;
@@ -343,6 +434,7 @@ ShellRoot {
         function refreshWifi(): void { fetchWifiState.running = true; fetchWifiDetails.running = true; fetchRadioStatus.running = true }
         function refreshPowerProfile(): void { fetchPowerProfile.running = true }
         function refreshNotifications(): void { fetchNotifications.running = true }
+        function refreshTray(): void { fetchTrayItems.running = true }
     }
 
     Timer { id: barRepositionTimer; interval: 50; repeat: false; onTriggered: barVisible = true }

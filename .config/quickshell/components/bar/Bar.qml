@@ -40,7 +40,7 @@ PanelWindow {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         height: parent.height
-        spacing: 12
+        spacing: 4
         rightPadding: 8
 
         Tray {
