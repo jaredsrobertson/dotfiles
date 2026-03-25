@@ -14,6 +14,7 @@ ShellRoot {
     property bool launcherVisible: false
     property string launcherPage: "apps"
     property string launcherQuery: ""
+    property bool _initialized: false
 
     // Preserve UI state across QuickShell hot-reloads (theme switches write Theme.qml → full reload)
     // NO binding expressions — bindings re-evaluate from defaults during reload and overwrite
@@ -29,11 +30,11 @@ ShellRoot {
         property string pLauncherQuery: ""
     }
 
-    onMenuVisibleChanged: { persist.pMenuVisible = menuVisible }
-    onMenuPageChanged: { persist.pMenuPage = menuPage }
-    onLauncherVisibleChanged: { persist.pLauncherVisible = launcherVisible }
-    onLauncherPageChanged: { persist.pLauncherPage = launcherPage }
-    onLauncherQueryChanged: { persist.pLauncherQuery = launcherQuery }
+    onMenuVisibleChanged: { if (_initialized) persist.pMenuVisible = menuVisible }
+    onMenuPageChanged: { if (_initialized) persist.pMenuPage = menuPage }
+    onLauncherVisibleChanged: { if (_initialized) persist.pLauncherVisible = launcherVisible }
+    onLauncherPageChanged: { if (_initialized) persist.pLauncherPage = launcherPage }
+    onLauncherQueryChanged: { if (_initialized) persist.pLauncherQuery = launcherQuery }
 
     Component.onCompleted: {
         // Restore persisted state after reload
@@ -51,6 +52,7 @@ ShellRoot {
         }
         readBarPosition.running = true;
         detectWifiDevice.running = true;
+        _initialized = true;
     }
 
     Bar { visible: barVisible }
@@ -342,6 +344,33 @@ ShellRoot {
     }
 
     // =========================================================================
+    // Live theme reload — reads JSON, sets Theme properties via IPC
+    // =========================================================================
+
+    Process {
+        id: reloadThemeProcess
+        stdout: SplitParser {
+            onRead: message => {
+                let eq = message.indexOf('=');
+                if (eq < 0) return;
+                let k = message.substring(0, eq).trim();
+                let v = message.substring(eq + 1).trim();
+                let map = {
+                    "themeName": "themeName", "themeId": "themeId",
+                    "bg": "bg", "fg": "fg", "cursor": "cursor",
+                    "selection_bg": "selectionBg", "selection_fg": "selectionFg",
+                    "accent": "accent", "accent_alt": "accentAlt",
+                    "surface0": "surface0", "surface1": "surface1", "surface2": "surface2",
+                    "red": "red", "green": "green", "yellow": "yellow",
+                    "blue": "blue", "magenta": "magenta", "cyan": "cyan", "orange": "orange"
+                };
+                let prop = map[k];
+                if (prop) Theme[prop] = v;
+            }
+        }
+    }
+
+    // =========================================================================
     // IPC Handler
     // =========================================================================
 
@@ -435,6 +464,15 @@ ShellRoot {
         function refreshPowerProfile(): void { fetchPowerProfile.running = true }
         function refreshNotifications(): void { fetchNotifications.running = true }
         function refreshTray(): void { fetchTrayItems.running = true }
+
+        // --- Live theme reload (avoids QS hot-reload) ---
+        function reloadTheme(themeId: string): void {
+            reloadThemeProcess.command = ["python3", "-c",
+                "import json,os,sys;d=json.load(open(os.path.expanduser('~/.config/themes/'+sys.argv[1]+'.json')));c=d['colors'];print('themeName='+d['name']);print('themeId='+d['id']);[print(k+'='+v) for k,v in c.items()]",
+                themeId
+            ];
+            reloadThemeProcess.running = true;
+        }
     }
 
     Timer { id: barRepositionTimer; interval: 50; repeat: false; onTriggered: barVisible = true }

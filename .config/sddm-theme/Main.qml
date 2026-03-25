@@ -18,20 +18,6 @@ Rectangle {
     property bool loginFailed: false
     property bool loggingIn: false
 
-    // =========================================================================
-    // Background — wallpaper with fallback to solid color
-    // =========================================================================
-
-    Image {
-        id: wallpaper
-        anchors.fill: parent
-        source: config.wallpaper || ""
-        fillMode: Image.PreserveAspectCrop
-        visible: status === Image.Ready
-        asynchronous: true
-    }
-
-    
 
     // =========================================================================
     // Login Fields — floating, centered in the wallpaper image area

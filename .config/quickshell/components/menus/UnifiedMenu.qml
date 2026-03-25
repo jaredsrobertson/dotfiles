@@ -92,7 +92,7 @@ PanelWindow {
         anchors.bottom: Config.barPosition === "bottom" ? parent.bottom : undefined
         anchors.topMargin: Config.barPosition === "top" ? Config.barHeight + Config.barMargin + 4 : 0
         anchors.bottomMargin: Config.barPosition === "bottom" ? Config.barHeight + Config.barMargin + 4 : 0
-        height: root.contentHeight
+        height: Math.min(root.contentHeight, parent.height - Config.barHeight - Config.barMargin * 2 - 8)
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
         border.width: 1
