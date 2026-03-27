@@ -13,8 +13,8 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
     // --- Pages ---
-    readonly property var pages: ["apps", "clipboard", "keybinds", "themes"]
-    readonly property var pageLabels: ["Apps", "Clipboard", "Keybinds", "Themes"]
+    readonly property var pages: ["apps", "themes"]
+    readonly property var pageLabels: ["Apps", "Themes"]
     property int pageIndex: 0
     property string currentPage: pages[pageIndex]
 
@@ -25,8 +25,6 @@ PanelWindow {
     // --- Caches ---
     property var _appCache: []
     property bool _appsCached: false
-    property var _keybindCache: []
-    property bool _keybindsCached: false
     property var _history: []
     readonly property string _historyFile: "/.local/state/quickshell/launcher-history"
 
@@ -70,13 +68,6 @@ PanelWindow {
                 if (!_appsCached) loadAppsProcess.running = true;
                 else { loadHistory.running = true; filterApps(); }
                 break;
-            case "clipboard":
-                loadClipboard.running = true;
-                break;
-            case "keybinds":
-                if (!_keybindsCached) loadKeybinds.running = true;
-                else filterKeybinds();
-                break;
             case "themes":
                 loadThemes.running = true;
                 break;
@@ -103,10 +94,6 @@ PanelWindow {
             if (query.startsWith(":")) filterCommands();
             else if (query.startsWith("/") || query.startsWith("~/")) { fileDebounce.restart(); }
             else filterApps();
-        } else if (currentPage === "clipboard") {
-            filterClipboard();
-        } else if (currentPage === "keybinds") {
-            filterKeybinds();
         } else if (currentPage === "themes") {
             filterThemes();
         }
@@ -292,80 +279,6 @@ PanelWindow {
     }
 
     // =========================================================================
-    // CLIPBOARD — cliphist list, first line per item
-    // =========================================================================
-
-    property var _clipCache: []
-
-    Process {
-        id: loadClipboard
-        command: ["bash", "-c", "cliphist list 2>/dev/null | head -50"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let lines = text.trim().split('\n');
-                let cache = [];
-                for (let i = 0; i < lines.length; i++) {
-                    let line = lines[i];
-                    if (!line) continue;
-                    // cliphist format: ID\tTEXT
-                    let tabIdx = line.indexOf('\t');
-                    let display = tabIdx >= 0 ? line.substring(tabIdx + 1) : line;
-                    // Skip binary entries
-                    if (display.startsWith("[[ binary data")) continue;
-                    cache.push({ label: display.substring(0, 120), fullLine: line });
-                }
-                root._clipCache = cache;
-                root.filterClipboard();
-            }
-        }
-    }
-
-    function filterClipboard() {
-        let q = query.toLowerCase();
-        resultsModel.clear();
-        for (let i = 0; i < _clipCache.length; i++) {
-            let c = _clipCache[i];
-            if (q === "" || c.label.toLowerCase().includes(q)) {
-                resultsModel.append({ kind: "clip", label: c.label, sublabel: "", glyph: "󰆏", actionData: c.fullLine, flag: false });
-            }
-        }
-    }
-
-    // =========================================================================
-    // KEYBINDS — parse keybinds.conf
-    // =========================================================================
-
-    Process {
-        id: loadKeybinds
-        command: ["python3", "-c", "\nimport re, os\npath = os.path.expanduser('~/.config/hypr/keybinds.conf')\nin_sub = False\nfor l in open(path):\n    l = l.strip()\n    if 'submap = resize' in l: in_sub = True; continue\n    if 'submap = reset' in l: in_sub = False; continue\n    if in_sub: continue\n    m = re.match(r'bind\\w*\\s*=\\s*(.+)', l)\n    if not m: continue\n    p = [x.strip() for x in m.group(1).split(',')]\n    if len(p) < 3: continue\n    mod = p[0].replace('$mod','Super').replace('SHIFT','Shift').replace('CTRL','Ctrl').replace('ALT','Alt')\n    key = p[1].replace('XF86Audio','').replace('XF86MonBrightness','').replace('Caps_Lock','CapsLock')\n    disp, args = p[2], p[3].strip() if len(p) > 3 else ''\n    a = {'killactive':'Kill window','togglefloating':'Toggle float','fullscreen':'Fullscreen','pseudo':'Pseudo tile','togglesplit':'Toggle split','exit':'Exit Hyprland'}\n    if disp == 'exec':\n        act = re.sub(r'~/\\S*/','',args).replace('quickshell ipc call shell ','')\n        if act.startswith(\"bash -c '\"): act = act[9:]\n    elif disp in a: act = a[disp]\n    elif 'workspace' in disp: act = disp + ' ' + args\n    elif 'focus' in disp or 'swap' in disp: act = disp + ' ' + args\n    else: act = (disp + ' ' + args).strip()\n    combo = (mod + ' + ' + key).strip(' +')\n    print(act + '\\t' + combo)\n"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let lines = text.trim().split('\n');
-                let cache = [];
-                for (let i = 0; i < lines.length; i++) {
-                    let parts = lines[i].split('\t');
-                    if (parts.length < 2) continue;
-                    cache.push({ label: parts[0], combo: parts[1] });
-                }
-                root._keybindCache = cache;
-                root._keybindsCached = true;
-                root.filterKeybinds();
-            }
-        }
-    }
-
-    function filterKeybinds() {
-        let q = query.toLowerCase();
-        resultsModel.clear();
-        for (let i = 0; i < _keybindCache.length; i++) {
-            let kb = _keybindCache[i];
-            if (q === "" || kb.label.toLowerCase().includes(q) || kb.combo.toLowerCase().includes(q)) {
-                resultsModel.append({ kind: "keybind", label: kb.label, sublabel: kb.combo, glyph: "󰌌", actionData: kb.combo, flag: false });
-            }
-        }
-    }
-
-    // =========================================================================
     // THEMES — read theme JSONs
     // =========================================================================
 
@@ -429,18 +342,10 @@ PanelWindow {
             closeLauncherIpc.running = true;
             launchProcess.command = ["xdg-open", item.actionData];
             launchProcess.running = true;
-        } else if (item.kind === "clip") {
-            clipCopyProcess.command = ["bash", "-c", "echo " + JSON.stringify(item.actionData) + " | cliphist decode | wl-copy"];
-            clipCopyProcess.running = true;
-            closeLauncherIpc.running = true;
-        } else if (item.kind === "keybind") {
-            keyCopyProcess.command = ["wl-copy", "--", item.actionData];
-            keyCopyProcess.running = true;
-            closeLauncherIpc.running = true;
         } else if (item.kind === "theme") {
-            closeLauncherIpc.running = true;
-            launchProcess.command = ["bash", "-c", "theme-switch " + item.actionData];
-            launchProcess.running = true;
+            switchThemeIpc.command = ["quickshell", "ipc", "call", "shell", "switchTheme", item.actionData];
+            switchThemeIpc.running = true;
+            themeRefreshTimer.restart();
         }
     }
 
@@ -540,8 +445,6 @@ PanelWindow {
                                 if (root.query.startsWith("/") || root.query.startsWith("~/")) return "󰉋";
                                 return "󰍉";
                             }
-                            if (root.currentPage === "clipboard") return "󰆏";
-                            if (root.currentPage === "keybinds") return "󰌌";
                             if (root.currentPage === "themes") return "󰏘";
                             return "󰍉";
                         }
@@ -564,8 +467,6 @@ PanelWindow {
                             font: searchInput.font
                             text: {
                                 if (root.currentPage === "apps") return "Search apps...";
-                                if (root.currentPage === "clipboard") return "Filter clipboard...";
-                                if (root.currentPage === "keybinds") return "Filter keybinds...";
                                 if (root.currentPage === "themes") return "Filter themes...";
                                 return "Search...";
                             }
@@ -712,9 +613,7 @@ PanelWindow {
                         return ": commands  ·  / files";
                     }
                     if (root.query === "") {
-                        if (root.currentPage === "clipboard") return "↵ paste  ·  ← → pages";
-                        if (root.currentPage === "keybinds") return "↵ copy combo  ·  ← → pages";
-                        if (root.currentPage === "themes") return "↵ apply  ·  ← → pages";
+                        if (root.currentPage === "themes") return "↵ apply  ·  Esc close";
                     }
                     return "No matches";
                 }
@@ -730,6 +629,6 @@ PanelWindow {
 
     Process { id: closeLauncherIpc; command: ["quickshell", "ipc", "call", "shell", "closeLauncher"] }
     Process { id: launchProcess }
-    Process { id: clipCopyProcess }
-    Process { id: keyCopyProcess }
+    Process { id: switchThemeIpc }
+    Timer { id: themeRefreshTimer; interval: 1500; repeat: false; onTriggered: loadThemes.running = true }
 }

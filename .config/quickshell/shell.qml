@@ -6,6 +6,8 @@ import "components/bar"
 import "components/menus"
 import "components/osd"
 import "components/launcher"
+import "components/keybinds"
+import "components/clipboard"
 
 ShellRoot {
     property bool barVisible: true
@@ -14,6 +16,8 @@ ShellRoot {
     property bool launcherVisible: false
     property string launcherPage: "apps"
     property string launcherQuery: ""
+    property bool keybindsVisible: false
+    property bool clipboardVisible: false
     property bool _initialized: false
 
     // Preserve UI state across QuickShell hot-reloads (theme switches write Theme.qml → full reload)
@@ -28,6 +32,8 @@ ShellRoot {
         property bool pLauncherVisible: false
         property string pLauncherPage: "apps"
         property string pLauncherQuery: ""
+        property bool pKeybindsVisible: false
+        property bool pClipboardVisible: false
     }
 
     onMenuVisibleChanged: { if (_initialized) persist.pMenuVisible = menuVisible }
@@ -35,6 +41,8 @@ ShellRoot {
     onLauncherVisibleChanged: { if (_initialized) persist.pLauncherVisible = launcherVisible }
     onLauncherPageChanged: { if (_initialized) persist.pLauncherPage = launcherPage }
     onLauncherQueryChanged: { if (_initialized) persist.pLauncherQuery = launcherQuery }
+    onKeybindsVisibleChanged: { if (_initialized) persist.pKeybindsVisible = keybindsVisible }
+    onClipboardVisibleChanged: { if (_initialized) persist.pClipboardVisible = clipboardVisible }
 
     Component.onCompleted: {
         // Restore persisted state after reload
@@ -50,6 +58,8 @@ ShellRoot {
             launcher.setPage(launcherPage);
             if (launcherQuery) launcher.prefill(launcherQuery);
         }
+        keybindsVisible = persist.pKeybindsVisible;
+        clipboardVisible = persist.pClipboardVisible;
         readBarPosition.running = true;
         detectWifiDevice.running = true;
         _initialized = true;
@@ -65,6 +75,16 @@ ShellRoot {
     LauncherMenu {
         id: launcher
         visible: launcherVisible
+    }
+
+    KeybindsOverlay {
+        id: keybindsOverlay
+        visible: keybindsVisible
+    }
+
+    ClipboardOverlay {
+        id: clipboardOverlay
+        visible: clipboardVisible
     }
 
     Osd { id: osdPopup }
@@ -386,7 +406,14 @@ ShellRoot {
             writeBarPosition.running = true;
             barRepositionTimer.start();
         }
-        function cycleTheme(): void { themeProcess.command = ["bash", "-c", "theme-switch next"]; themeProcess.running = true; }
+        function cycleTheme(): void {
+            themeProcess.command = ["bash", "-c", "~/.local/bin/theme-switch next"];
+            themeProcess.running = true;
+        }
+        function switchTheme(themeId: string): void {
+            themeProcess.command = ["bash", "-c", "~/.local/bin/theme-switch " + themeId];
+            themeProcess.running = true;
+        }
 
         // --- Right-side settings menu ---
         function openMenu(page: string): void {
@@ -442,6 +469,14 @@ ShellRoot {
         }
 
         function closeLauncher(): void { launcherVisible = false; }
+
+        // --- Keybinds overlay ---
+        function toggleKeybinds(): void { keybindsVisible = !keybindsVisible; }
+        function closeKeybinds(): void { keybindsVisible = false; }
+
+        // --- Clipboard overlay ---
+        function toggleClipboard(): void { clipboardVisible = !clipboardVisible; }
+        function closeClipboard(): void { clipboardVisible = false; }
 
         // --- OSD ---
         function setOsdVolume(vol: int, isMuted: bool): void {
