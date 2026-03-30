@@ -12,12 +12,6 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-    // --- Pages ---
-    readonly property var pages: ["apps", "themes"]
-    readonly property var pageLabels: ["Apps", "Themes"]
-    property int pageIndex: 0
-    property string currentPage: pages[pageIndex]
-
     // --- State ---
     property string query: ""
     property int selectedIndex: 0
@@ -29,52 +23,6 @@ PanelWindow {
     readonly property string _historyFile: "/.local/state/quickshell/launcher-history"
 
     // =========================================================================
-    // Page Navigation
-    // =========================================================================
-
-    function setPage(page) {
-        let idx = pages.indexOf(page);
-        if (idx >= 0) {
-            pageIndex = idx;
-            currentPage = pages[idx];
-            searchInput.text = "";
-            query = "";
-            selectedIndex = 0;
-            loadPageData();
-        }
-    }
-
-    function nextPage() {
-        pageIndex = (pageIndex + 1) % pages.length;
-        currentPage = pages[pageIndex];
-        searchInput.text = "";
-        query = "";
-        selectedIndex = 0;
-        loadPageData();
-    }
-
-    function prevPage() {
-        pageIndex = (pageIndex - 1 + pages.length) % pages.length;
-        currentPage = pages[pageIndex];
-        searchInput.text = "";
-        query = "";
-        selectedIndex = 0;
-        loadPageData();
-    }
-
-    function loadPageData() {
-        switch (currentPage) {
-            case "apps":
-                if (!_appsCached) loadAppsProcess.running = true;
-                else { loadHistory.running = true; filterApps(); }
-                break;
-            case "themes":
-                loadThemes.running = true;
-                break;
-        }
-    }
-
-    // =========================================================================
     // Visibility + Query Handling
     // =========================================================================
 
@@ -84,19 +32,16 @@ PanelWindow {
             query = "";
             selectedIndex = 0;
             searchInput.forceActiveFocus();
-            loadPageData();
+            if (!_appsCached) loadAppsProcess.running = true;
+            else { loadHistory.running = true; filterApps(); }
         }
     }
 
     onQueryChanged: {
         selectedIndex = 0;
-        if (currentPage === "apps") {
-            if (query.startsWith(":")) filterCommands();
-            else if (query.startsWith("/") || query.startsWith("~/")) { fileDebounce.restart(); }
-            else filterApps();
-        } else if (currentPage === "themes") {
-            filterThemes();
-        }
+        if (query.startsWith(":")) filterCommands();
+        else if (query.startsWith("/") || query.startsWith("~/")) { fileDebounce.restart(); }
+        else filterApps();
     }
 
     function prefill(text) {
@@ -106,7 +51,7 @@ PanelWindow {
     }
 
     // =========================================================================
-    // Shared ListModel — all pages write here
+    // Shared ListModel
     // =========================================================================
 
     ListModel { id: resultsModel }
@@ -128,7 +73,7 @@ PanelWindow {
                     if (label && !seen[label]) { seen[label] = true; deduped.push(label); }
                 }
                 root._history = deduped;
-                if (root.currentPage === "apps" && root.query === "" && root._appsCached) root.filterApps();
+                if (root.query === "" && root._appsCached) root.filterApps();
             }
         }
     }
@@ -205,7 +150,7 @@ PanelWindow {
         }
     }
 
-    // --- Commands (: prefix on apps page) ---
+    // --- Commands (: prefix) ---
     readonly property var commandList: [
         { label: "Lock",     glyph: "󰌾", cmd: "hyprlock" },
         { label: "Suspend",  glyph: "󰤄", cmd: "systemctl suspend" },
@@ -225,7 +170,7 @@ PanelWindow {
         }
     }
 
-    // --- File search (/ prefix on apps page) ---
+    // --- File search (/ prefix) ---
     Timer { id: fileDebounce; interval: 200; repeat: false; onTriggered: searchFiles() }
 
     function globToRegex(pattern) {
@@ -279,48 +224,6 @@ PanelWindow {
     }
 
     // =========================================================================
-    // THEMES — read theme JSONs
-    // =========================================================================
-
-    property var _themeCache: []
-
-    Process {
-        id: loadThemes
-        command: ["python3", "-c", "\nimport json, glob, os\ncur = open(os.path.expanduser('~/.config/themes/.current')).read().strip()\nfor f in sorted(glob.glob(os.path.expanduser('~/.config/themes/*.json'))):\n    d = json.load(open(f))\n    active = '1' if d['id'] == cur else '0'\n    print(d['name'] + '\\t' + d['id'] + '\\t' + active)\n"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let lines = text.trim().split('\n');
-                let cache = [];
-                for (let i = 0; i < lines.length; i++) {
-                    let parts = lines[i].split('\t');
-                    if (parts.length < 3) continue;
-                    cache.push({ label: parts[0], themeId: parts[1], active: parts[2] === "1" });
-                }
-                root._themeCache = cache;
-                root.filterThemes();
-            }
-        }
-    }
-
-    function filterThemes() {
-        let q = query.toLowerCase();
-        resultsModel.clear();
-        for (let i = 0; i < _themeCache.length; i++) {
-            let t = _themeCache[i];
-            if (q === "" || t.label.toLowerCase().includes(q) || t.themeId.toLowerCase().includes(q)) {
-                resultsModel.append({
-                    kind: "theme",
-                    label: (t.active ? "● " : "  ") + t.label,
-                    sublabel: t.themeId,
-                    glyph: "󰏘",
-                    actionData: t.themeId,
-                    flag: false
-                });
-            }
-        }
-    }
-
-    // =========================================================================
     // Activate — dispatch by kind
     // =========================================================================
 
@@ -342,10 +245,6 @@ PanelWindow {
             closeLauncherIpc.running = true;
             launchProcess.command = ["xdg-open", item.actionData];
             launchProcess.running = true;
-        } else if (item.kind === "theme") {
-            switchThemeIpc.command = ["quickshell", "ipc", "call", "shell", "switchTheme", item.actionData];
-            switchThemeIpc.running = true;
-            themeRefreshTimer.restart();
         }
     }
 
@@ -390,37 +289,6 @@ PanelWindow {
             spacing: 6
 
             // =============================================================
-            // Page Tabs
-            // =============================================================
-
-            Row {
-                width: parent.width
-                spacing: 0
-
-                Repeater {
-                    model: root.pageLabels
-
-                    Text {
-                        required property string modelData
-                        required property int index
-                        text: modelData
-                        width: Math.floor(parent.width / root.pages.length)
-                        horizontalAlignment: Text.AlignHCenter
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        font.weight: index === root.pageIndex ? Font.DemiBold : Font.Normal
-                        color: index === root.pageIndex ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        MouseArea {
-                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: root.setPage(root.pages[index])
-                        }
-                    }
-                }
-            }
-
-            // =============================================================
             // Search Input
             // =============================================================
 
@@ -440,12 +308,8 @@ PanelWindow {
                         font.family: Theme.fontFamily; font.pixelSize: 14
                         color: Theme.fgAlpha(Config.alphaMeta)
                         text: {
-                            if (root.currentPage === "apps") {
-                                if (root.query.startsWith(":")) return "⏻";
-                                if (root.query.startsWith("/") || root.query.startsWith("~/")) return "󰉋";
-                                return "󰍉";
-                            }
-                            if (root.currentPage === "themes") return "󰏘";
+                            if (root.query.startsWith(":")) return "⏻";
+                            if (root.query.startsWith("/") || root.query.startsWith("~/")) return "󰉋";
                             return "󰍉";
                         }
                     }
@@ -465,21 +329,11 @@ PanelWindow {
                             visible: !searchInput.text
                             color: Theme.fgAlpha(Config.alphaMuted)
                             font: searchInput.font
-                            text: {
-                                if (root.currentPage === "apps") return "Search apps...";
-                                if (root.currentPage === "themes") return "Filter themes...";
-                                return "Search...";
-                            }
+                            text: "Search apps..."
                         }
 
                         onTextChanged: root.query = text
 
-                        Keys.onLeftPressed: function(event) {
-                            if (searchInput.text === "") { root.prevPage(); event.accepted = true; }
-                        }
-                        Keys.onRightPressed: function(event) {
-                            if (searchInput.text === "") { root.nextPage(); event.accepted = true; }
-                        }
                         Keys.onUpPressed: function(event) {
                             if (root.selectedIndex > 0) root.selectedIndex--;
                             event.accepted = true;
@@ -491,7 +345,6 @@ PanelWindow {
                         Keys.onReturnPressed: function(event) { root.activateItem(root.selectedIndex); event.accepted = true; }
                         Keys.onEnterPressed: function(event) { root.activateItem(root.selectedIndex); event.accepted = true; }
                         Keys.onEscapePressed: function(event) { closeLauncherIpc.running = true; event.accepted = true; }
-                        Keys.onTabPressed: function(event) { root.nextPage(); event.accepted = true; }
                     }
                 }
             }
@@ -597,7 +450,7 @@ PanelWindow {
             // Empty state
             Text {
                 visible: resultsModel.count === 0 && root.query !== ""
-                text: root.currentPage === "apps" && (root.query.startsWith("/") || root.query.startsWith("~/")) ? "Searching..." : "No results"
+                text: (root.query.startsWith("/") || root.query.startsWith("~/")) ? "Searching..." : "No results"
                 color: Theme.fgAlpha(Config.alphaMuted)
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
             }
@@ -608,12 +461,9 @@ PanelWindow {
             Text {
                 text: {
                     if (resultsModel.count > 0) return resultsModel.count + " results";
-                    if (root.currentPage === "apps" && root.query === "") {
+                    if (root.query === "") {
                         if (!root._appsCached) return "Loading...";
                         return ": commands  ·  / files";
-                    }
-                    if (root.query === "") {
-                        if (root.currentPage === "themes") return "↵ apply  ·  Esc close";
                     }
                     return "No matches";
                 }
@@ -629,6 +479,4 @@ PanelWindow {
 
     Process { id: closeLauncherIpc; command: ["quickshell", "ipc", "call", "shell", "closeLauncher"] }
     Process { id: launchProcess }
-    Process { id: switchThemeIpc }
-    Timer { id: themeRefreshTimer; interval: 1500; repeat: false; onTriggered: loadThemes.running = true }
 }

@@ -9,6 +9,7 @@ Type=simple
 ExecStart=/usr/bin/python3 %h/.config/scripts/systray-monitor.py
 Restart=on-failure
 RestartSec=3
+TimeoutStopSec=5
 
 [Install]
 WantedBy=graphical-session.target

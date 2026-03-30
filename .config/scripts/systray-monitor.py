@@ -429,12 +429,16 @@ def main():
 
     loop = GLib.MainLoop()
 
-    def _shutdown(*_):
+    # Use GLib.unix_signal_add instead of signal.signal — Python signal handlers
+    # don't execute while GLib's C main loop is running (it never yields to the
+    # Python interpreter). GLib.unix_signal_add hooks directly into the event loop.
+    def _shutdown():
         print("[systray] Shutting down", flush=True)
         loop.quit()
+        return GLib.SOURCE_REMOVE
 
-    signal.signal(signal.SIGTERM, _shutdown)
-    signal.signal(signal.SIGINT, _shutdown)
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, _shutdown)
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGINT, _shutdown)
 
     try:
         loop.run()

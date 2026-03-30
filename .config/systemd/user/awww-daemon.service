@@ -1,14 +1,15 @@
 [Unit]
-Description=swww wallpaper daemon
+Description=awww wallpaper daemon
 Documentation=https://github.com/LGFae/swww
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/swww-daemon
+ExecStart=/usr/bin/awww-daemon
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=5
 
 [Install]
 WantedBy=graphical-session.target

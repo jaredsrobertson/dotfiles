@@ -78,14 +78,6 @@ get_index() {
     echo "0"
 }
 
-read_json() {
-    jq -r ".colors.$1" "$THEME_FILE"
-}
-
-read_json_field() {
-    jq -r "$1" "$THEME_FILE"
-}
-
 # ---------------------------------------------------------------------------
 # Config generators — one function per target application
 # ---------------------------------------------------------------------------
@@ -271,9 +263,9 @@ SDDMEOF
 # ---------------------------------------------------------------------------
 
 generate_wallpapers() {
-    # Ensure swww is running
-    if ! pgrep -x swww-daemon &>/dev/null; then
-        swww-daemon &>/dev/null &
+    # Ensure awww is running
+    if ! pgrep -x awww-daemon &>/dev/null; then
+        awww-daemon &>/dev/null &
         sleep 0.3
     fi
 
@@ -311,13 +303,13 @@ apply_wallpaper() {
     if [[ "$wp_mode" == "image" && "$HAS_IMAGE" == true ]]; then
         wait "$COMPOSE_PID" 2>/dev/null
         if [[ -f "$WALLPAPER_IMAGE" ]]; then
-            swww img "$WALLPAPER_IMAGE" \
+            awww img "$WALLPAPER_IMAGE" \
                 --transition-type fade \
                 --transition-duration 0.5 \
                 --transition-fps 60 &
             ln -sf "$WALLPAPER_IMAGE" "$WALLPAPER_LINK"
         else
-            swww img "$WALLPAPER_SOLID" \
+            awww img "$WALLPAPER_SOLID" \
                 --transition-type fade \
                 --transition-duration 0.5 \
                 --transition-fps 60 &
@@ -326,7 +318,7 @@ apply_wallpaper() {
             log_error "Composed wallpaper missing, fell back to solid"
         fi
     else
-        swww img "$WALLPAPER_SOLID" \
+        awww img "$WALLPAPER_SOLID" \
             --transition-type fade \
             --transition-duration 0.5 \
             --transition-fps 60 &
@@ -417,7 +409,7 @@ TARGET=""
 
 case "${1:-}" in
     "")
-        quickshell ipc call shell openLauncherPage themes
+        quickshell ipc call shell toggleThemes
         exit 0
         ;;
     --status)
@@ -462,49 +454,25 @@ if [[ ! -f "$THEME_FILE" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Read all colors from JSON
+# Read all values from JSON in a single jq invocation (replaces 26+ individual calls)
+# Uses @sh for safe shell quoting of values containing spaces or special chars.
 # ---------------------------------------------------------------------------
 
-THEME_NAME=$(read_json_field '.name')
-THEME_ID=$(read_json_field '.id')
-WALLPAPER_NAME=$(read_json_field '.wallpaper')
-
-bg=$(read_json bg)
-fg=$(read_json fg)
-cursor=$(read_json cursor)
-selection_bg=$(read_json selection_bg)
-selection_fg=$(read_json selection_fg)
-accent=$(read_json accent)
-accent_alt=$(read_json accent_alt)
-surface0=$(read_json surface0)
-surface1=$(read_json surface1)
-surface2=$(read_json surface2)
-red=$(read_json red)
-green=$(read_json green)
-yellow=$(read_json yellow)
-blue=$(read_json blue)
-magenta=$(read_json magenta)
-cyan=$(read_json cyan)
-orange=$(read_json orange)
-white=$(read_json white)
-bright_black=$(read_json bright_black)
-bright_red=$(read_json bright_red)
-bright_green=$(read_json bright_green)
-bright_yellow=$(read_json bright_yellow)
-bright_blue=$(read_json bright_blue)
-bright_magenta=$(read_json bright_magenta)
-bright_cyan=$(read_json bright_cyan)
-bright_white=$(read_json bright_white)
+eval "$(jq -r '
+    "THEME_NAME=" + (.name | @sh),
+    "THEME_ID=" + (.id | @sh),
+    "WALLPAPER_NAME=" + ((.wallpaper // "") | @sh),
+    (.colors | to_entries[] | .key + "=" + (.value | @sh)),
+    "kitty_theme=" + (.apps.kitty_theme | @sh),
+    "codium_theme=" + (.apps.codium_theme | @sh),
+    "gtk_theme=" + (.apps.gtk_theme | @sh),
+    "icon_theme=" + (.apps.icon_theme | @sh),
+    "cursor_theme=" + (.apps.cursor_theme | @sh)
+' "$THEME_FILE")"
 
 if [[ -n "$ACCENT_OVERRIDE" ]]; then
     accent="$ACCENT_OVERRIDE"
 fi
-
-kitty_theme=$(read_json_field '.apps.kitty_theme')
-codium_theme=$(read_json_field '.apps.codium_theme')
-gtk_theme=$(read_json_field '.apps.gtk_theme')
-icon_theme=$(read_json_field '.apps.icon_theme')
-cursor_theme=$(read_json_field '.apps.cursor_theme')
 
 # Ensure persistent state directory exists
 mkdir -p "$STATE_DIR"

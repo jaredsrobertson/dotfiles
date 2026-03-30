@@ -14,14 +14,14 @@ mkdir -p "$STATE_DIR"
 CURRENT=$(cat "$STATE_FILE" 2>/dev/null || echo "solid")
 
 if [[ "$CURRENT" == "solid" && -f "$IMAGE" ]]; then
-    swww img "$IMAGE" \
+    awww img "$IMAGE" \
         --transition-type fade \
         --transition-duration 0.5 \
         --transition-fps 60
     echo "image" > "$STATE_FILE"
     ln -sf "$IMAGE" "$LINK"
 elif [[ -f "$SOLID" ]]; then
-    swww img "$SOLID" \
+    awww img "$SOLID" \
         --transition-type fade \
         --transition-duration 0.5 \
         --transition-fps 60

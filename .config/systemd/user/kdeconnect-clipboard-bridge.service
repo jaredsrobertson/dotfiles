@@ -1,0 +1,14 @@
+[Unit]
+Description=KDE Connect clipboard bridge for Wayland
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.config/scripts/kdeconnect-clipboard-bridge.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+
+[Install]
+WantedBy=graphical-session.target
