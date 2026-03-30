@@ -7,7 +7,6 @@ import "../../globals"
 PanelWindow {
     id: root
 
-    // Full-screen transparent overlay — catches clicks outside menu to dismiss
     anchors {
         top: true
         bottom: true
@@ -17,9 +16,6 @@ PanelWindow {
 
     exclusionMode: ExclusionMode.Ignore
     color: "transparent"
-
-    // Request keyboard input from the compositor while menu is visible
-    // Without this, layer-shell surfaces receive no key events at all
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
     property string currentPage: "all"
@@ -38,7 +34,7 @@ PanelWindow {
             backdrop.forceActiveFocus();
         }
     }
-    Process { id: refreshIpc; command: ["bash", "-c", "quickshell ipc call shell refreshVolume && quickshell ipc call shell refreshBrightness && quickshell ipc call shell refreshWifi && quickshell ipc call shell refreshPowerProfile"] }
+    Process { id: refreshIpc; command: ["quickshell", "ipc", "call", "shell", "refreshAll"] }
 
     onCurrentPageChanged: {
         pageLoader.source = getPageSource(currentPage);
@@ -47,6 +43,7 @@ PanelWindow {
     function getPageSource(page) {
         switch (page) {
             case "volume":   return "pages/VolumePage.qml";
+            case "pcinfo":   return "pages/PcInfoPage.qml";
             case "wifi":     return "pages/WifiPage.qml";
             case "battery":  return "pages/BatteryPage.qml";
             case "calendar": return "pages/CalendarPage.qml";
@@ -55,7 +52,6 @@ PanelWindow {
         }
     }
 
-    // --- Backdrop: catches outside clicks and keyboard events ---
     MouseArea {
         id: backdrop
         anchors.fill: parent
@@ -68,12 +64,12 @@ PanelWindow {
                 closeMenuIpc.running = true;
                 event.accepted = true;
             } else if (event.key === Qt.Key_Left) {
-                let pages = ["tray", "volume", "wifi", "battery", "calendar", "all"];
+                let pages = ["tray", "volume", "pcinfo", "wifi", "battery", "calendar", "all"];
                 let idx = pages.indexOf(root.currentPage);
                 if (idx > 0) root.setPage(pages[idx - 1]);
                 event.accepted = true;
             } else if (event.key === Qt.Key_Right) {
-                let pages = ["tray", "volume", "wifi", "battery", "calendar", "all"];
+                let pages = ["tray", "volume", "pcinfo", "wifi", "battery", "calendar", "all"];
                 let idx = pages.indexOf(root.currentPage);
                 if (idx < pages.length - 1) root.setPage(pages[idx + 1]);
                 event.accepted = true;
@@ -82,7 +78,6 @@ PanelWindow {
     }
     Process { id: closeMenuIpc; command: ["quickshell", "ipc", "call", "shell", "closeMenu"] }
 
-    // --- Menu container — anchored to top-right or bottom-right ---
     Rectangle {
         id: menuRect
         width: Config.menuWidth
@@ -101,7 +96,6 @@ PanelWindow {
 
         Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 
-        // Swallow clicks inside the menu so they don't hit the backdrop
         MouseArea {
             anchors.fill: parent
             onClicked: function(mouse) { /* absorb */ }
@@ -122,7 +116,6 @@ PanelWindow {
             }
         }
 
-        // Fade gradient at bottom for scrollable content
         Rectangle {
             anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
             anchors.bottomMargin: 1; anchors.leftMargin: 1; anchors.rightMargin: 1
@@ -135,7 +128,6 @@ PanelWindow {
         }
     }
 
-    // Page transition fade
     SequentialAnimation {
         id: fadeAnim
         NumberAnimation { target: pageLoader; property: "opacity"; to: 0; duration: 80 }

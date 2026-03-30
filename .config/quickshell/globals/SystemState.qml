@@ -22,6 +22,19 @@ QtObject {
     property string localIp: ""
     property bool isRadioEnabled: true
 
+    // --- Network details (polled via sysinfo.sh) ---
+    property real netDownSpeed: 0     // bytes/sec (calculated from delta)
+    property real netUpSpeed: 0       // bytes/sec (calculated from delta)
+    property string netGateway: ""
+    property string netDns: ""
+    property string netBand: ""       // "2.4 GHz" / "5 GHz" / "6 GHz"
+    property int netFreq: 0           // MHz
+    property string netLinkSpeed: ""  // e.g. "866.7 MBit/s"
+
+    // --- Bluetooth ---
+    property bool btPowered: false
+    property var btConnected: []      // [{mac, name, battery, icon}]
+
     // --- Battery (reactive via UPower) ---
     property var battDevice: UPower.displayDevice
     property int battPercent: battDevice ? (battState === UPowerDeviceState.FullyCharged ? 100 : Math.round(battDevice.percentage * 100)) : 0
@@ -31,6 +44,23 @@ QtObject {
 
     // --- Power Profile ---
     property string powerProfile: "balanced"
+
+    // --- PC Info (polled by sysinfo.sh) ---
+    property int cpuUsage: 0
+    property int cpuTemp: 0
+    property int gpuUsage: 0
+    property int gpuTemp: 0
+    property int gpuMemUsed: 0    // MiB
+    property int gpuMemTotal: 0   // MiB
+    property int ramUsed: 0       // MiB
+    property int ramTotal: 0      // MiB
+    property int swapUsed: 0      // MiB
+    property int swapTotal: 0     // MiB
+    property int diskUsed: 0      // GiB
+    property int diskTotal: 0     // GiB
+    property string uptime: ""
+    property string kernel: ""
+    property string hostname: ""
 
     // --- Calendar (live date tracking) ---
     property int todayDate: new Date().getDate()
@@ -49,4 +79,15 @@ QtObject {
 
     // --- System Tray (populated by shell.qml from systray-monitor.py output) ---
     property var trayItems: []
+
+    // --- Helper: format bytes/sec to human-readable speed ---
+    function formatSpeed(bytesPerSec) {
+        if (bytesPerSec < 1024)
+            return bytesPerSec.toFixed(0) + " B/s";
+        if (bytesPerSec < 1024 * 1024)
+            return (bytesPerSec / 1024).toFixed(1) + " KB/s";
+        if (bytesPerSec < 1024 * 1024 * 1024)
+            return (bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s";
+        return (bytesPerSec / (1024 * 1024 * 1024)).toFixed(2) + " GB/s";
+    }
 }

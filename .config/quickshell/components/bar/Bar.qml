@@ -51,6 +51,10 @@ PanelWindow {
             anchors.verticalCenter: parent.verticalCenter
         }
 
+        PcInfo {
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
         Network {
             anchors.verticalCenter: parent.verticalCenter
         }

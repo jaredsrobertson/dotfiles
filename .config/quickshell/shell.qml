@@ -8,17 +8,23 @@ import "components/osd"
 import "components/launcher"
 import "components/keybinds"
 import "components/clipboard"
+import "components/themes"
 
 ShellRoot {
     property bool barVisible: true
     property bool menuVisible: false
     property string menuPage: "all"
     property bool launcherVisible: false
-    property string launcherPage: "apps"
     property string launcherQuery: ""
     property bool keybindsVisible: false
     property bool clipboardVisible: false
+    property bool themesVisible: false
     property bool _initialized: false
+
+    // Network speed tracking — previous byte counters + timestamp for delta
+    property real _prevRxBytes: -1
+    property real _prevTxBytes: -1
+    property real _prevNetTimestamp: 0
 
     // Preserve UI state across QuickShell hot-reloads (theme switches write Theme.qml → full reload)
     // NO binding expressions — bindings re-evaluate from defaults during reload and overwrite
@@ -30,19 +36,19 @@ ShellRoot {
         property bool pMenuVisible: false
         property string pMenuPage: "all"
         property bool pLauncherVisible: false
-        property string pLauncherPage: "apps"
         property string pLauncherQuery: ""
         property bool pKeybindsVisible: false
         property bool pClipboardVisible: false
+        property bool pThemesVisible: false
     }
 
     onMenuVisibleChanged: { if (_initialized) persist.pMenuVisible = menuVisible }
     onMenuPageChanged: { if (_initialized) persist.pMenuPage = menuPage }
     onLauncherVisibleChanged: { if (_initialized) persist.pLauncherVisible = launcherVisible }
-    onLauncherPageChanged: { if (_initialized) persist.pLauncherPage = launcherPage }
     onLauncherQueryChanged: { if (_initialized) persist.pLauncherQuery = launcherQuery }
     onKeybindsVisibleChanged: { if (_initialized) persist.pKeybindsVisible = keybindsVisible }
     onClipboardVisibleChanged: { if (_initialized) persist.pClipboardVisible = clipboardVisible }
+    onThemesVisibleChanged: { if (_initialized) persist.pThemesVisible = themesVisible }
 
     Component.onCompleted: {
         // Restore persisted state after reload
@@ -52,14 +58,13 @@ ShellRoot {
             menu.currentPage = menuPage;
         }
         launcherVisible = persist.pLauncherVisible;
-        launcherPage = persist.pLauncherPage;
         launcherQuery = persist.pLauncherQuery;
-        if (launcherVisible) {
-            launcher.setPage(launcherPage);
-            if (launcherQuery) launcher.prefill(launcherQuery);
+        if (launcherVisible && launcherQuery) {
+            launcher.prefill(launcherQuery);
         }
         keybindsVisible = persist.pKeybindsVisible;
         clipboardVisible = persist.pClipboardVisible;
+        themesVisible = persist.pThemesVisible;
         readBarPosition.running = true;
         detectWifiDevice.running = true;
         _initialized = true;
@@ -87,6 +92,11 @@ ShellRoot {
         visible: clipboardVisible
     }
 
+    ThemeOverlay {
+        id: themeOverlay
+        visible: themesVisible
+    }
+
     Osd { id: osdPopup }
     Process { id: themeProcess }
 
@@ -112,14 +122,33 @@ ShellRoot {
     }
 
     // =========================================================================
+    // Static System Info — fetched once at startup (never changes during session)
+    // =========================================================================
+
+    Process {
+        id: fetchStaticInfo
+        command: ["bash", "-c", "echo kernel=$(uname -r) && echo hostname=$(hostname)"]
+        stdout: SplitParser {
+            onRead: message => {
+                let eq = message.indexOf('=');
+                if (eq < 0) return;
+                let k = message.substring(0, eq);
+                let v = message.substring(eq + 1);
+                if (k === "kernel") SystemState.kernel = v;
+                else if (k === "hostname") SystemState.hostname = v;
+            }
+        }
+    }
+
+    // =========================================================================
     // Centralized System Monitors — write to SystemState singleton
     //
     // Audio: pactl subscribe, filter in QML (no grep fork)
     // Brightness: inotify on sysfs node (requires inotify-tools)
-    // Network: nmcli monitor debounced at 500ms
+    // Network: nmcli monitor debounced at 500ms → single combined fetch
     // =========================================================================
 
-    // --- Wifi device detection (runs once at startup) ---
+    // --- Wifi device detection (runs once at startup, triggers all initial fetches) ---
     Process {
         id: detectWifiDevice
         command: ["bash", "-c", "nmcli -t -f TYPE,DEVICE device 2>/dev/null | grep '^wifi:' | head -1 | cut -d: -f2"]
@@ -127,14 +156,15 @@ ShellRoot {
             onRead: message => {
                 let dev = message.trim();
                 if (dev !== "") SystemState.wifiDevice = dev;
+                fetchStaticInfo.running = true;
                 fetchVolume.running = true;
                 fetchBrightness.running = true;
-                fetchWifiState.running = true;
-                fetchWifiDetails.running = true;
+                fetchWifiInfo.running = true;
                 fetchPowerProfile.running = true;
-                fetchRadioStatus.running = true;
                 fetchNotifications.running = true;
                 fetchTrayItems.running = true;
+                fetchPcInfo.running = true;
+                fetchBtState.running = true;
             }
         }
     }
@@ -182,47 +212,70 @@ ShellRoot {
         }
     }
 
-    // --- Network state monitoring (debounced — 500ms batching) ---
+    // =========================================================================
+    // Network — Combined fetch (state + details + signal + IP + radio)
+    // Replaces three separate processes with one bash invocation.
+    // Sections separated by ---SECTION--- delimiter.
+    // =========================================================================
+
     Process {
-        id: fetchWifiState
-        command: ["bash", "-c", "nmcli -t -f GENERAL.STATE,GENERAL.CONNECTION device show " + SystemState.wifiDevice + " 2>/dev/null"]
+        id: fetchWifiInfo
+        command: ["bash", "-c",
+            "DEV=" + SystemState.wifiDevice + "; " +
+            "nmcli -t -f GENERAL.STATE,GENERAL.CONNECTION device show $DEV 2>/dev/null; " +
+            "echo '---SECTION---'; " +
+            "nmcli -t -f SIGNAL,ACTIVE device wifi list ifname $DEV 2>/dev/null | grep ':yes$' | cut -d: -f1 | head -1; " +
+            "echo '---SECTION---'; " +
+            "ip -4 -o addr show $DEV 2>/dev/null | awk '{print $4}' | cut -d/ -f1; " +
+            "echo '---SECTION---'; " +
+            "nmcli -t radio wifi"
+        ]
         stdout: StdioCollector {
             onStreamFinished: {
-                let lines = text.trim().split('\n');
-                for (let i = 0; i < lines.length; i++) {
-                    let l = lines[i].trim();
-                    if (l.startsWith("GENERAL.STATE:")) {
-                        let stateVal = l.split(":").slice(1).join(":");
-                        SystemState.wifiState = (stateVal.includes("connected") && !stateVal.includes("disconnected"))
-                            ? "connected" : "disconnected";
+                let sections = text.split('---SECTION---');
+
+                // Section 0: GENERAL.STATE + GENERAL.CONNECTION
+                if (sections.length > 0) {
+                    let lines = sections[0].trim().split('\n');
+                    for (let i = 0; i < lines.length; i++) {
+                        let l = lines[i].trim();
+                        if (l.startsWith("GENERAL.STATE:")) {
+                            let stateVal = l.split(":").slice(1).join(":");
+                            SystemState.wifiState = (stateVal.includes("connected") && !stateVal.includes("disconnected"))
+                                ? "connected" : "disconnected";
+                        }
+                        if (l.startsWith("GENERAL.CONNECTION:")) {
+                            let s = l.split(":").slice(1).join(":").trim();
+                            if (s && s !== "--") SystemState.wifiSsid = s;
+                            else if (s === "--") SystemState.wifiSsid = "";
+                        }
                     }
-                    if (l.startsWith("GENERAL.CONNECTION:")) {
-                        let s = l.split(":").slice(1).join(":").trim();
-                        if (s && s !== "--") SystemState.wifiSsid = s;
-                        else if (s === "--") SystemState.wifiSsid = "";
-                    }
+                }
+
+                // Section 1: Signal strength
+                if (sections.length > 1) {
+                    let sig = sections[1].trim();
+                    if (sig) SystemState.wifiSignal = sig;
+                }
+
+                // Section 2: Local IP
+                if (sections.length > 2) {
+                    let ip = sections[2].trim();
+                    if (ip) SystemState.localIp = ip;
+                }
+
+                // Section 3: Radio status
+                if (sections.length > 3) {
+                    let radio = sections[3].trim();
+                    if (radio) SystemState.isRadioEnabled = (radio === "enabled");
                 }
             }
         }
     }
-    Process {
-        id: fetchWifiDetails
-        command: ["bash", "-c", "nmcli -t -f SIGNAL,ACTIVE device wifi list ifname " + SystemState.wifiDevice + " 2>/dev/null | grep ':yes$' | cut -d: -f1 | head -1 && ip -4 -o addr show " + SystemState.wifiDevice + " 2>/dev/null | awk '{print $4}' | cut -d/ -f1"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let lines = text.trim().split('\n');
-                if (lines.length >= 1) SystemState.wifiSignal = lines[0].trim();
-                if (lines.length >= 2) SystemState.localIp = lines[1].trim();
-            }
-        }
-    }
+
     Timer {
         id: networkDebounce; interval: 500; repeat: false
-        onTriggered: {
-            fetchWifiState.running = true;
-            fetchWifiDetails.running = true;
-            fetchRadioStatus.running = true;
-        }
+        onTriggered: fetchWifiInfo.running = true
     }
     Process {
         id: networkMonitor
@@ -230,18 +283,6 @@ ShellRoot {
         running: true
         stdout: SplitParser {
             onRead: message => { networkDebounce.restart() }
-        }
-    }
-
-    // --- Radio status ---
-    Process {
-        id: fetchRadioStatus
-        command: ["nmcli", "-t", "radio", "wifi"]
-        stdout: SplitParser {
-            onRead: message => {
-                let s = message.trim();
-                if (s !== "") SystemState.isRadioEnabled = (s === "enabled");
-            }
         }
     }
 
@@ -301,60 +342,135 @@ ShellRoot {
         }
     }
 
+    // =========================================================================
+    // Bluetooth — initial power state check (page handles its own data)
+    // =========================================================================
+
+    Process {
+        id: fetchBtState
+        command: ["bluetoothctl", "show"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                SystemState.btPowered = text.includes("Powered: yes");
+            }
+        }
+        onExited: function(exitCode, exitStatus) {
+            if (exitCode !== 0) SystemState.btPowered = false;
+        }
+    }
 
     // =========================================================================
-    // Battery Notifications — thresholds adjust by power profile
-    // Performance drains faster → warn earlier
+    // PC Info + Network Stats (polled every 3s via sysinfo.sh)
+    // Passes wifi device as argument to avoid re-detection per poll.
+    // =========================================================================
+
+    Process {
+        id: fetchPcInfo
+        command: ["bash", "-c", "~/.config/scripts/sysinfo.sh " + SystemState.wifiDevice]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let now = Date.now() / 1000;
+                let newRx = -1;
+                let newTx = -1;
+
+                let lines = text.trim().split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    let eq = lines[i].indexOf('=');
+                    if (eq < 0) continue;
+                    let k = lines[i].substring(0, eq);
+                    let v = lines[i].substring(eq + 1);
+                    switch (k) {
+                        case "cpu_usage":      SystemState.cpuUsage = parseInt(v) || 0; break;
+                        case "cpu_temp":       SystemState.cpuTemp = parseInt(v) || 0; break;
+                        case "gpu_usage":      SystemState.gpuUsage = parseInt(v) || 0; break;
+                        case "gpu_temp":       SystemState.gpuTemp = parseInt(v) || 0; break;
+                        case "gpu_mem_used":   SystemState.gpuMemUsed = parseInt(v) || 0; break;
+                        case "gpu_mem_total":  SystemState.gpuMemTotal = parseInt(v) || 0; break;
+                        case "ram_used":       SystemState.ramUsed = parseInt(v) || 0; break;
+                        case "ram_total":      SystemState.ramTotal = parseInt(v) || 0; break;
+                        case "swap_used":      SystemState.swapUsed = parseInt(v) || 0; break;
+                        case "swap_total":     SystemState.swapTotal = parseInt(v) || 0; break;
+                        case "disk_used":      SystemState.diskUsed = parseInt(v) || 0; break;
+                        case "disk_total":     SystemState.diskTotal = parseInt(v) || 0; break;
+                        case "uptime":         SystemState.uptime = v; break;
+                        case "net_rx_bytes":   newRx = parseFloat(v) || 0; break;
+                        case "net_tx_bytes":   newTx = parseFloat(v) || 0; break;
+                        case "net_gateway":    SystemState.netGateway = v; break;
+                        case "net_dns":        SystemState.netDns = v; break;
+                        case "net_band":       SystemState.netBand = v; break;
+                        case "net_freq":       SystemState.netFreq = parseInt(v) || 0; break;
+                        case "net_link_speed": SystemState.netLinkSpeed = v; break;
+                    }
+                }
+
+                // Calculate speed from byte counter deltas
+                if (newRx >= 0 && newTx >= 0 && _prevRxBytes >= 0 && _prevNetTimestamp > 0) {
+                    let dt = now - _prevNetTimestamp;
+                    if (dt > 0) {
+                        let rxDelta = newRx - _prevRxBytes;
+                        let txDelta = newTx - _prevTxBytes;
+                        if (rxDelta >= 0 && txDelta >= 0) {
+                            SystemState.netDownSpeed = rxDelta / dt;
+                            SystemState.netUpSpeed = txDelta / dt;
+                        }
+                    }
+                }
+                if (newRx >= 0) {
+                    _prevRxBytes = newRx;
+                    _prevTxBytes = newTx;
+                    _prevNetTimestamp = now;
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: pcInfoTimer; interval: 3000; running: true; repeat: true
+        onTriggered: fetchPcInfo.running = true
+    }
+
+    // =========================================================================
+    // Battery Notifications + Calendar Midnight Refresh (merged 60s timer)
     // =========================================================================
 
     property int lastNotifiedThreshold: -1
 
-    // Dynamic thresholds based on power profile
     readonly property int battWarnThreshold: {
         switch (SystemState.powerProfile) {
             case "performance": return 35;
             case "balanced":    return 25;
-            default:            return 20;  // power-saver
+            default:            return 20;
         }
     }
     readonly property int battCritThreshold: {
         switch (SystemState.powerProfile) {
             case "performance": return 20;
             case "balanced":    return 15;
-            default:            return 10;  // power-saver
+            default:            return 10;
         }
     }
-
-    Timer { interval: 60000; running: true; repeat: true; onTriggered: {
-        let level = SystemState.battPercent;
-
-        // Reset when charging or above warning threshold
-        if (SystemState.isCharging || level > battWarnThreshold) {
-            lastNotifiedThreshold = -1;
-            return;
-        }
-
-        if (level > 0 && level <= battCritThreshold && lastNotifiedThreshold !== battCritThreshold) {
-            batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery",
-                "Battery Critical", level + "% remaining (" + SystemState.powerProfile + ")"];
-            batteryNotify.running = true;
-            lastNotifiedThreshold = battCritThreshold;
-        } else if (level > battCritThreshold && level <= battWarnThreshold && lastNotifiedThreshold !== battWarnThreshold) {
-            batteryNotify.command = ["notify-send", "--app-name=Battery",
-                "Battery Low", level + "% remaining (" + SystemState.powerProfile + ")"];
-            batteryNotify.running = true;
-            lastNotifiedThreshold = battWarnThreshold;
-        }
-    }}
-    Process { id: batteryNotify }
-
-    // =========================================================================
-    // Calendar Midnight Refresh
-    // =========================================================================
 
     Timer {
         interval: 60000; running: true; repeat: true
         onTriggered: {
+            // --- Battery notifications ---
+            let level = SystemState.battPercent;
+
+            if (SystemState.isCharging || level > battWarnThreshold) {
+                lastNotifiedThreshold = -1;
+            } else if (level > 0 && level <= battCritThreshold && lastNotifiedThreshold !== battCritThreshold) {
+                batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery",
+                    "Battery Critical", level + "% remaining (" + SystemState.powerProfile + ")"];
+                batteryNotify.running = true;
+                lastNotifiedThreshold = battCritThreshold;
+            } else if (level > battCritThreshold && level <= battWarnThreshold && lastNotifiedThreshold !== battWarnThreshold) {
+                batteryNotify.command = ["notify-send", "--app-name=Battery",
+                    "Battery Low", level + "% remaining (" + SystemState.powerProfile + ")"];
+                batteryNotify.running = true;
+                lastNotifiedThreshold = battWarnThreshold;
+            }
+
+            // --- Calendar midnight refresh ---
             let now = new Date();
             if (now.getDate() !== SystemState.todayDate ||
                 now.getMonth() + 1 !== SystemState.todayMonth) {
@@ -362,6 +478,7 @@ ShellRoot {
             }
         }
     }
+    Process { id: batteryNotify }
 
     // =========================================================================
     // Live theme reload — reads JSON, sets Theme properties via IPC
@@ -401,7 +518,6 @@ ShellRoot {
         function toggleBarPosition(): void {
             barVisible = false;
             Config.toggleBarPosition();
-            // Persist to disk
             writeBarPosition.pos = Config.barPosition;
             writeBarPosition.running = true;
             barRepositionTimer.start();
@@ -446,24 +562,13 @@ ShellRoot {
             if (launcherVisible) {
                 launcherVisible = false;
             } else {
-                launcher.setPage("apps");
-                launcherPage = "apps";
                 launcherQuery = "";
                 launcherVisible = true;
             }
         }
 
-        function openLauncherPage(page: string): void {
-            launcher.setPage(page);
-            launcherPage = page;
-            launcherQuery = "";
-            launcherVisible = true;
-        }
-
         function openLauncherCommands(): void {
-            launcher.setPage("apps");
             launcher.prefill(":");
-            launcherPage = "apps";
             launcherQuery = ":";
             launcherVisible = true;
         }
@@ -477,6 +582,10 @@ ShellRoot {
         // --- Clipboard overlay ---
         function toggleClipboard(): void { clipboardVisible = !clipboardVisible; }
         function closeClipboard(): void { clipboardVisible = false; }
+
+        // --- Theme overlay ---
+        function toggleThemes(): void { themesVisible = !themesVisible; }
+        function closeThemes(): void { themesVisible = false; }
 
         // --- OSD ---
         function setOsdVolume(vol: int, isMuted: bool): void {
@@ -492,13 +601,24 @@ ShellRoot {
 
         function toggleOsdCapsLock(): void { osdPopup.toggleCapsLock() }
 
-        // Exposed for menu pages to trigger re-fetches after actions
+        // --- Refresh helpers ---
         function refreshVolume(): void { fetchVolume.running = true }
         function refreshBrightness(): void { fetchBrightness.running = true }
-        function refreshWifi(): void { fetchWifiState.running = true; fetchWifiDetails.running = true; fetchRadioStatus.running = true }
+        function refreshWifi(): void { fetchWifiInfo.running = true }
         function refreshPowerProfile(): void { fetchPowerProfile.running = true }
         function refreshNotifications(): void { fetchNotifications.running = true }
         function refreshTray(): void { fetchTrayItems.running = true }
+        function refreshPcInfo(): void { fetchPcInfo.running = true }
+        function refreshBluetooth(): void { fetchBtState.running = true }
+
+        // Single IPC call to refresh all data
+        function refreshAll(): void {
+            fetchVolume.running = true;
+            fetchBrightness.running = true;
+            fetchWifiInfo.running = true;
+            fetchPowerProfile.running = true;
+            fetchPcInfo.running = true;
+        }
 
         // --- Live theme reload (avoids QS hot-reload) ---
         function reloadTheme(themeId: string): void {
