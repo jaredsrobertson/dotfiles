@@ -5,157 +5,119 @@ import "../../globals"
 
 Item {
     id: root
-
-    width: mediaActive ? layout.implicitWidth : 0
+    width: SystemState.mediaActive ? layout.implicitWidth + 16 : 0
     height: parent.height
-    visible: mediaActive
+    visible: SystemState.mediaActive
     clip: true
 
-    property bool playerctlAvailable: false
-    property bool mediaActive: false
-    property string artist: ""
-    property string title: ""
-    property string playbackStatus: "Stopped"
-
-    // Check if playerctl exists before starting monitors
-    Process {
-        id: checkPlayerctl
-        command: ["bash", "-c", "command -v playerctl >/dev/null 2>&1 && echo yes || echo no"]
-        stdout: SplitParser {
-            onRead: message => {
-                root.playerctlAvailable = (message.trim() === "yes");
-                if (root.playerctlAvailable) {
-                    statusProcess.running = true;
-                    metadataProcess.running = true;
-                    followProcess.running = true;
-                    metadataFollowProcess.running = true;
-                }
-            }
-        }
-    }
-    Component.onCompleted: checkPlayerctl.running = true
-
-    Process {
-        id: statusProcess
-        command: ["playerctl", "status"]
-        stdout: SplitParser {
-            onRead: message => {
-                let s = message.trim();
-                root.playbackStatus = s;
-                root.mediaActive = (s === "Playing" || s === "Paused");
-            }
-        }
-        onExited: function(exitCode, exitStatus) {
-            if (exitCode !== 0) root.mediaActive = false;
-        }
-    }
-
-    Process {
-        id: metadataProcess
-        command: ["playerctl", "metadata", "--format", "{{artist}}|||{{title}}"]
-        stdout: SplitParser {
-            onRead: message => {
-                let parts = message.trim().split("|||");
-                if (parts.length >= 2) {
-                    root.artist = parts[0];
-                    root.title = parts[1];
-                } else if (parts.length === 1) {
-                    root.artist = "";
-                    root.title = parts[0];
-                }
-            }
-        }
-    }
-
-    Process {
-        id: followProcess
-        command: ["playerctl", "status", "--follow"]
-        running: false
-        stdout: SplitParser {
-            onRead: message => {
-                let s = message.trim();
-                root.playbackStatus = s;
-                root.mediaActive = (s === "Playing" || s === "Paused");
-                if (root.mediaActive) metadataProcess.running = true;
-            }
-        }
-        onExited: function(exitCode, exitStatus) {
-            if (root.playerctlAvailable) retryTimer.start();
-            root.mediaActive = false;
-        }
-    }
-
-    Process {
-        id: metadataFollowProcess
-        command: ["playerctl", "metadata", "--follow", "--format", "{{artist}}|||{{title}}"]
-        running: false
-        stdout: SplitParser {
-            onRead: message => {
-                let parts = message.trim().split("|||");
-                if (parts.length >= 2) {
-                    root.artist = parts[0];
-                    root.title = parts[1];
-                } else if (parts.length === 1) {
-                    root.artist = "";
-                    root.title = parts[0];
-                }
-            }
-        }
-    }
-
-    Timer {
-        id: retryTimer; interval: 5000; repeat: false
-        onTriggered: {
-            if (root.playerctlAvailable) {
-                followProcess.running = true;
-                metadataFollowProcess.running = true;
-            }
-        }
-    }
+    property bool isHovered: hoverMa.containsMouse
 
     Row {
         id: layout
-        anchors.centerIn: parent
-        spacing: 6
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.left: parent.left
+        anchors.leftMargin: 8
+        spacing: 2
 
-        Text {
-            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeIcon
-            color: Theme.accent
-            text: root.playbackStatus === "Playing" ? "󰏤" : "󰐊"
-            anchors.verticalCenter: parent.verticalCenter
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: toggleProcess.running = true }
-        }
-
-        Text {
-            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeSmall
-            color: Theme.fgAlpha(Config.alphaBarIcon)
-            anchors.verticalCenter: parent.verticalCenter; text: "󰒮"
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: prevProcess.running = true }
-        }
-
-        Text {
-            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeSmall
-            color: Theme.fgAlpha(Config.alphaBarIcon)
-            anchors.verticalCenter: parent.verticalCenter; text: "󰒭"
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: nextProcess.running = true }
-        }
-
-        Text {
-            font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeSmall
-            font.weight: Font.DemiBold; color: Theme.fg
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, 200); elide: Text.ElideRight
-            text: {
-                if (root.artist && root.title) return root.artist + " — " + root.title;
-                if (root.title) return root.title;
-                return "";
+        // Previous
+        Item {
+            width: 22; height: root.height
+            Text {
+                anchors.centerIn: parent
+                font.family: Theme.fontFamily; font.pixelSize: 16
+                color: prevMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaBarIcon)
+                text: "󰒮"
+                Behavior on color { ColorAnimation { duration: 100 } }
+            }
+            MouseArea {
+                id: prevMa; anchors.fill: parent
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: prevProcess.running = true
             }
         }
+
+        // Play / Pause
+        Item {
+            width: 26; height: root.height
+            Text {
+                anchors.centerIn: parent
+                font.family: Theme.fontFamily; font.pixelSize: 20
+                color: playMa.containsMouse ? Theme.accent : Theme.fg
+                text: SystemState.mediaState === "playing" ? "󰏤" : "󰐊"
+                Behavior on color { ColorAnimation { duration: 100 } }
+            }
+            MouseArea {
+                id: playMa; anchors.fill: parent
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: toggleProcess.running = true
+            }
+        }
+
+        // Next
+        Item {
+            width: 22; height: root.height
+            Text {
+                anchors.centerIn: parent
+                font.family: Theme.fontFamily; font.pixelSize: 16
+                color: nextMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaBarIcon)
+                text: "󰒭"
+                Behavior on color { ColorAnimation { duration: 100 } }
+            }
+            MouseArea {
+                id: nextMa; anchors.fill: parent
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: nextProcess.running = true
+            }
+        }
+
+        // Track info — expands on hover
+        Item {
+            id: trackInfoContainer
+            width: root.isHovered && SystemState.mediaTitle !== "" ? trackInfoText.implicitWidth + 8 : 0
+            height: parent.height
+            clip: true
+            anchors.verticalCenter: parent.verticalCenter
+
+            Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+
+            Text {
+                id: trackInfoText
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left; anchors.leftMargin: 6
+                font.family: Theme.fontFamily; font.pixelSize: 13
+                font.weight: Font.DemiBold; color: Theme.fg
+                width: Math.min(implicitWidth, 220)
+                elide: Text.ElideRight
+                opacity: root.isHovered ? 1.0 : 0.0
+                text: {
+                    if (SystemState.mediaArtist && SystemState.mediaTitle)
+                        return SystemState.mediaArtist + " — " + SystemState.mediaTitle;
+                    return SystemState.mediaTitle || "";
+                }
+                Behavior on opacity { NumberAnimation { duration: Config.animNormal } }
+            }
+        }
+    }
+
+    // Hover detection for track info expansion
+    MouseArea {
+        id: hoverMa
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+    }
+
+    // Right-click opens music menu
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.RightButton
+        onClicked: openMusicMenu.running = true
     }
 
     Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 
-    Process { id: toggleProcess; command: ["playerctl", "play-pause"] }
-    Process { id: nextProcess;   command: ["playerctl", "next"] }
-    Process { id: prevProcess;   command: ["playerctl", "previous"] }
+    Process { id: toggleProcess; command: ["mpc", "toggle"] }
+    Process { id: nextProcess;   command: ["mpc", "next"] }
+    Process { id: prevProcess;   command: ["mpc", "prev"] }
+    Process { id: openMusicMenu; command: ["quickshell", "ipc", "call", "shell", "toggleMusic"] }
 }

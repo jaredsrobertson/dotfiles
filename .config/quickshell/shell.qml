@@ -9,6 +9,7 @@ import "components/launcher"
 import "components/keybinds"
 import "components/clipboard"
 import "components/themes"
+import "components/music"
 
 ShellRoot {
     property bool barVisible: true
@@ -19,6 +20,7 @@ ShellRoot {
     property bool keybindsVisible: false
     property bool clipboardVisible: false
     property bool themesVisible: false
+    property bool musicVisible: false
     property bool _initialized: false
 
     // Network speed tracking — previous byte counters + timestamp for delta
@@ -40,6 +42,7 @@ ShellRoot {
         property bool pKeybindsVisible: false
         property bool pClipboardVisible: false
         property bool pThemesVisible: false
+        property bool pMusicVisible: false
     }
 
     onMenuVisibleChanged: { if (_initialized) persist.pMenuVisible = menuVisible }
@@ -49,6 +52,7 @@ ShellRoot {
     onKeybindsVisibleChanged: { if (_initialized) persist.pKeybindsVisible = keybindsVisible }
     onClipboardVisibleChanged: { if (_initialized) persist.pClipboardVisible = clipboardVisible }
     onThemesVisibleChanged: { if (_initialized) persist.pThemesVisible = themesVisible }
+    onMusicVisibleChanged: { if (_initialized) persist.pMusicVisible = musicVisible }
 
     Component.onCompleted: {
         // Restore persisted state after reload
@@ -65,6 +69,7 @@ ShellRoot {
         keybindsVisible = persist.pKeybindsVisible;
         clipboardVisible = persist.pClipboardVisible;
         themesVisible = persist.pThemesVisible;
+        musicVisible = persist.pMusicVisible;
         readBarPosition.running = true;
         detectWifiDevice.running = true;
         _initialized = true;
@@ -95,6 +100,11 @@ ShellRoot {
     ThemeOverlay {
         id: themeOverlay
         visible: themesVisible
+    }
+
+    MusicMenu {
+        id: musicMenu
+        visible: musicVisible
     }
 
     Osd { id: osdPopup }
@@ -146,6 +156,7 @@ ShellRoot {
     // Audio: pactl subscribe, filter in QML (no grep fork)
     // Brightness: inotify on sysfs node (requires inotify-tools)
     // Network: nmcli monitor debounced at 500ms → single combined fetch
+    // Media: mpc idleloop + mopidy-helper.py status
     // =========================================================================
 
     // --- Wifi device detection (runs once at startup, triggers all initial fetches) ---
@@ -165,6 +176,7 @@ ShellRoot {
                 fetchTrayItems.running = true;
                 fetchPcInfo.running = true;
                 fetchBtState.running = true;
+                fetchMediaStatus.running = true;
             }
         }
     }
@@ -430,6 +442,81 @@ ShellRoot {
     }
 
     // =========================================================================
+    // Media Monitoring (Mopidy via mpc + mopidy-helper.py)
+    //
+    // mpc idleloop: blocks until player/mixer/options/playlist changes
+    // fetchMediaStatus: calls mopidy-helper.py for full state + album art
+    // mediaPositionTimer: local 1s increment when playing
+    // mediaFullSync: periodic re-sync to correct position drift
+    // =========================================================================
+
+    Process {
+        id: fetchMediaStatus
+        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let data = JSON.parse(text);
+                    SystemState.mediaState = data.state || "stopped";
+                    SystemState.mediaTitle = data.title || "";
+                    SystemState.mediaArtist = data.artist || "";
+                    SystemState.mediaAlbum = data.album || "";
+                    SystemState.mediaArtUrl = data.art_url || "";
+                    SystemState.mediaUri = data.uri || "";
+                    SystemState.mediaPosition = data.position || 0;
+                    SystemState.mediaDuration = data.duration || 0;
+                    SystemState.mediaShuffle = data.shuffle || false;
+                    SystemState.mediaRepeat = data.repeat || false;
+                    SystemState.mediaSingle = data.single || false;
+                } catch (e) {
+                    SystemState.mediaState = "stopped";
+                }
+            }
+        }
+        onExited: function(exitCode, exitStatus) {
+            if (exitCode !== 0) SystemState.mediaState = "stopped";
+        }
+    }
+
+    Process {
+        id: mpcIdleloop
+        command: ["mpc", "idleloop", "player", "mixer", "options", "playlist"]
+        running: true
+        stdout: SplitParser {
+            onRead: message => { fetchMediaStatus.running = true }
+        }
+        onExited: function(exitCode, exitStatus) {
+            // Restart on exit (mopidy might not be running yet at boot)
+            mpcIdleRetry.start();
+        }
+    }
+
+    Timer {
+        id: mpcIdleRetry; interval: 5000; repeat: false
+        onTriggered: mpcIdleloop.running = true
+    }
+
+    // Local position increment (avoids querying Mopidy every second)
+    Timer {
+        id: mediaPositionTimer; interval: 1000
+        running: SystemState.mediaState === "playing"
+        repeat: true
+        onTriggered: {
+            if (SystemState.mediaPosition < SystemState.mediaDuration) {
+                SystemState.mediaPosition++;
+            }
+        }
+    }
+
+    // Periodic full sync to correct position drift
+    Timer {
+        id: mediaFullSync; interval: 10000
+        running: SystemState.mediaState === "playing"
+        repeat: true
+        onTriggered: fetchMediaStatus.running = true
+    }
+
+    // =========================================================================
     // Battery Notifications + Calendar Midnight Refresh (merged 60s timer)
     // =========================================================================
 
@@ -586,6 +673,11 @@ ShellRoot {
         // --- Theme overlay ---
         function toggleThemes(): void { themesVisible = !themesVisible; }
         function closeThemes(): void { themesVisible = false; }
+
+        // --- Music menu ---
+        function toggleMusic(): void { musicVisible = !musicVisible; }
+        function closeMusic(): void { musicVisible = false; }
+        function refreshMedia(): void { fetchMediaStatus.running = true; }
 
         // --- OSD ---
         function setOsdVolume(vol: int, isMuted: bool): void {

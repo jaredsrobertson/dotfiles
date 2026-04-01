@@ -80,6 +80,21 @@ QtObject {
     // --- System Tray (populated by shell.qml from systray-monitor.py output) ---
     property var trayItems: []
 
+    // --- Media (populated by shell.qml via mopidy-helper.py + mpc idleloop) ---
+    property string mediaState: "stopped"    // "playing" / "paused" / "stopped"
+    property bool mediaActive: mediaState === "playing" || mediaState === "paused"
+    property string mediaTitle: ""
+    property string mediaArtist: ""
+    property string mediaAlbum: ""
+    property string mediaArtUrl: ""
+    property string mediaUri: ""
+    property int mediaPosition: 0            // seconds
+    property int mediaDuration: 0            // seconds
+    property bool mediaShuffle: false
+    property bool mediaRepeat: false
+    property bool mediaSingle: false
+    property bool mediaHovered: false        // bar hover state for tooltip
+
     // --- Helper: format bytes/sec to human-readable speed ---
     function formatSpeed(bytesPerSec) {
         if (bytesPerSec < 1024)
@@ -89,5 +104,13 @@ QtObject {
         if (bytesPerSec < 1024 * 1024 * 1024)
             return (bytesPerSec / (1024 * 1024)).toFixed(1) + " MB/s";
         return (bytesPerSec / (1024 * 1024 * 1024)).toFixed(2) + " GB/s";
+    }
+
+    // --- Helper: format seconds to m:ss ---
+    function formatTime(seconds) {
+        if (seconds < 0) return "0:00";
+        let m = Math.floor(seconds / 60);
+        let s = Math.floor(seconds % 60);
+        return m + ":" + s.toString().padStart(2, "0");
     }
 }
