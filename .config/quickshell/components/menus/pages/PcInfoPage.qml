@@ -71,6 +71,14 @@ Column {
                 }
             }
         }
+
+        Text {
+            visible: SystemState.cpuModel !== ""
+            text: SystemState.cpuModel
+            color: Theme.fgAlpha(Config.alphaMeta)
+            font.family: Theme.fontFamily; font.pixelSize: 12
+            width: parent.width; elide: Text.ElideRight
+        }
     }
 
     Item { width: 1; height: 6 }
@@ -132,9 +140,15 @@ Column {
         }
 
         Text {
-            text: "VRAM  " + (SystemState.gpuMemUsed / 1024).toFixed(1) + " / " + (SystemState.gpuMemTotal / 1024).toFixed(1) + " GB"
+            text: {
+                let parts = [];
+                if (SystemState.gpuModel) parts.push(SystemState.gpuModel);
+                parts.push("VRAM  " + (SystemState.gpuMemUsed / 1024).toFixed(1) + " / " + (SystemState.gpuMemTotal / 1024).toFixed(1) + " GB");
+                return parts.join("  ·  ");
+            }
             color: Theme.fgAlpha(Config.alphaMeta)
             font.family: Theme.fontFamily; font.pixelSize: 12
+            width: parent.width; elide: Text.ElideRight
         }
     }
 
@@ -180,53 +194,6 @@ Column {
                 Rectangle {
                     width: parent.width * (SystemState.ramTotal > 0 ? SystemState.ramUsed / SystemState.ramTotal : 0)
                     height: parent.height; radius: 3; color: Theme.blue
-                    Behavior on width { NumberAnimation { duration: Config.animNormal } }
-                }
-            }
-        }
-    }
-
-    Item { width: 1; height: 6 }
-
-    // =========================================================================
-    // Swap (hidden if no swap)
-    // =========================================================================
-
-    Column {
-        width: parent.width; spacing: 4
-        visible: SystemState.swapTotal > 0
-
-        Item {
-            width: parent.width; height: swapIcon.implicitHeight
-            Text {
-                id: swapIcon; text: "󰾴"; color: Theme.fg
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: "Swap"; color: Theme.fg
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.left: swapIcon.right; anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: (SystemState.swapUsed / 1024).toFixed(1) + " / " + (SystemState.swapTotal / 1024).toFixed(1) + " GB"
-                color: Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
-
-        Item {
-            width: parent.width; height: 14
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width; height: 5; radius: 3
-                color: Theme.fgAlpha(Config.alphaTrack)
-                Rectangle {
-                    width: parent.width * (SystemState.swapTotal > 0 ? SystemState.swapUsed / SystemState.swapTotal : 0)
-                    height: parent.height; radius: 3; color: Theme.yellow
                     Behavior on width { NumberAnimation { duration: Config.animNormal } }
                 }
             }
@@ -307,6 +274,22 @@ Column {
             }
             Text {
                 text: SystemState.uptime
+                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width * 0.6; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+            }
+        }
+
+        Item {
+            width: parent.width; height: 22
+            visible: SystemState.bootSpeed !== ""
+            Text {
+                text: "Boot"; color: Theme.fgAlpha(Config.alphaSecondary)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                text: SystemState.bootSpeed
                 color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 width: parent.width * 0.6; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight

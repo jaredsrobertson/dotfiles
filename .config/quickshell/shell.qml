@@ -137,7 +137,7 @@ ShellRoot {
 
     Process {
         id: fetchStaticInfo
-        command: ["bash", "-c", "echo kernel=$(uname -r) && echo hostname=$(hostname)"]
+        command: ["bash", "-c", "echo kernel=$(uname -r); echo hostname=$(hostname); echo boot_speed=$(systemd-analyze 2>/dev/null | head -1 | sed 's/.*= //'); echo cpu_model=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1 | sed 's/(R)//g;s/(TM)//g;s/  */ /g'); echo gpu_model=$(nvidia-smi --query-gpu=name --format=csv,noheader,nounits 2>/dev/null | sed 's/NVIDIA GeForce //')"]
         stdout: SplitParser {
             onRead: message => {
                 let eq = message.indexOf('=');
@@ -146,6 +146,9 @@ ShellRoot {
                 let v = message.substring(eq + 1);
                 if (k === "kernel") SystemState.kernel = v;
                 else if (k === "hostname") SystemState.hostname = v;
+                else if (k === "boot_speed") SystemState.bootSpeed = v;
+                else if (k === "cpu_model") SystemState.cpuModel = v;
+                else if (k === "gpu_model") SystemState.gpuModel = v;
             }
         }
     }
@@ -169,6 +172,7 @@ ShellRoot {
                 if (dev !== "") SystemState.wifiDevice = dev;
                 fetchStaticInfo.running = true;
                 fetchVolume.running = true;
+                fetchMicVolume.running = true;
                 fetchBrightness.running = true;
                 fetchWifiInfo.running = true;
                 fetchPowerProfile.running = true;
@@ -194,12 +198,24 @@ ShellRoot {
         }
     }
     Process {
+        id: fetchMicVolume
+        command: ["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]
+        stdout: SplitParser {
+            onRead: message => {
+                let parts = message.trim().split(" ");
+                if (parts.length >= 2) SystemState.micVolume = Math.round(parseFloat(parts[1]) * 100);
+                SystemState.isMicMuted = message.includes("[MUTED]");
+            }
+        }
+    }
+    Process {
         id: audioMonitor
         command: ["pactl", "subscribe"]
         running: true
         stdout: SplitParser {
             onRead: message => {
                 if (message.includes("sink")) fetchVolume.running = true;
+                if (message.includes("source")) fetchMicVolume.running = true;
             }
         }
     }
@@ -695,6 +711,7 @@ ShellRoot {
 
         // --- Refresh helpers ---
         function refreshVolume(): void { fetchVolume.running = true }
+        function refreshMic(): void { fetchMicVolume.running = true }
         function refreshBrightness(): void { fetchBrightness.running = true }
         function refreshWifi(): void { fetchWifiInfo.running = true }
         function refreshPowerProfile(): void { fetchPowerProfile.running = true }
@@ -706,6 +723,7 @@ ShellRoot {
         // Single IPC call to refresh all data
         function refreshAll(): void {
             fetchVolume.running = true;
+            fetchMicVolume.running = true;
             fetchBrightness.running = true;
             fetchWifiInfo.running = true;
             fetchPowerProfile.running = true;

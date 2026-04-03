@@ -427,6 +427,21 @@ def main():
     # Scan for pre-existing items after a short delay
     GLib.timeout_add(500, _scan_existing, bus, watcher)
 
+    # Listen for system resume (PrepareForSleep(false)) to re-scan tray items
+    # After suspend, DBus connections can break — apps re-register but we may
+    # have stale entries or missed registrations
+    try:
+        system_bus = dbus.SystemBus()
+        system_bus.add_signal_receiver(
+            lambda sleeping: _on_sleep_changed(sleeping, bus, watcher),
+            signal_name="PrepareForSleep",
+            dbus_interface="org.freedesktop.login1.Manager",
+            bus_name="org.freedesktop.login1",
+        )
+        print("[systray] Listening for suspend/resume", flush=True)
+    except Exception as e:
+        print(f"[systray] ! Could not watch sleep signals: {e}", flush=True)
+
     loop = GLib.MainLoop()
 
     # Use GLib.unix_signal_add instead of signal.signal — Python signal handlers
@@ -444,6 +459,27 @@ def main():
         loop.run()
     except KeyboardInterrupt:
         pass
+
+
+def _on_sleep_changed(sleeping, bus, watcher):
+    """Called when system sleeps or wakes. Re-scan on wake."""
+    if sleeping:
+        print("[systray] System suspending", flush=True)
+        return
+
+    print("[systray] System resumed — re-scanning tray items", flush=True)
+
+    # Clear stale signal matches (DBus connections may be dead)
+    stale_keys = list(watcher._items.keys())
+    for key in stale_keys:
+        watcher._disconnect_signals(key)
+
+    # Re-read all existing items (refreshes properties + reconnects signals)
+    for key in list(watcher._items.keys()):
+        GLib.idle_add(watcher._read_item, key)
+
+    # Scan for any new items that registered while we were asleep
+    GLib.timeout_add(2000, _scan_existing, bus, watcher)
 
 
 if __name__ == "__main__":

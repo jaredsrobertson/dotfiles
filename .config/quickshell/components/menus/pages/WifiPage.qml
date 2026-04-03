@@ -12,6 +12,73 @@ Column {
     property bool scanListExpanded: false
     property bool btScanning: false
 
+    // --- DNS State ---
+    property string activeDns: "default"
+    property bool dnsChanging: false
+    property bool dnsExpanded: false
+    property string _connName: ""
+
+    readonly property var dnsProviders: [
+        { label: "Auto (DHCP)",  value: "default",    dns: "" },
+        { label: "Cloudflare",   value: "cloudflare", dns: "1.1.1.1,1.0.0.1" },
+        { label: "Google",       value: "google",     dns: "8.8.8.8,8.8.4.4" },
+        { label: "AdGuard",      value: "adguard",    dns: "94.140.14.14,94.140.15.15" },
+        { label: "Quad9",        value: "quad9",      dns: "9.9.9.9,149.112.112.112" }
+    ]
+
+    function dnsDisplayName() {
+        for (let i = 0; i < dnsProviders.length; i++) {
+            if (dnsProviders[i].value === activeDns) return dnsProviders[i].label;
+        }
+        return "Auto (DHCP)";
+    }
+
+    // --- Speed Test State ---
+    property bool speedTesting: false
+    property string speedDown: ""
+    property string speedUp: ""
+    property string speedPing: ""
+    property bool speedError: false
+    property string speedErrorMsg: ""
+
+    function detectDnsProvider(dnsStr) {
+        if (!dnsStr) return "default";
+        let first = dnsStr.split(",")[0].trim();
+        if (first === "1.1.1.1") return "cloudflare";
+        if (first === "8.8.8.8") return "google";
+        if (first === "94.140.14.14") return "adguard";
+        if (first === "9.9.9.9") return "quad9";
+        return "default";
+    }
+
+    function setDns(provider, dnsServers) {
+        if (!_connName || dnsChanging || SystemState.wifiState !== "connected") return;
+        dnsChanging = true;
+        activeDns = provider;
+
+        if (provider === "default") {
+            setDnsProcess.command = ["bash", "-c",
+                "nmcli connection modify '" + _connName + "' ipv4.dns '' ipv4.ignore-auto-dns no && " +
+                "nmcli connection up '" + _connName + "' 2>/dev/null"];
+        } else {
+            setDnsProcess.command = ["bash", "-c",
+                "nmcli connection modify '" + _connName + "' ipv4.dns '" + dnsServers + "' ipv4.ignore-auto-dns yes && " +
+                "nmcli connection up '" + _connName + "' 2>/dev/null"];
+        }
+        setDnsProcess.running = true;
+    }
+
+    function runSpeedTest() {
+        if (speedTesting) return;
+        speedTesting = true;
+        speedError = false;
+        speedErrorMsg = "";
+        speedDown = "";
+        speedUp = "";
+        speedPing = "";
+        speedTestProcess.running = true;
+    }
+
     // =========================================================================
     // WiFi — Connected Network + Radio Toggle
     // =========================================================================
@@ -95,61 +162,218 @@ Column {
             }
         }
 
+        Item { width: 1; height: 8 }
+
+        // =====================================================================
+        // Speed Test
+        // =====================================================================
+
+        // Results row (visible after test completes)
+        Row {
+            width: parent.width; spacing: 0
+            visible: wifiRoot.speedDown !== "" && !wifiRoot.speedTesting
+
+            Row {
+                width: parent.width / 2; spacing: 6
+                Text {
+                    text: "󰁅"; color: Theme.green
+                    font.family: Theme.fontFamily; font.pixelSize: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: wifiRoot.speedDown + " Mbps"
+                    color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            Row {
+                width: parent.width / 2; spacing: 6
+                Text {
+                    text: "󰁝"; color: Theme.accent
+                    font.family: Theme.fontFamily; font.pixelSize: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: wifiRoot.speedUp + " Mbps"
+                    color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+
+        // Ping + retest row
+        Item {
+            width: parent.width; height: 22
+            visible: wifiRoot.speedDown !== "" && !wifiRoot.speedTesting
+
+            Text {
+                text: wifiRoot.speedPing + " ms ping"
+                color: Theme.fgAlpha(Config.alphaMeta)
+                font.family: Theme.fontFamily; font.pixelSize: 12
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+                text: "↻ Retest"
+                color: retestMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
+                font.family: Theme.fontFamily; font.pixelSize: 12
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                Behavior on color { ColorAnimation { duration: 150 } }
+
+                MouseArea {
+                    id: retestMa; anchors.fill: parent; anchors.margins: -4
+                    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: wifiRoot.runSpeedTest()
+                }
+            }
+        }
+
+        // Run button (visible before first test or on error)
+        Rectangle {
+            width: parent.width; height: 30; radius: 6
+            visible: (wifiRoot.speedDown === "" && !wifiRoot.speedTesting) || wifiRoot.speedError
+            color: runTestMa.containsMouse ? Theme.accentAlpha(Config.alphaActiveButton) : Theme.fgAlpha(Config.alphaHover)
+            border.color: runTestMa.containsMouse ? Theme.accent : "transparent"
+            border.width: 1
+            Behavior on color { ColorAnimation { duration: Config.animFast } }
+
+            Text {
+                anchors.centerIn: parent
+                text: wifiRoot.speedError ? wifiRoot.speedErrorMsg : "󰓅  Run Speed Test"
+                color: wifiRoot.speedError ? Theme.red : (runTestMa.containsMouse ? Theme.accent : Theme.fg)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            }
+
+            MouseArea {
+                id: runTestMa; anchors.fill: parent
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: wifiRoot.runSpeedTest()
+            }
+        }
+
+        // Testing indicator
+        Rectangle {
+            width: parent.width; height: 30; radius: 6
+            visible: wifiRoot.speedTesting
+            color: Theme.fgAlpha(Config.alphaHover)
+
+            Text {
+                anchors.centerIn: parent
+                text: "󰓅  Testing..."
+                color: Theme.accent
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+
+                SequentialAnimation on opacity {
+                    loops: Animation.Infinite; running: wifiRoot.speedTesting
+                    NumberAnimation { to: 0.4; duration: 600 }
+                    NumberAnimation { to: 1.0; duration: 600 }
+                }
+            }
+        }
+
         Item { width: 1; height: 6 }
 
-        // --- Band + Link Speed ---
+        // =====================================================================
+        // DNS Provider (collapsible)
+        // =====================================================================
+
         Item {
-            width: parent.width; height: 22
-            visible: SystemState.netBand !== "" || SystemState.netLinkSpeed !== ""
-            Text {
-                text: "Band"; color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
+            width: parent.width; height: 24
+
+            MouseArea {
+                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                onClicked: wifiRoot.dnsExpanded = !wifiRoot.dnsExpanded
             }
+
             Text {
-                text: {
-                    let parts = [];
-                    if (SystemState.netBand) parts.push(SystemState.netBand);
-                    if (SystemState.netFreq > 0) parts.push(SystemState.netFreq + " MHz");
-                    if (SystemState.netLinkSpeed) parts.push(SystemState.netLinkSpeed);
-                    return parts.join("  ·  ");
+                text: "DNS"
+                color: Theme.fgAlpha(Config.alphaSecondary)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+                text: wifiRoot.dnsDisplayName()
+                color: wifiRoot.dnsChanging ? Theme.accent : Theme.fg
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.right: dnsChevron.left; anchors.rightMargin: 6
+                anchors.verticalCenter: parent.verticalCenter
+
+                SequentialAnimation on opacity {
+                    loops: Animation.Infinite; running: wifiRoot.dnsChanging
+                    NumberAnimation { to: 0.4; duration: 400 }
+                    NumberAnimation { to: 1.0; duration: 400 }
                 }
-                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: parent.width * 0.65; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
             }
-        }
 
-        // --- Gateway ---
-        Item {
-            width: parent.width; height: 22
-            visible: SystemState.netGateway !== ""
             Text {
-                text: "Gateway"; color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: SystemState.netGateway
-                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                id: dnsChevron
+                text: wifiRoot.dnsExpanded ? "󰅃" : "󰅀"
+                color: Theme.fgAlpha(Config.alphaMuted)
+                font.family: Theme.fontFamily; font.pixelSize: 14
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             }
         }
 
-        // --- DNS ---
-        Item {
-            width: parent.width; height: 22
-            visible: SystemState.netDns !== ""
-            Text {
-                text: "DNS"; color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: SystemState.netDns
-                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: parent.width * 0.65; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+        // DNS provider list
+        Column {
+            width: parent.width; spacing: 0
+            visible: wifiRoot.dnsExpanded
+            clip: true
+
+            Repeater {
+                model: wifiRoot.dnsProviders
+
+                Rectangle {
+                    required property var modelData
+                    required property int index
+                    width: wifiRoot.width; height: 34; radius: 4
+                    color: dnsDelegateMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                    opacity: wifiRoot.dnsChanging ? 0.5 : 1.0
+
+                    Row {
+                        anchors.left: parent.left; anchors.leftMargin: 6
+                        anchors.right: parent.right; anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter; spacing: 8
+
+                        Text {
+                            text: wifiRoot.activeDns === modelData.value ? "󰄬" : "  "
+                            color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 14
+                            width: 18
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
+
+                            Text {
+                                text: modelData.label
+                                color: wifiRoot.activeDns === modelData.value ? Theme.accent : Theme.fg
+                                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                                font.weight: wifiRoot.activeDns === modelData.value ? Font.DemiBold : Font.Normal
+                            }
+
+                            Text {
+                                text: modelData.dns || "from router"
+                                color: Theme.fgAlpha(Config.alphaMeta)
+                                font.family: Theme.fontFamily; font.pixelSize: 11
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        id: dnsDelegateMa; anchors.fill: parent
+                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (wifiRoot.dnsChanging) return;
+                            wifiRoot.setDns(modelData.value, modelData.dns);
+                            wifiRoot.dnsExpanded = false;
+                        }
+                    }
+                }
             }
         }
     }
@@ -516,7 +740,7 @@ Column {
         }
     }
 
-    Component.onCompleted: { scanProcess.running = true; btFetchDevices.running = true; btFetchConnected.running = true; }
+    Component.onCompleted: { scanProcess.running = true; btFetchDevices.running = true; btFetchConnected.running = true; fetchDns.running = true; }
     Timer { interval: 10000; running: true; repeat: true; onTriggered: scanProcess.running = true }
 
     // --- WiFi Action Processes ---
@@ -527,6 +751,96 @@ Column {
             ? ["nmcli", "dev", "wifi", "connect", targetSsid]
             : ["nmcli", "dev", "wifi", "connect", targetSsid, "password", targetPass]
         onExited: scanProcess.running = true
+    }
+
+    // =========================================================================
+    // DNS Data + Processes
+    // =========================================================================
+
+    Process {
+        id: fetchDns
+        command: ["bash", "-c",
+            "CONN=$(nmcli -t -f GENERAL.CONNECTION device show " + SystemState.wifiDevice + " 2>/dev/null | cut -d: -f2-);" +
+            "[ -z \"$CONN\" ] || [ \"$CONN\" = \"--\" ] && exit 0;" +
+            "echo conn=$CONN;" +
+            "DNS=$(nmcli -g ipv4.dns connection show \"$CONN\" 2>/dev/null);" +
+            "IGNORE=$(nmcli -g ipv4.ignore-auto-dns connection show \"$CONN\" 2>/dev/null);" +
+            "echo dns=$DNS;" +
+            "echo ignore=$IGNORE"
+        ]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let conn = "", dns = "", ignore = "";
+                let lines = text.trim().split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    let eq = lines[i].indexOf('=');
+                    if (eq < 0) continue;
+                    let k = lines[i].substring(0, eq);
+                    let v = lines[i].substring(eq + 1).trim();
+                    if (k === "conn") conn = v;
+                    else if (k === "dns") dns = v;
+                    else if (k === "ignore") ignore = v;
+                }
+                wifiRoot._connName = conn;
+                if (ignore !== "yes") {
+                    wifiRoot.activeDns = "default";
+                } else {
+                    wifiRoot.activeDns = wifiRoot.detectDnsProvider(dns);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: setDnsProcess
+        onExited: {
+            wifiRoot.dnsChanging = false;
+            dnsRefreshTimer.restart();
+        }
+    }
+    Timer { id: dnsRefreshTimer; interval: 2000; repeat: false; onTriggered: fetchDns.running = true }
+
+    // =========================================================================
+    // Speed Test Process (curl-based — ~5-8s vs 20-30s for speedtest-cli)
+    // Downloads 10MB from Cloudflare, uploads 2MB, pings 1.1.1.1
+    // =========================================================================
+
+    Process {
+        id: speedTestProcess
+        command: ["bash", "-c",
+            "PING=$(ping -c 3 -q 1.1.1.1 2>/dev/null | awk -F'/' '/rtt/{printf \"%.0f\", $5}');" +
+            "DL=$(curl -o /dev/null -s -w '%{speed_download}' --connect-timeout 5 --max-time 15 'https://speed.cloudflare.com/__down?bytes=10000000' 2>/dev/null);" +
+            "UL=$(curl -o /dev/null -s -w '%{speed_upload}' --connect-timeout 5 --max-time 15 " +
+            "-X POST -H 'Content-Type: application/octet-stream' " +
+            "--data-binary @<(head -c 2000000 /dev/zero) " +
+            "'https://speed.cloudflare.com/__up' 2>/dev/null);" +
+            "echo \"{\\\"download\\\":${DL:-0},\\\"upload\\\":${UL:-0},\\\"ping\\\":${PING:-0}}\""
+        ]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                wifiRoot.speedTesting = false;
+                try {
+                    let data = JSON.parse(text.trim());
+                    let dl = data.download || 0;
+                    let ul = data.upload || 0;
+
+                    if (dl <= 0 && ul <= 0) {
+                        wifiRoot.speedError = true;
+                        wifiRoot.speedErrorMsg = "Test failed — try again";
+                        return;
+                    }
+
+                    // curl reports bytes/sec — convert to Mbps
+                    wifiRoot.speedDown = (dl * 8 / 1000000).toFixed(1);
+                    wifiRoot.speedUp = (ul * 8 / 1000000).toFixed(1);
+                    wifiRoot.speedPing = data.ping.toString();
+                    wifiRoot.speedError = false;
+                } catch (e) {
+                    wifiRoot.speedError = true;
+                    wifiRoot.speedErrorMsg = "Test failed — try again";
+                }
+            }
+        }
     }
 
     // =========================================================================

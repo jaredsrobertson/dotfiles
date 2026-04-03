@@ -10,6 +10,8 @@ QtObject {
     // --- Audio ---
     property int volume: 50
     property bool isMuted: false
+    property int micVolume: 50
+    property bool isMicMuted: false
 
     // --- Brightness ---
     property int brightness: 50
@@ -61,6 +63,9 @@ QtObject {
     property string uptime: ""
     property string kernel: ""
     property string hostname: ""
+    property string bootSpeed: ""
+    property string cpuModel: ""
+    property string gpuModel: ""
 
     // --- Calendar (live date tracking) ---
     property int todayDate: new Date().getDate()
