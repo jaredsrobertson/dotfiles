@@ -1,0 +1,42 @@
+{
+  "name": "Rosé Pine Moon",
+  "id": "rose-pine-moon",
+  "variant": "dark",
+  "wallpaper": "moonlight.jpg",
+  "colors": {
+    "bg":            "#232136",
+    "desktop":       "#292740",
+    "fg":            "#e0def4",
+    "cursor":        "#e0def4",
+    "selection_bg":  "#44415a",
+    "selection_fg":  "#e0def4",
+    "accent":        "#c4a7e7",
+    "accent_alt":    "#ea9a97",
+    "surface0":      "#1e1d2f",
+    "surface1":      "#2a283e",
+    "surface2":      "#393552",
+    "red":           "#eb6f92",
+    "green":         "#9ccfd8",
+    "yellow":        "#f6c177",
+    "blue":          "#3e8fb0",
+    "magenta":       "#c4a7e7",
+    "cyan":          "#ea9a97",
+    "orange":        "#f6c177",
+    "white":         "#e0def4",
+    "bright_black":  "#56526e",
+    "bright_red":    "#eb6f92",
+    "bright_green":  "#9ccfd8",
+    "bright_yellow": "#f6c177",
+    "bright_blue":   "#3e8fb0",
+    "bright_magenta":"#c4a7e7",
+    "bright_cyan":   "#ea9a97",
+    "bright_white":  "#e0def4"
+  },
+  "apps": {
+    "kitty_theme":  "Rosé Pine Moon",
+    "codium_theme": "Rosé Pine Moon",
+    "gtk_theme":    "adw-gtk3-dark",
+    "icon_theme":   "Papirus-Dark",
+    "cursor_theme": "Bibata-Modern-Classic"
+  }
+}

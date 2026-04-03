@@ -5,6 +5,7 @@
   "wallpaper": "ani_forest.jpg",
   "colors": {
     "bg":            "#2d353b",
+    "desktop":       "#333c42",
     "fg":            "#d3c6aa",
     "cursor":        "#d3c6aa",
     "selection_bg":  "#543a48",
@@ -12,7 +13,7 @@
     "accent":        "#a7c080",
     "accent_alt":    "#83c092",
     "surface0":      "#272e33",
-    "surface1":      "#2d353b",
+    "surface1":      "#333c42",
     "surface2":      "#343f44",
     "red":           "#e67e80",
     "green":         "#a7c080",

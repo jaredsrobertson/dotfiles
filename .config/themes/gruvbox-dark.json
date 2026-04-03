@@ -5,6 +5,7 @@
   "wallpaper": "cloud2.jpg",
   "colors": {
     "bg":            "#282828",
+    "desktop":       "#2e2c28",
     "fg":            "#ebdbb2",
     "cursor":        "#ebdbb2",
     "selection_bg":  "#504945",
@@ -12,7 +13,7 @@
     "accent":        "#d79921",
     "accent_alt":    "#b8bb26",
     "surface0":      "#1d2021",
-    "surface1":      "#282828",
+    "surface1":      "#32302f",
     "surface2":      "#3c3836",
     "red":           "#cc241d",
     "green":         "#98971a",

@@ -5,6 +5,7 @@
   "wallpaper": "ani_landscape.jpg",
   "colors": {
     "bg":            "#1a1b26",
+    "desktop":       "#1f2030",
     "fg":            "#a9b1d6",
     "cursor":        "#c0caf5",
     "selection_bg":  "#283457",

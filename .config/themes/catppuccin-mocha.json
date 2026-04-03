@@ -5,6 +5,7 @@
   "wallpaper": "sunset_ani.jpg",
   "colors": {
     "bg":            "#1e1e2e",
+    "desktop":       "#232334",
     "fg":            "#cdd6f4",
     "cursor":        "#f5e0dc",
     "selection_bg":  "#45475a",

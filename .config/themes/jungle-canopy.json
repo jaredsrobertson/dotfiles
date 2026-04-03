@@ -1,0 +1,42 @@
+{
+  "name": "Jungle Canopy",
+  "id": "jungle-canopy",
+  "variant": "dark",
+  "wallpaper": "jungle.jpg",
+  "colors": {
+    "bg":            "#1a2118",
+    "desktop":       "#1e2a1c",
+    "fg":            "#c4ccb4",
+    "cursor":        "#b8c4a2",
+    "selection_bg":  "#2e3a28",
+    "selection_fg":  "#d4dcca",
+    "accent":        "#8cb86e",
+    "accent_alt":    "#6a9b5a",
+    "surface0":      "#151c13",
+    "surface1":      "#202a1e",
+    "surface2":      "#283525",
+    "red":           "#d4644a",
+    "green":         "#8cb86e",
+    "yellow":        "#c4a84e",
+    "blue":          "#5a8a7a",
+    "magenta":       "#a07090",
+    "cyan":          "#6aaa8a",
+    "orange":        "#c08040",
+    "white":         "#d4dcca",
+    "bright_black":  "#3a4a36",
+    "bright_red":    "#e07860",
+    "bright_green":  "#a0cc82",
+    "bright_yellow": "#d8bc62",
+    "bright_blue":   "#6e9e8e",
+    "bright_magenta":"#b484a4",
+    "bright_cyan":   "#7ebe9e",
+    "bright_white":  "#dce4cc"
+  },
+  "apps": {
+    "kitty_theme":  "Jungle Canopy",
+    "codium_theme": "Everforest Dark",
+    "gtk_theme":    "adw-gtk3-dark",
+    "icon_theme":   "Papirus-Dark",
+    "cursor_theme": "Bibata-Modern-Classic"
+  }
+}

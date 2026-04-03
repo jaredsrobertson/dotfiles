@@ -5,6 +5,7 @@
   "wallpaper": "bw_mtn.jpg",
   "colors": {
     "bg":            "#2e3440",
+    "desktop":       "#343a47",
     "fg":            "#d8dee9",
     "cursor":        "#d8dee9",
     "selection_bg":  "#434c5e",
@@ -12,7 +13,7 @@
     "accent":        "#88c0d0",
     "accent_alt":    "#81a1c1",
     "surface0":      "#242933",
-    "surface1":      "#2e3440",
+    "surface1":      "#343a48",
     "surface2":      "#3b4252",
     "red":           "#bf616a",
     "green":         "#a3be8c",

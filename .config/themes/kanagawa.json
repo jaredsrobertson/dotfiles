@@ -5,6 +5,7 @@
   "wallpaper": "fiji.jpg",
   "colors": {
     "bg":            "#1f1f28",
+    "desktop":       "#252530",
     "fg":            "#dcd7ba",
     "cursor":        "#c8c093",
     "selection_bg":  "#2d4f67",
@@ -12,7 +13,7 @@
     "accent":        "#7e9cd8",
     "accent_alt":    "#957fb8",
     "surface0":      "#16161d",
-    "surface1":      "#1f1f28",
+    "surface1":      "#252530",
     "surface2":      "#2a2a37",
     "red":           "#c34043",
     "green":         "#76946a",
