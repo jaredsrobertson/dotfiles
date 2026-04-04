@@ -45,5 +45,5 @@ end
 
 # --- Greeting ---
 function fish_greeting
-    # Clean greeting — remove or customize
+    fastfetch
 end
