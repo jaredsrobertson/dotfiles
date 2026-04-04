@@ -131,7 +131,6 @@ PanelWindow {
         command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py search '" + searchTerms.replace(/'/g, "'\\''") + "'"]
         stdout: StdioCollector {
             onStreamFinished: {
-                // Discard stale results — query changed while this search was in flight
                 if (searchProcess.generation !== root._searchGen) return;
                 try {
                     let data = JSON.parse(text);
@@ -155,7 +154,10 @@ PanelWindow {
         }
     }
 
-    // --- EQ Processes ---
+    // =========================================================================
+    // EQ — easyeffects preset management
+    // =========================================================================
+
     Process {
         id: loadEqPresets
         command: ["bash", "-c",
@@ -192,17 +194,37 @@ PanelWindow {
         }
     }
 
+    // Apply preset — ensures easyeffects daemon is running first
     Process {
         id: applyEqPreset
-        property string targetPreset: ""
-        command: ["easyeffects", "-l", targetPreset]
-        onExited: { root._activeEqPreset = targetPreset }
+        onExited: {
+            eqRefreshTimer.restart();
+        }
     }
+
+    // Re-read active preset from gsettings after applying (verify it took)
+    Timer {
+        id: eqRefreshTimer; interval: 800; repeat: false
+        onTriggered: fetchActiveEq.running = true
+    }
+
+    function applyEq(presetName) {
+        root._activeEqPreset = presetName;  // Immediate visual feedback
+        applyEqPreset.command = [
+            "bash", "-c",
+            "pgrep -x easyeffects >/dev/null 2>&1 || easyeffects --gapplication-service & " +
+            "sleep 0.3; easyeffects -l '" + presetName.replace(/'/g, "'\\''") + "'"
+        ];
+        applyEqPreset.running = true;
+    }
+
+    // =========================================================================
+    // Transport + playback processes
+    // =========================================================================
 
     Process { id: playTrackProcess }
     Process { id: playPlaylistProcess; onExited: { root._loadingPlaylist = false; loadingTimeout.stop() } }
 
-    // Failsafe: if _loadingPlaylist gets stuck (pipe issue, crash), auto-reset after 3s
     Timer {
         id: loadingTimeout; interval: 3000; repeat: false
         onTriggered: { root._loadingPlaylist = false }
@@ -212,9 +234,9 @@ PanelWindow {
     Process { id: enableShuffle; command: ["mpc", "random", "on"] }
     Process { id: repeatProcess; command: ["mpc", "repeat"] }
     Process { id: closeProcess; command: ["quickshell", "ipc", "call", "shell", "closeMusic"] }
-    Process { id: toggleCmd; command: ["mpc", "toggle"] }
-    Process { id: nextCmd; command: ["mpc", "next"] }
-    Process { id: prevCmd; command: ["mpc", "prev"] }
+    Process { id: toggleCmd; command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "toggle"] }
+    Process { id: nextCmd;   command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "next"] }
+    Process { id: prevCmd;   command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "prev"] }
 
     // =========================================================================
     // Backdrop
@@ -257,7 +279,6 @@ PanelWindow {
             width: 280
             clip: true
 
-            // --- Fixed player controls (no Flickable — clicks must work) ---
             Column {
                 id: leftCol
                 anchors.top: parent.top
@@ -313,15 +334,13 @@ PanelWindow {
                         }
                     }
 
-                    // Source badge (YT / Spotify indicator)
                     Rectangle {
                         id: sourceBadge
                         visible: SystemState.mediaUri.startsWith("yt:") || SystemState.mediaUri.startsWith("youtube:")
                         width: visible ? srcText.implicitWidth + 8 : 0
                         height: 16; radius: 3
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.red
-                        opacity: 0.8
+                        color: Theme.red; opacity: 0.8
 
                         Text {
                             id: srcText; anchors.centerIn: parent
@@ -386,7 +405,7 @@ PanelWindow {
                             let f = Math.max(0, Math.min(1, mx / width));
                             let t = Math.round(f * SystemState.mediaDuration);
                             SystemState.mediaPosition = t;
-                            seekProcess.command = ["mpc", "seek", t.toString()];
+                            seekProcess.command = ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "seek", t.toString()];
                             seekProcess.running = true;
                             root._seeking = false;
                         }
@@ -441,7 +460,7 @@ PanelWindow {
                 VolumeControl { width: parent.width }
             }
 
-            // --- EQ Section — separate area below fixed controls, scrolls independently ---
+            // --- EQ / Sound Profile section ---
             Item {
                 visible: root._eqAvailable
                 anchors.top: leftCol.bottom; anchors.topMargin: 0
@@ -501,10 +520,7 @@ PanelWindow {
 
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        applyEqPreset.targetPreset = presetName;
-                                        applyEqPreset.running = true;
-                                    }
+                                    onClicked: root.applyEq(presetName)
                                 }
 
                                 Behavior on color { ColorAnimation { duration: Config.animFast } }
@@ -529,7 +545,7 @@ PanelWindow {
         }
 
         // =====================================================================
-        // RIGHT PANE — Browsing (fills remaining width)
+        // RIGHT PANE — Browsing
         // =====================================================================
 
         Item {
@@ -539,7 +555,6 @@ PanelWindow {
             anchors.left: paneDivider.right
             anchors.right: parent.right
 
-            // --- Fixed Header ---
             Column {
                 id: rightHeader
                 anchors.top: parent.top
@@ -615,10 +630,8 @@ PanelWindow {
 
                             onTextChanged: {
                                 root.searchQuery = text;
-                                // Immediately invalidate any in-flight search
                                 root._searchGen++;
                                 if (text.length < 2) {
-                                    // Clear results right away when query is too short
                                     searchDebounce.stop();
                                     searchResultModel.clear();
                                 } else {
@@ -643,7 +656,6 @@ PanelWindow {
                             text: "󰅁"; color: Theme.fgAlpha(Config.alphaSecondary)
                             font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
                             anchors.verticalCenter: parent.verticalCenter
-
                             MouseArea {
                                 anchors.fill: parent; anchors.margins: -4
                                 cursorShape: Qt.PointingHandCursor
@@ -662,14 +674,12 @@ PanelWindow {
                     Row {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 12
 
-                        // Now Playing button — scroll to current track
                         Text {
                             text: "󰐎 Now"
                             visible: SystemState.mediaUri !== ""
                             color: npMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
                             font.family: Theme.fontFamily; font.pixelSize: 11
                             Behavior on color { ColorAnimation { duration: 150 } }
-
                             MouseArea {
                                 id: npMa; anchors.fill: parent; anchors.margins: -4
                                 hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -682,7 +692,6 @@ PanelWindow {
                             color: shAllMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
                             font.family: Theme.fontFamily; font.pixelSize: 11
                             Behavior on color { ColorAnimation { duration: 150 } }
-
                             MouseArea {
                                 id: shAllMa; anchors.fill: parent; anchors.margins: -4
                                 hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -695,7 +704,6 @@ PanelWindow {
                             color: plAllMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
                             font.family: Theme.fontFamily; font.pixelSize: 11
                             Behavior on color { ColorAnimation { duration: 150 } }
-
                             MouseArea {
                                 id: plAllMa; anchors.fill: parent; anchors.margins: -4
                                 hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -707,7 +715,6 @@ PanelWindow {
 
                 Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
 
-                // --- Status Text ---
                 Text {
                     visible: root.activeTab === "playlists" && root.playlistView === "tracks"
                     text: root._loadingPlaylist ? "Loading " + root._trackTotal + " tracks..." : root._trackTotal + " tracks"
@@ -741,7 +748,7 @@ PanelWindow {
             }
 
             // =============================================================
-            // SCROLLABLE LIST AREA — fills space below header
+            // SCROLLABLE LIST AREA
             // =============================================================
 
             Item {
@@ -808,21 +815,18 @@ PanelWindow {
                     }
                 }
 
-                // --- Playlist tracks (ListView with delegate recycling) ---
+                // --- Playlist tracks ---
                 ListView {
                     id: trackListView
                     anchors.fill: parent
                     visible: root.activeTab === "playlists" && root.playlistView === "tracks"
                     model: playlistTrackModel
-                    spacing: 1; clip: true
-                    reuseItems: true
-                    interactive: false
+                    spacing: 1; clip: true; reuseItems: true; interactive: false
                     boundsBehavior: Flickable.StopAtBounds
 
                     onContentYChanged: {
                         if (root._hasMore && !root._loadingMore && contentHeight > height) {
-                            let d = contentHeight - (contentY + height);
-                            if (d < 120) root.loadMoreTracks();
+                            if (contentHeight - (contentY + height) < 120) root.loadMoreTracks();
                         }
                     }
 
@@ -848,7 +852,6 @@ PanelWindow {
                                     font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                                     font.weight: ptDel.isCurrent ? Font.DemiBold : Font.Normal
                                 }
-
                                 Text {
                                     width: parent.width; elide: Text.ElideRight
                                     visible: (model.artist || "") !== ""
@@ -877,21 +880,18 @@ PanelWindow {
 
                     footer: Item {
                         width: ListView.view ? ListView.view.width : 0
-                        height: root._loadingMore ? 36 : 0
-                        visible: root._loadingMore
+                        height: root._loadingMore ? 36 : 0; visible: root._loadingMore
                         Text { anchors.centerIn: parent; text: "Loading..."; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11 }
                     }
                 }
 
-                // --- Search results (ListView with delegate recycling) ---
+                // --- Search results ---
                 ListView {
                     id: searchListView
                     anchors.fill: parent
                     visible: root.activeTab === "search" && searchResultModel.count > 0
                     model: searchResultModel
-                    spacing: 1; clip: true
-                    reuseItems: true
-                    interactive: false
+                    spacing: 1; clip: true; reuseItems: true; interactive: false
                     boundsBehavior: Flickable.StopAtBounds
 
                     delegate: Item {
@@ -904,7 +904,6 @@ PanelWindow {
                             color: srDel.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
                                 : (srMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
 
-                            // Source badge (YT)
                             Rectangle {
                                 id: srSourceBadge
                                 visible: (model.source || "") === "yt"
@@ -912,12 +911,7 @@ PanelWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: visible ? 22 : 0; height: 14; radius: 3
                                 color: Theme.red; opacity: 0.8
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "YT"; color: "#ffffff"
-                                    font.family: Theme.fontFamily; font.pixelSize: 8; font.weight: Font.Bold
-                                }
+                                Text { anchors.centerIn: parent; text: "YT"; color: "#ffffff"; font.family: Theme.fontFamily; font.pixelSize: 8; font.weight: Font.Bold }
                             }
 
                             Column {
@@ -933,7 +927,6 @@ PanelWindow {
                                     font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                                     font.weight: srDel.isCurrent ? Font.DemiBold : Font.Normal
                                 }
-
                                 Text {
                                     width: parent.width; elide: Text.ElideRight
                                     visible: (model.artist || "") !== ""
@@ -965,7 +958,7 @@ PanelWindow {
                     }
                 }
 
-                // --- Kinetic scroll overlay (shared by both ListViews) ---
+                // --- Kinetic scroll ---
                 property real _scrollVelocity: 0
                 property real _lastScrollTime: 0
 
@@ -974,51 +967,33 @@ PanelWindow {
                     running: Math.abs(listContainer._scrollVelocity) > 0.3
                     onTriggered: {
                         let now = Date.now();
-                        let sinceInput = now - listContainer._lastScrollTime;
-
-                        // Only coast when fingers are off (no input for 30ms)
-                        if (sinceInput > 30) {
+                        if (now - listContainer._lastScrollTime > 30) {
                             let lv = trackListView.visible ? trackListView : searchListView;
                             if (lv.visible && lv.contentHeight > lv.height) {
-                                lv.contentY = Math.max(0,
-                                    Math.min(lv.contentHeight - lv.height,
-                                        lv.contentY + listContainer._scrollVelocity));
+                                lv.contentY = Math.max(0, Math.min(lv.contentHeight - lv.height, lv.contentY + listContainer._scrollVelocity));
                             }
                             listContainer._scrollVelocity *= 0.975;
                         }
-                        if (Math.abs(listContainer._scrollVelocity) < 0.3)
-                            listContainer._scrollVelocity = 0;
+                        if (Math.abs(listContainer._scrollVelocity) < 0.3) listContainer._scrollVelocity = 0;
                     }
                 }
 
                 MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.NoButton
-                    z: 5
-
+                    anchors.fill: parent; acceptedButtons: Qt.NoButton; z: 5
                     onWheel: function(event) {
                         let delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y;
                         let impulse = -delta * 2.5;
-                        let now = Date.now();
-
-                        // Direct scroll
                         let lv = trackListView.visible ? trackListView : searchListView;
                         if (lv.visible && lv.contentHeight > lv.height) {
-                            lv.contentY = Math.max(0,
-                                Math.min(lv.contentHeight - lv.height,
-                                    lv.contentY + impulse));
+                            lv.contentY = Math.max(0, Math.min(lv.contentHeight - lv.height, lv.contentY + impulse));
                         }
-
-                        // Blend velocity
                         listContainer._scrollVelocity = listContainer._scrollVelocity * 0.6 + impulse * 0.8;
                         listContainer._scrollVelocity = Math.max(-100, Math.min(100, listContainer._scrollVelocity));
-                        listContainer._lastScrollTime = now;
-
+                        listContainer._lastScrollTime = Date.now();
                         event.accepted = true;
                     }
                 }
 
-                // Bottom fade
                 Rectangle {
                     anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
                     height: 20; radius: 8; z: 10
@@ -1032,7 +1007,6 @@ PanelWindow {
             }
         }
 
-        // --- Footer ---
         Text {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 6
             anchors.horizontalCenter: parent.horizontalCenter

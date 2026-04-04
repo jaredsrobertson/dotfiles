@@ -497,7 +497,7 @@ ShellRoot {
 
     Process {
         id: fetchMediaStatus
-        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py status"]
+        command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "status"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
