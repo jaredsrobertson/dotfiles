@@ -29,4 +29,5 @@ elif [[ -f "$SOLID" ]]; then
     ln -sf "$SOLID" "$LINK"
 fi
 
-# Sync blurred wallpaper to SDDM login scre
+# Sync wallpaper to hyprlock (reads /tmp/theme-wallpaper.png via symlink — already updated above)
+# SDDM greeter uses theme.conf colors only, not the wallpaper file

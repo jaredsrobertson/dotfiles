@@ -58,12 +58,12 @@ Column {
 
         if (provider === "default") {
             setDnsProcess.command = ["bash", "-c",
-                "nmcli connection modify '" + _connName + "' ipv4.dns '' ipv4.ignore-auto-dns no && " +
-                "nmcli connection up '" + _connName + "' 2>/dev/null"];
+                'nmcli connection modify "$1" ipv4.dns "" ipv4.ignore-auto-dns no && nmcli connection up "$1" 2>/dev/null',
+                "bash", _connName];
         } else {
             setDnsProcess.command = ["bash", "-c",
-                "nmcli connection modify '" + _connName + "' ipv4.dns '" + dnsServers + "' ipv4.ignore-auto-dns yes && " +
-                "nmcli connection up '" + _connName + "' 2>/dev/null"];
+                'nmcli connection modify "$1" ipv4.dns "$2" ipv4.ignore-auto-dns yes && nmcli connection up "$1" 2>/dev/null',
+                "bash", _connName, dnsServers];
         }
         setDnsProcess.running = true;
     }

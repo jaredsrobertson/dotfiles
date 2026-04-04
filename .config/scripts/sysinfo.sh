@@ -11,8 +11,10 @@
 #
 # Optimizations:
 #   - CPU delta via state file (no sleep 0.2)
+#   - GPU temp from sysfs (instant, no nvidia-smi for temp)
 #   - WiFi device passed as argument (no nmcli re-detection)
 #   - kernel/hostname fetched once at startup by shell.qml (not here)
+#   - Uptime calculated from /proc/uptime (no process spawn)
 # =============================================================================
 
 PREV_STAT="/tmp/sysinfo-cpu-prev"
@@ -41,13 +43,19 @@ if [[ -f /sys/class/thermal/thermal_zone0/temp ]]; then
     echo "cpu_temp=$(( $(cat /sys/class/thermal/thermal_zone0/temp) / 1000 ))"
 fi
 
-# --- GPU (nvidia-smi: temp, utilization, VRAM) ---
-# nvidia-smi is ~80ms but no sysfs alternative for Nvidia GPU usage/VRAM
+# --- GPU temp (sysfs — instant, no process spawn) ---
+for _hwmon in /sys/class/hwmon/hwmon*/; do
+    if [[ -f "${_hwmon}name" && "$(cat "${_hwmon}name")" == "nvidia" && -f "${_hwmon}temp1_input" ]]; then
+        echo "gpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))"
+        break
+    fi
+done
+
+# --- GPU utilization + VRAM (nvidia-smi — no sysfs alternative) ---
 if command -v nvidia-smi &>/dev/null; then
-    GPU_LINE=$(nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null)
+    GPU_LINE=$(nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null)
     if [[ -n "$GPU_LINE" ]]; then
-        IFS=', ' read -r gt gu gmu gmt <<< "$GPU_LINE"
-        echo "gpu_temp=${gt// /}"
+        IFS=', ' read -r gu gmu gmt <<< "$GPU_LINE"
         echo "gpu_usage=${gu// /}"
         echo "gpu_mem_used=${gmu// /}"
         echo "gpu_mem_total=${gmt// /}"
@@ -105,5 +113,13 @@ if [[ -n "$WIFI_DEV" ]]; then
     fi
 fi
 
-# --- Uptime (changes slowly but cheap to fetch) ---
-echo "uptime=$(uptime -p | sed 's/^up //')"
+# --- Uptime (calculated from /proc/uptime — no process spawn) ---
+read -r up _ < /proc/uptime
+up=${up%.*}
+days=$((up / 86400))
+hours=$(( (up % 86400) / 3600 ))
+mins=$(( (up % 3600) / 60 ))
+printf "uptime="
+(( days > 0 )) && printf "%d days, " "$days"
+(( hours > 0 )) && printf "%d hours, " "$hours"
+printf "%d minutes\n" "$mins"
