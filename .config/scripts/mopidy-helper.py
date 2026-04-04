@@ -6,12 +6,14 @@ Commands:
     status                                  Playback state as JSON
     playlists                               List all playlists (includes Liked Songs)
     playlist-tracks URI [OFFSET] [LIMIT]    Tracks in a playlist (paginated, default 50)
-    search QUERY                            Search for tracks (Spotify)
+    search QUERY                            Search for tracks (Spotify, or resolve YouTube URLs)
     play-track URI                          Clear queue, add track, play
     play-playlist URI [INDEX]               Play from playlist — instant start, background load
     queue-track URI                         Add track to current queue
 
 Talks to Mopidy HTTP API at localhost:6680.
+YouTube URLs pasted into search are detected and resolved via mopidy-youtube.
+YouTube playback uses mpv directly (Mopidy's stream backend can't handle YT CDN URLs).
 """
 
 import json
@@ -29,8 +31,20 @@ BATCH_SIZE = 100
 BATCH_DELAY = 0.1
 _req_id = 0
 
+# PID files for background processes
+YT_PID_FILE = "/tmp/yt-audio-mpv.pid"
+BG_ADD_PID_FILE = "/tmp/mopidy-bg-add.pid"
+
+# YouTube URL patterns
+YT_URL_RE = re.compile(
+    r"(?:https?://)?(?:www\.|m\.|music\.)?"
+    r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/)|youtu\.be/)"
+    r"([a-zA-Z0-9_-]{11})"
+)
+
 
 def rpc(method, **params):
+    """Send a JSON-RPC request to Mopidy. Returns result or None on error."""
     global _req_id
     _req_id += 1
     payload = {"jsonrpc": "2.0", "id": _req_id, "method": method}
@@ -43,6 +57,28 @@ def rpc(method, **params):
     )
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read())
+            if "error" in data:
+                return None
+            return data.get("result")
+    except Exception:
+        return None
+
+
+def rpc_long(method, timeout=30, **params):
+    """Like rpc() but with a longer timeout for slow operations (YouTube lookups)."""
+    global _req_id
+    _req_id += 1
+    payload = {"jsonrpc": "2.0", "id": _req_id, "method": method}
+    if params:
+        payload["params"] = params
+    req = urllib.request.Request(
+        MOPIDY_URL,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read())
             if "error" in data:
                 return None
@@ -67,6 +103,7 @@ def _format_liked_track(t):
         "artist": artist,
         "uri": t.get("uri", ""),
         "duration": (t.get("length") or 0) // 1000,
+        "source": _detect_source(t.get("uri", "")),
     }
 
 
@@ -76,12 +113,25 @@ def _format_mopidy_track(t):
         ", ".join(a.get("name", "") for a in artists if a.get("name"))
         if artists else ""
     )
+    uri = t.get("uri", "")
     return {
         "name": t.get("name", ""),
         "artist": artist,
-        "uri": t.get("uri", ""),
+        "uri": uri,
         "duration": (t.get("length") or 0) // 1000,
+        "source": _detect_source(uri),
     }
+
+
+def _detect_source(uri):
+    """Determine the source backend from a track URI."""
+    if not uri:
+        return ""
+    if uri.startswith("spotify:"):
+        return "spotify"
+    if uri.startswith("yt:") or uri.startswith("youtube:"):
+        return "yt"
+    return ""
 
 
 def _get_all_uris(uri):
@@ -94,6 +144,20 @@ def _get_all_uris(uri):
         return [t["uri"] for t in playlist["tracks"] if t.get("uri")]
 
 
+def _kill_pid_file(pid_file):
+    """Kill a process tracked by a PID file. Silent on all errors."""
+    try:
+        with open(pid_file) as f:
+            pid = int(f.read().strip())
+        os.kill(pid, 15)  # SIGTERM
+    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError, OSError):
+        pass
+    try:
+        os.remove(pid_file)
+    except FileNotFoundError:
+        pass
+
+
 def _background_add_tracks(track_uris):
     """Add tracks in batches. Called in forked child process."""
     for i in range(0, len(track_uris), BATCH_SIZE):
@@ -103,6 +167,10 @@ def _background_add_tracks(track_uris):
             time.sleep(BATCH_DELAY)
 
 
+# =========================================================================
+# Commands
+# =========================================================================
+
 def cmd_status():
     """Get playback status using mpc (fast) + HTTP API only for album art."""
 
@@ -110,9 +178,10 @@ def cmd_status():
         "state": "stopped", "position": 0, "duration": 0,
         "title": "", "artist": "", "album": "", "art_url": "",
         "uri": "", "shuffle": False, "repeat": False, "single": False,
+        "source": "",
     }
 
-    # mpc is a fast local socket call — much faster than 7 HTTP requests
+    # mpc is a fast local socket call — much faster than multiple HTTP requests
     try:
         mpc_out = subprocess.run(
             ["mpc", "-f", "%artist%\t%title%\t%album%\t%file%"],
@@ -124,7 +193,6 @@ def cmd_status():
 
     lines = mpc_out.split("\n")
     if len(lines) < 2:
-        # No track playing
         print(json.dumps(result))
         return
 
@@ -143,7 +211,6 @@ def cmd_status():
     elif "[paused]" in status_line:
         result["state"] = "paused"
 
-    # Parse position/duration from time string
     time_match = re.search(r'(\d+):(\d+)/(\d+):(\d+)', status_line)
     if time_match:
         pos_min, pos_sec = int(time_match.group(1)), int(time_match.group(2))
@@ -157,8 +224,10 @@ def cmd_status():
     result["shuffle"] = "random: on" in opts_line
     result["single"] = "single: on" in opts_line
 
-    # Album art — only HTTP call needed (skip if no track)
     uri = result["uri"]
+    result["source"] = _detect_source(uri)
+
+    # Album art — direct fetch every time (each invocation is a fresh process)
     if uri:
         images = rpc("core.library.get_images", uris=[uri])
         if images and uri in images and images[uri]:
@@ -213,6 +282,22 @@ def cmd_playlist_tracks(uri, offset=0, limit=50):
 
 
 def cmd_search(query):
+    """Search Spotify for tracks. YouTube URLs are detected and resolved directly."""
+
+    # Check for YouTube URL — resolve directly via lookup
+    yt_match = YT_URL_RE.search(query)
+    if yt_match:
+        video_id = yt_match.group(1)
+        for uri in [f"yt:video:{video_id}", f"youtube:video/{video_id}"]:
+            tracks_map = rpc_long("core.library.lookup", timeout=20, uris=[uri])
+            if tracks_map and uri in tracks_map and tracks_map[uri]:
+                result = [_format_mopidy_track(t) for t in tracks_map[uri]]
+                print(json.dumps(result))
+                return
+        print(json.dumps([]))
+        return
+
+    # Spotify search — single backend, preserve result ordering
     results = rpc("core.library.search", query={"any": [query]}, uris=["spotify:"])
     tracks = []
     if results:
@@ -222,7 +307,65 @@ def cmd_search(query):
     print(json.dumps(tracks))
 
 
+# =========================================================================
+# YouTube playback via mpv (bypasses Mopidy — its stream backend has a
+# 5s download timeout that YouTube CDN URLs exceed)
+# =========================================================================
+
+def _extract_yt_video_id(uri):
+    """Extract YouTube video ID from various URI formats."""
+    if uri.startswith("yt:video:"):
+        return uri[len("yt:video:"):]
+    if uri.startswith("youtube:video"):
+        return uri.split("/")[-1].split(":")[-1]
+    return None
+
+
+def _play_youtube(uri):
+    """Play YouTube audio via mpv — bypasses Mopidy entirely."""
+    video_id = _extract_yt_video_id(uri)
+    if not video_id:
+        return False
+
+    yt_url = f"https://www.youtube.com/watch?v={video_id}"
+
+    _kill_pid_file(YT_PID_FILE)
+    rpc("core.playback.stop")
+
+    proc = subprocess.Popen(
+        ["mpv", "--no-video", "--really-quiet", "--no-terminal", yt_url],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+    try:
+        with open(YT_PID_FILE, "w") as f:
+            f.write(str(proc.pid))
+    except OSError:
+        pass
+
+    return True
+
+
+# =========================================================================
+# Play commands
+# =========================================================================
+
 def cmd_play_track(uri):
+    _kill_pid_file(YT_PID_FILE)
+    _kill_pid_file(BG_ADD_PID_FILE)
+
+    # YouTube — play via mpv
+    if uri.startswith("yt:") or uri.startswith("youtube:"):
+        if _play_youtube(uri):
+            print(json.dumps({"ok": True}))
+            return
+        print(json.dumps({"ok": False, "error": "mpv playback failed"}))
+        return
+
+    # Spotify / other — standard Mopidy path
     rpc("core.tracklist.clear")
     rpc("core.tracklist.add", uris=[uri])
     rpc("core.playback.play")
@@ -230,6 +373,9 @@ def cmd_play_track(uri):
 
 
 def cmd_play_playlist(uri, start_index=0):
+    _kill_pid_file(YT_PID_FILE)
+    _kill_pid_file(BG_ADD_PID_FILE)
+
     all_uris = _get_all_uris(uri)
     if not all_uris:
         print(json.dumps({"error": "Playlist empty or not found"}))
@@ -237,40 +383,71 @@ def cmd_play_playlist(uri, start_index=0):
 
     total = len(all_uris)
 
-    # Step 1: Clear and add ONLY the target track — instant playback
+    # Step 1: Clear, add target track, play — instant playback
     target_uri = all_uris[start_index] if start_index < total else all_uris[0]
     rpc("core.tracklist.clear")
     rpc("core.tracklist.add", uris=[target_uri])
     rpc("core.playback.play")
 
-    # Return immediately — music is playing
+    # Step 2: Print result and flush — tells QML we're done
     print(json.dumps({"ok": True, "tracks": total, "loading": True}))
     sys.stdout.flush()
 
-    # Step 2: Fork child to add remaining tracks in background
-    # Parent exits, child continues loading
+    # Step 3: Fork child to add remaining tracks in background
     if total > 1:
         pid = os.fork()
         if pid == 0:
-            # Child process — add remaining tracks
+            # ==========================================================
+            # CHILD PROCESS
+            # Close inherited stdout/stderr IMMEDIATELY so QuickShell
+            # detects parent exit and fires onExited right away.
+            # Without this, _loadingPlaylist stays true for ~3 seconds
+            # (until child finishes batch-adding), blocking all clicks.
+            # ==========================================================
             try:
-                # Build remaining URIs: tracks after target, then tracks before target
-                # This way next/prev work naturally from the clicked position
+                sys.stdout.close()
+                sys.stderr.close()
+            except Exception:
+                pass
+
+            devnull = os.open(os.devnull, os.O_RDWR)
+            os.dup2(devnull, 0)
+            os.dup2(devnull, 1)
+            os.dup2(devnull, 2)
+            os.close(devnull)
+
+            # Write PID so we can be killed if user clicks another track
+            try:
+                with open(BG_ADD_PID_FILE, "w") as f:
+                    f.write(str(os.getpid()))
+            except OSError:
+                pass
+
+            try:
                 after = all_uris[start_index + 1:]
                 before = all_uris[:start_index]
                 remaining = after + before
-
                 _background_add_tracks(remaining)
             except Exception:
                 pass
+
+            try:
+                os.remove(BG_ADD_PID_FILE)
+            except FileNotFoundError:
+                pass
+
             os._exit(0)
-        # Parent returns (already printed result)
+        # Parent returns immediately
 
 
 def cmd_queue_track(uri):
     rpc("core.tracklist.add", uris=[uri])
     print(json.dumps({"ok": True}))
 
+
+# =========================================================================
+# Main
+# =========================================================================
 
 def main():
     if len(sys.argv) < 2:
