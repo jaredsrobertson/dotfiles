@@ -297,6 +297,23 @@ ShellRoot {
                     let radio = sections[3].trim();
                     if (radio) SystemState.isRadioEnabled = (radio === "enabled");
                 }
+
+                // Clear stale network data on disconnect
+                if (SystemState.wifiState === "disconnected") {
+                    SystemState.wifiSsid = "";
+                    SystemState.wifiSignal = "";
+                    SystemState.localIp = "";
+                    SystemState.netDownSpeed = 0;
+                    SystemState.netUpSpeed = 0;
+                    SystemState.netGateway = "";
+                    SystemState.netDns = "";
+                    SystemState.netBand = "";
+                    SystemState.netFreq = 0;
+                    SystemState.netLinkSpeed = "";
+                    _prevRxBytes = -1;
+                    _prevTxBytes = -1;
+                    _prevNetTimestamp = 0;
+                }
             }
         }
     }
@@ -361,12 +378,24 @@ ShellRoot {
             if (exitCode !== 0) SystemState.trayItems = [];
         }
     }
+    // Watch /tmp/ directory for moved_to (atomic rename) — inotifywait on the file
+    // itself breaks because atomic rename replaces the inode and the watcher goes stale
     Process {
         id: trayMonitor
-        command: ["inotifywait", "-m", "-e", "close_write,moved_to", "/tmp/systray-items.json"]
+        command: ["bash", "-c", "inotifywait -m -e moved_to --format '%f' /tmp/ 2>/dev/null | while IFS= read -r f; do [ \"$f\" = 'systray-items.json' ] && echo update; done"]
         running: true
         stdout: SplitParser {
             onRead: message => { fetchTrayItems.running = true }
+        }
+    }
+    // Fallback poll during startup — catches items that register before inotifywait is ready
+    Timer {
+        id: trayStartupPoll; interval: 3000; repeat: true; running: true
+        property int _polls: 0
+        onTriggered: {
+            fetchTrayItems.running = true;
+            _polls++;
+            if (_polls >= 5) running = false;  // Stop after ~15s, inotifywait takes over
         }
     }
 

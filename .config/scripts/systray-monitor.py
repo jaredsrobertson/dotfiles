@@ -37,6 +37,7 @@ class StatusNotifierWatcher(dbus.service.Object):
         self._hosts = []
         self._write_timer = None
         self._signal_matches = {}  # key -> list of SignalMatch objects
+        self._retry_counts = {}    # key -> int (failed read attempts)
 
         bus_name = dbus.service.BusName(
             WATCHER_BUS_NAME, bus,
@@ -249,8 +250,20 @@ class StatusNotifierWatcher(dbus.service.Object):
                 pass
             self._signal_matches[key] = matches
 
+            # Clear retry counter on success
+            self._retry_counts.pop(key, None)
+
         except Exception as e:
             print(f"[systray] ! Error reading {key}: {e}", flush=True)
+            # Schedule retry (up to 3 attempts, 2s apart)
+            retries = self._retry_counts.get(key, 0)
+            if retries < 3:
+                self._retry_counts[key] = retries + 1
+                GLib.timeout_add(2000, self._read_item, key)
+                return False
+            else:
+                print(f"[systray] ! Giving up on {key} after 3 retries", flush=True)
+                self._retry_counts.pop(key, None)
 
         # Read menu (even if menu_path empty, will just set [])
         self._read_menu(key)
@@ -417,6 +430,40 @@ def _scan_existing(bus, watcher):
     return False
 
 
+def _periodic_scan(bus, watcher):
+    """Periodic re-scan: prune dead items and pick up missed registrations."""
+    # Prune items whose bus names no longer exist
+    try:
+        proxy = bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus")
+        iface = dbus.Interface(proxy, "org.freedesktop.DBus")
+
+        to_remove = []
+        for key, item in watcher._items.items():
+            bus_name = item["bus_name"]
+            try:
+                iface.GetNameOwner(bus_name)
+            except dbus.DBusException:
+                to_remove.append(key)
+
+        for key in to_remove:
+            watcher._disconnect_signals(key)
+            svc = f"{watcher._items[key]['bus_name']}{watcher._items[key]['obj_path']}"
+            print(f"[systray] - {key} (stale, pruned)", flush=True)
+            del watcher._items[key]
+            watcher._retry_counts.pop(key, None)
+            watcher.StatusNotifierItemUnregistered(svc)
+
+        if to_remove:
+            watcher._schedule_write()
+    except Exception as e:
+        print(f"[systray] ! Prune error: {e}", flush=True)
+
+    # Scan for new items
+    _scan_existing(bus, watcher)
+
+    return True  # Keep the timer running
+
+
 def main():
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
@@ -426,6 +473,9 @@ def main():
 
     # Scan for pre-existing items after a short delay
     GLib.timeout_add(500, _scan_existing, bus, watcher)
+
+    # Periodic re-scan every 30s — catches missed registrations and prunes dead items
+    GLib.timeout_add_seconds(30, _periodic_scan, bus, watcher)
 
     # Listen for system resume (PrepareForSleep(false)) to re-scan tray items
     # After suspend, DBus connections can break — apps re-register but we may
