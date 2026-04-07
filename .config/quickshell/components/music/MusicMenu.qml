@@ -3,7 +3,6 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../globals"
-import "../controls"
 
 PanelWindow {
     id: root
@@ -13,12 +12,18 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-    property string activeTab: "playlists"
-    property string playlistView: "list"
+    property string activeTab: "spotify"         // "spotify" | "youtube"
+    property string playlistView: "list"          // "list" | "tracks"
     property string selectedPlaylistUri: ""
     property string selectedPlaylistName: ""
-    property string searchQuery: ""
-    property int _searchGen: 0
+
+    // Per-tab search state
+    property string spotifySearch: ""
+    property string ytSearch: ""
+    property int _spotifySearchGen: 0
+    property int _ytSearchGen: 0
+
+    // Playback/loading state
     property bool _seeking: false
     property int _trackTotal: 0
     property int _trackOffset: 0
@@ -26,17 +31,34 @@ PanelWindow {
     property bool _loadingMore: false
     property bool _loadingPlaylist: false
 
-    // EQ state
-    property var _eqPresets: []
-    property string _activeEqPreset: ""
-    property bool _eqAvailable: false
+    // Queue state
+    property int _queueTotal: 0
+    property int _queueCurrent: 0
 
     onVisibleChanged: {
         if (visible) {
             backdrop.forceActiveFocus();
             if (playlistModel.count === 0) loadPlaylists.running = true;
-            loadEqPresets.running = true;
-            fetchActiveEq.running = true;
+            loadQueueProcess.running = true;
+            if (activeTab === "youtube" && ytHistoryModel.count === 0)
+                loadYtHistory.running = true;
+        }
+    }
+
+    onActiveTabChanged: {
+        if (activeTab === "spotify") {
+            searchInput.text = spotifySearch;
+        } else {
+            searchInput.text = ytSearch;
+            if (ytHistoryModel.count === 0) loadYtHistory.running = true;
+        }
+        searchInput.forceActiveFocus();
+    }
+
+    Connections {
+        target: SystemState
+        function onMediaUriChanged() {
+            if (root.visible) loadQueueProcess.running = true;
         }
     }
 
@@ -74,7 +96,10 @@ PanelWindow {
 
     ListModel { id: playlistModel }
     ListModel { id: playlistTrackModel }
-    ListModel { id: searchResultModel }
+    ListModel { id: spotifySearchModel }
+    ListModel { id: ytSearchModel }
+    ListModel { id: ytHistoryModel }
+    ListModel { id: queueModel }
 
     // =========================================================================
     // Data Processes
@@ -124,98 +149,108 @@ PanelWindow {
         loadPlaylistTracks.running = true;
     }
 
+    // --- Spotify search ---
     Process {
-        id: searchProcess
+        id: spotifySearchProcess
         property string searchTerms: ""
         property int generation: 0
-        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py search '" + searchTerms.replace(/'/g, "'\\''") + "'"]
+        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py spotify-search '" + searchTerms.replace(/'/g, "'\\''") + "'"]
         stdout: StdioCollector {
             onStreamFinished: {
-                if (searchProcess.generation !== root._searchGen) return;
+                if (spotifySearchProcess.generation !== root._spotifySearchGen) return;
                 try {
                     let data = JSON.parse(text);
-                    searchResultModel.clear();
+                    spotifySearchModel.clear();
                     for (let i = 0; i < data.length; i++)
-                        searchResultModel.append(data[i]);
+                        spotifySearchModel.append(data[i]);
                 } catch (e) {}
             }
         }
     }
 
     Timer {
-        id: searchDebounce; interval: 300; repeat: false
+        id: spotifySearchDebounce; interval: 300; repeat: false
         onTriggered: {
-            if (root.searchQuery.length >= 2) {
-                root._searchGen++;
-                searchProcess.generation = root._searchGen;
-                searchProcess.searchTerms = root.searchQuery;
-                searchProcess.running = true;
+            if (root.spotifySearch.length >= 2) {
+                root._spotifySearchGen++;
+                spotifySearchProcess.generation = root._spotifySearchGen;
+                spotifySearchProcess.searchTerms = root.spotifySearch;
+                spotifySearchProcess.running = true;
             }
         }
     }
 
-    // =========================================================================
-    // EQ — easyeffects preset management
-    // =========================================================================
-
+    // --- YouTube search ---
     Process {
-        id: loadEqPresets
-        command: ["bash", "-c",
-            "command -v easyeffects &>/dev/null && " +
-            "for d in ~/.config/easyeffects/output ~/.local/share/easyeffects/output; do " +
-            "  [ -d \"$d\" ] && ls \"$d\"/*.json 2>/dev/null | sed 's|.*/||;s|\\.json$||'; " +
-            "done | sort -u || true"
-        ]
+        id: ytSearchProcess
+        property string searchTerms: ""
+        property int generation: 0
+        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py yt-search '" + searchTerms.replace(/'/g, "'\\''") + "'"]
         stdout: StdioCollector {
             onStreamFinished: {
-                let lines = text.trim().split('\n');
-                let presets = [];
-                for (let i = 0; i < lines.length; i++) {
-                    let name = lines[i].trim();
-                    if (name) presets.push(name);
-                }
-                root._eqPresets = presets;
-                root._eqAvailable = presets.length > 0;
+                if (ytSearchProcess.generation !== root._ytSearchGen) return;
+                try {
+                    let data = JSON.parse(text);
+                    ytSearchModel.clear();
+                    for (let i = 0; i < data.length; i++)
+                        ytSearchModel.append(data[i]);
+                } catch (e) {}
             }
         }
     }
 
-    Process {
-        id: fetchActiveEq
-        command: ["bash", "-c",
-            "command -v easyeffects &>/dev/null && " +
-            "gsettings get com.github.wwmm.easyeffects last-loaded-output-preset 2>/dev/null | tr -d \"'\" || true"
-        ]
-        stdout: SplitParser {
-            onRead: message => {
-                let preset = message.trim();
-                if (preset) root._activeEqPreset = preset;
-            }
-        }
-    }
-
-    // Apply preset — ensures easyeffects daemon is running first
-    Process {
-        id: applyEqPreset
-        onExited: {
-            eqRefreshTimer.restart();
-        }
-    }
-
-    // Re-read active preset from gsettings after applying (verify it took)
     Timer {
-        id: eqRefreshTimer; interval: 800; repeat: false
-        onTriggered: fetchActiveEq.running = true
+        id: ytSearchDebounce; interval: 500; repeat: false
+        onTriggered: {
+            if (root.ytSearch.length >= 2) {
+                root._ytSearchGen++;
+                ytSearchProcess.generation = root._ytSearchGen;
+                ytSearchProcess.searchTerms = root.ytSearch;
+                ytSearchProcess.running = true;
+            }
+        }
     }
 
-    function applyEq(presetName) {
-        root._activeEqPreset = presetName;  // Immediate visual feedback
-        applyEqPreset.command = [
-            "bash", "-c",
-            "pgrep -x easyeffects >/dev/null 2>&1 || easyeffects --gapplication-service & " +
-            "sleep 0.3; easyeffects -l '" + presetName.replace(/'/g, "'\\''") + "'"
-        ];
-        applyEqPreset.running = true;
+    // --- YouTube history ---
+    Process {
+        id: loadYtHistory
+        command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "yt-history"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let data = JSON.parse(text);
+                    ytHistoryModel.clear();
+                    for (let i = 0; i < data.length; i++)
+                        ytHistoryModel.append(data[i]);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process { id: ytHistoryAddProcess }
+
+    // --- Queue ---
+    Process {
+        id: loadQueueProcess
+        command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "queue", "50"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    let data = JSON.parse(text);
+                    let tracks = data.tracks || [];
+                    queueModel.clear();
+                    for (let i = 0; i < tracks.length; i++)
+                        queueModel.append(tracks[i]);
+                    root._queueTotal = data.total || 0;
+                    root._queueCurrent = data.current || 0;
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: queueTrackProcess
+        onExited: loadQueueProcess.running = true
     }
 
     // =========================================================================
@@ -223,12 +258,25 @@ PanelWindow {
     // =========================================================================
 
     Process { id: playTrackProcess }
-    Process { id: playPlaylistProcess; onExited: { root._loadingPlaylist = false; loadingTimeout.stop() } }
+    Process {
+        id: playPlaylistProcess
+        onExited: {
+            root._loadingPlaylist = false;
+            loadingTimeout.stop();
+            queueRefreshDelay.start();
+        }
+    }
 
     Timer {
         id: loadingTimeout; interval: 3000; repeat: false
         onTriggered: { root._loadingPlaylist = false }
     }
+
+    Timer {
+        id: queueRefreshDelay; interval: 1000; repeat: false
+        onTriggered: loadQueueProcess.running = true
+    }
+
     Process { id: seekProcess }
     Process { id: shuffleProcess; command: ["mpc", "random"] }
     Process { id: enableShuffle; command: ["mpc", "random", "on"] }
@@ -237,6 +285,7 @@ PanelWindow {
     Process { id: toggleCmd; command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "toggle"] }
     Process { id: nextCmd;   command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "next"] }
     Process { id: prevCmd;   command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "prev"] }
+    Process { id: playQueueTrack }
 
     // =========================================================================
     // Backdrop
@@ -268,7 +317,7 @@ PanelWindow {
         MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
 
         // =====================================================================
-        // LEFT PANE — Player controls (fixed 280px)
+        // LEFT PANE — Player controls + Queue (fixed 280px)
         // =====================================================================
 
         Item {
@@ -280,7 +329,7 @@ PanelWindow {
             clip: true
 
             Column {
-                id: leftCol
+                id: playerControls
                 anchors.top: parent.top
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.margins: 16
@@ -310,43 +359,26 @@ PanelWindow {
                 // --- Track Info ---
                 Text {
                     width: parent.width
-                    text: SystemState.mediaTitle || "No track playing"
+                    text: SystemState.mediaTitle || ""
                     color: Theme.fg; font.family: Theme.fontFamily
                     font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
                     elide: Text.ElideRight; maximumLineCount: 1
+                    visible: text !== ""
                 }
 
-                Item { width: 1; height: 2 }
+                Item { width: 1; height: 2; visible: SystemState.mediaTitle !== "" }
 
-                Row {
-                    width: parent.width; spacing: 6
-
-                    Text {
-                        width: parent.width - (sourceBadge.visible ? sourceBadge.width + 6 : 0)
-                        color: Theme.fgAlpha(Config.alphaSecondary)
-                        font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                        elide: Text.ElideRight; maximumLineCount: 1
-                        text: {
-                            let p = [];
-                            if (SystemState.mediaArtist) p.push(SystemState.mediaArtist);
-                            if (SystemState.mediaAlbum) p.push(SystemState.mediaAlbum);
-                            return p.join(" — ") || "—";
-                        }
-                    }
-
-                    Rectangle {
-                        id: sourceBadge
-                        visible: SystemState.mediaUri.startsWith("yt:") || SystemState.mediaUri.startsWith("youtube:")
-                        width: visible ? srcText.implicitWidth + 8 : 0
-                        height: 16; radius: 3
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.red; opacity: 0.8
-
-                        Text {
-                            id: srcText; anchors.centerIn: parent
-                            text: "YT"; color: "#ffffff"
-                            font.family: Theme.fontFamily; font.pixelSize: 9; font.weight: Font.Bold
-                        }
+                Text {
+                    width: parent.width
+                    color: Theme.fgAlpha(Config.alphaSecondary)
+                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                    elide: Text.ElideRight; maximumLineCount: 1
+                    visible: text !== ""
+                    text: {
+                        let p = [];
+                        if (SystemState.mediaArtist) p.push(SystemState.mediaArtist);
+                        if (SystemState.mediaAlbum) p.push(SystemState.mediaAlbum);
+                        return p.join(" — ");
                     }
                 }
 
@@ -451,82 +483,119 @@ PanelWindow {
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: repeatProcess.running = true }
                     }
                 }
-
-                Item { width: 1; height: 10 }
-                Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
-                Item { width: 1; height: 10 }
-
-                // --- Volume Control ---
-                VolumeControl { width: parent.width }
             }
 
-            // --- EQ / Sound Profile section ---
-            Item {
-                visible: root._eqAvailable
-                anchors.top: leftCol.bottom; anchors.topMargin: 0
+            // --- Queue Section ---
+            Rectangle {
+                id: queueSep
+                anchors.top: playerControls.bottom; anchors.topMargin: 10
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.bottom: parent.bottom
                 anchors.leftMargin: 16; anchors.rightMargin: 16
-                anchors.bottomMargin: 16
-                clip: true
+                height: 1
+                color: Theme.fgAlpha(Config.alphaSeparator)
+            }
 
-                Rectangle {
-                    id: eqSep
-                    anchors.top: parent.top; anchors.topMargin: 2
-                    width: parent.width; height: 1
-                    color: Theme.fgAlpha(Config.alphaSeparator)
+            Item {
+                id: queueHeader
+                anchors.top: queueSep.bottom; anchors.topMargin: 6
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: 16; anchors.rightMargin: 16
+                height: 18
+
+                Text {
+                    anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                    text: "Queue"
+                    color: Theme.fgAlpha(Config.alphaSecondary)
+                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                    font.weight: Font.DemiBold
                 }
 
                 Text {
-                    id: eqTitle
-                    anchors.top: eqSep.bottom; anchors.topMargin: 8
-                    text: "Sound Profile"
-                    color: Theme.fgAlpha(Config.alphaSecondary)
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    text: root._queueTotal > 0 ? root._queueTotal + " tracks" : ""
+                    color: Theme.fgAlpha(Config.alphaMuted)
+                    font.family: Theme.fontFamily; font.pixelSize: 11
                 }
+            }
 
-                Flickable {
-                    anchors.top: eqTitle.bottom; anchors.topMargin: 6
-                    anchors.left: parent.left; anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    contentHeight: eqFlow.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+            ListView {
+                id: queueListView
+                anchors.top: queueHeader.bottom; anchors.topMargin: 4
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 12; anchors.rightMargin: 12
+                anchors.bottomMargin: 16
+                model: queueModel
+                clip: true; spacing: 1
+                boundsBehavior: Flickable.StopAtBounds
 
-                    Flow {
-                        id: eqFlow
-                        width: parent.width; spacing: 4
+                delegate: Item {
+                    id: qDel
+                    width: ListView.view.width; height: 34
+                    property bool isCurrent: model.is_current
 
-                        Repeater {
-                            model: root._eqPresets.length
+                    Rectangle {
+                        anchors.fill: parent; radius: 4
+                        color: qDel.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
+                            : (qMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
 
-                            Rectangle {
-                                property string presetName: root._eqPresets[index]
-                                property bool isActive: root._activeEqPreset === presetName
+                        Column {
+                            anchors.left: parent.left; anchors.leftMargin: 6
+                            anchors.right: parent.right; anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
 
-                                width: eqLabel.implicitWidth + 16
-                                height: 26; radius: 6
-                                color: isActive ? Theme.accentAlpha(Config.alphaActiveButton) : Theme.fgAlpha(Config.alphaHover)
-                                border.color: isActive ? Theme.accent : "transparent"
-                                border.width: 1
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                text: model.name || ""
+                                color: qDel.isCurrent ? Theme.accent : Theme.fg
+                                font.family: Theme.fontFamily; font.pixelSize: 12
+                                font.weight: qDel.isCurrent ? Font.DemiBold : Font.Normal
+                            }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                visible: (model.artist || "") !== ""
+                                text: model.artist || ""
+                                color: Theme.fgAlpha(Config.alphaMeta)
+                                font.family: Theme.fontFamily; font.pixelSize: 10
+                            }
+                        }
 
-                                Text {
-                                    id: eqLabel; anchors.centerIn: parent
-                                    text: presetName
-                                    color: isActive ? Theme.accent : Theme.fg
-                                    font.family: Theme.fontFamily; font.pixelSize: 12
-                                    font.weight: isActive ? Font.DemiBold : Font.Normal
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.applyEq(presetName)
-                                }
-
-                                Behavior on color { ColorAnimation { duration: Config.animFast } }
+                        MouseArea {
+                            id: qMa; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                playQueueTrack.command = ["mpc", "play", model.position.toString()];
+                                playQueueTrack.running = true;
                             }
                         }
                     }
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: queueModel.count === 0
+                    text: "Queue empty"
+                    color: Theme.fgAlpha(Config.alphaMuted)
+                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                }
+            }
+
+            // Queue scroll wheel
+            MouseArea {
+                anchors.top: queueHeader.top
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 12; anchors.rightMargin: 12
+                acceptedButtons: Qt.NoButton; z: 5
+                onWheel: function(event) {
+                    let delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y;
+                    let impulse = -delta * 1.5;
+                    if (queueListView.contentHeight > queueListView.height) {
+                        queueListView.contentY = Math.max(0, Math.min(
+                            queueListView.contentHeight - queueListView.height,
+                            queueListView.contentY + impulse));
+                    }
+                    event.accepted = true;
                 }
             }
         }
@@ -545,7 +614,7 @@ PanelWindow {
         }
 
         // =====================================================================
-        // RIGHT PANE — Browsing
+        // RIGHT PANE — Browsing (Spotify / YouTube)
         // =====================================================================
 
         Item {
@@ -567,7 +636,7 @@ PanelWindow {
                     width: parent.width; spacing: 4
 
                     Repeater {
-                        model: [{ label: "Playlists", value: "playlists" }, { label: "Search", value: "search" }]
+                        model: [{ label: "Spotify", value: "spotify" }, { label: "YouTube", value: "youtube" }]
 
                         Rectangle {
                             required property var modelData
@@ -586,10 +655,7 @@ PanelWindow {
 
                             MouseArea {
                                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.activeTab = modelData.value;
-                                    if (modelData.value === "search") searchInput.forceActiveFocus();
-                                }
+                                onClicked: root.activeTab = modelData.value
                             }
 
                             Behavior on color { ColorAnimation { duration: Config.animFast } }
@@ -597,10 +663,9 @@ PanelWindow {
                     }
                 }
 
-                // --- Search Input ---
+                // --- Search Input (shared, content switches per tab) ---
                 Rectangle {
-                    width: parent.width; height: root.activeTab === "search" ? 34 : 0
-                    visible: root.activeTab === "search"
+                    width: parent.width; height: 34
                     radius: 6; clip: true
                     color: Theme.fgAlpha(Config.alphaHover)
                     border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
@@ -624,18 +689,31 @@ PanelWindow {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: !searchInput.text; color: Theme.fgAlpha(Config.alphaMuted)
-                                font: searchInput.font; text: "Search or paste YouTube URL..."
+                                visible: !searchInput.text
+                                color: Theme.fgAlpha(Config.alphaMuted)
+                                font: searchInput.font
+                                text: root.activeTab === "spotify" ? "Search Spotify..." : "Search or paste YouTube URL..."
                             }
 
                             onTextChanged: {
-                                root.searchQuery = text;
-                                root._searchGen++;
-                                if (text.length < 2) {
-                                    searchDebounce.stop();
-                                    searchResultModel.clear();
+                                if (root.activeTab === "spotify") {
+                                    root.spotifySearch = text;
+                                    root._spotifySearchGen++;
+                                    if (text.length < 2) {
+                                        spotifySearchDebounce.stop();
+                                        spotifySearchModel.clear();
+                                    } else {
+                                        spotifySearchDebounce.restart();
+                                    }
                                 } else {
-                                    searchDebounce.restart();
+                                    root.ytSearch = text;
+                                    root._ytSearchGen++;
+                                    if (text.length < 2) {
+                                        ytSearchDebounce.stop();
+                                        ytSearchModel.clear();
+                                    } else {
+                                        ytSearchDebounce.restart();
+                                    }
                                 }
                             }
                             Keys.onEscapePressed: function(event) { closeProcess.running = true; event.accepted = true }
@@ -643,11 +721,11 @@ PanelWindow {
                     }
                 }
 
-                // --- Playlist Tracks Sub-Header ---
+                // --- Playlist Tracks Sub-Header (Spotify tab, tracks view, no search) ---
                 Item {
                     width: parent.width
-                    height: root.activeTab === "playlists" && root.playlistView === "tracks" ? 30 : 0
-                    visible: root.activeTab === "playlists" && root.playlistView === "tracks"
+                    height: root.activeTab === "spotify" && root.playlistView === "tracks" && root.spotifySearch.length < 2 ? 30 : 0
+                    visible: root.activeTab === "spotify" && root.playlistView === "tracks" && root.spotifySearch.length < 2
 
                     Row {
                         anchors.verticalCenter: parent.verticalCenter; spacing: 6
@@ -715,34 +793,53 @@ PanelWindow {
 
                 Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
 
+                // --- Status texts ---
                 Text {
-                    visible: root.activeTab === "playlists" && root.playlistView === "tracks"
+                    visible: root.activeTab === "spotify" && root.playlistView === "tracks" && root.spotifySearch.length < 2
                     text: root._loadingPlaylist ? "Loading " + root._trackTotal + " tracks..." : root._trackTotal + " tracks"
                     color: root._loadingPlaylist ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
                     font.family: Theme.fontFamily; font.pixelSize: 11
                 }
 
                 Text {
-                    visible: root.activeTab === "playlists" && root.playlistView === "list"
+                    visible: root.activeTab === "spotify" && root.playlistView === "list" && root.spotifySearch.length < 2
                     text: playlistModel.count + " playlists"
                     color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11
                 }
 
                 Text {
-                    visible: root.activeTab === "search" && searchResultModel.count > 0
-                    text: searchResultModel.count + " results"
+                    visible: root.activeTab === "spotify" && root.spotifySearch.length >= 2 && spotifySearchModel.count > 0
+                    text: spotifySearchModel.count + " results"
                     color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11
                 }
 
                 Text {
-                    visible: root.activeTab === "search" && searchResultModel.count === 0 && root.searchQuery.length >= 2
-                    text: searchProcess.running ? "Searching..." : "No results"
+                    visible: root.activeTab === "spotify" && root.spotifySearch.length >= 2 && spotifySearchModel.count === 0
+                    text: spotifySearchProcess.running ? "Searching..." : "No results"
                     color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 }
 
                 Text {
-                    visible: root.activeTab === "search" && searchResultModel.count === 0 && root.searchQuery.length < 2
-                    text: "Type to search · Paste YouTube URLs"
+                    visible: root.activeTab === "youtube" && root.ytSearch.length >= 2 && ytSearchModel.count > 0
+                    text: ytSearchModel.count + " results"
+                    color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11
+                }
+
+                Text {
+                    visible: root.activeTab === "youtube" && root.ytSearch.length >= 2 && ytSearchModel.count === 0
+                    text: ytSearchProcess.running ? "Searching..." : "No results"
+                    color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                }
+
+                Text {
+                    visible: root.activeTab === "youtube" && root.ytSearch.length < 2 && ytHistoryModel.count > 0
+                    text: "Previously Played"
+                    color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11
+                }
+
+                Text {
+                    visible: root.activeTab === "youtube" && root.ytSearch.length < 2 && ytHistoryModel.count === 0
+                    text: "No YouTube history yet"
                     color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 }
             }
@@ -760,10 +857,10 @@ PanelWindow {
                 anchors.bottomMargin: 16
                 clip: true
 
-                // --- Playlist list ---
+                // --- Spotify: Playlist list ---
                 Column {
                     width: parent.width
-                    visible: root.activeTab === "playlists" && root.playlistView === "list"
+                    visible: root.activeTab === "spotify" && root.playlistView === "list" && root.spotifySearch.length < 2
                     spacing: 0
 
                     Repeater {
@@ -815,11 +912,16 @@ PanelWindow {
                     }
                 }
 
-                // --- Playlist tracks ---
+                // ==========================================================
+                // Spotify: Playlist tracks
+                // Delegate structure: background rect, content, then
+                // main MouseArea (z:1), add button (z:10) — ensures
+                // the add button receives clicks above the row handler.
+                // ==========================================================
                 ListView {
                     id: trackListView
                     anchors.fill: parent
-                    visible: root.activeTab === "playlists" && root.playlistView === "tracks"
+                    visible: root.activeTab === "spotify" && root.playlistView === "tracks" && root.spotifySearch.length < 2
                     model: playlistTrackModel
                     spacing: 1; clip: true; reuseItems: true; interactive: false
                     boundsBehavior: Flickable.StopAtBounds
@@ -834,46 +936,76 @@ PanelWindow {
                         id: ptDel
                         width: ListView.view.width; height: 40
                         property bool isCurrent: model.uri === SystemState.mediaUri
+                        property bool isHovered: ptMa.containsMouse || ptAddMa.containsMouse
 
                         Rectangle {
                             anchors.fill: parent; radius: 4
                             color: ptDel.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
-                                : (ptMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
+                                : (ptDel.isHovered ? Theme.fgAlpha(Config.alphaHover) : "transparent")
+                        }
 
-                            Column {
-                                anchors.left: parent.left; anchors.leftMargin: 6
-                                anchors.right: ptDurText.left; anchors.rightMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter; spacing: 1
-
-                                Text {
-                                    width: parent.width; elide: Text.ElideRight
-                                    text: model.name || ""
-                                    color: ptDel.isCurrent ? Theme.accent : Theme.fg
-                                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                                    font.weight: ptDel.isCurrent ? Font.DemiBold : Font.Normal
-                                }
-                                Text {
-                                    width: parent.width; elide: Text.ElideRight
-                                    visible: (model.artist || "") !== ""
-                                    text: model.artist || ""
-                                    color: Theme.fgAlpha(Config.alphaMeta)
-                                    font.family: Theme.fontFamily; font.pixelSize: 11
-                                }
-                            }
+                        Column {
+                            anchors.left: parent.left; anchors.leftMargin: 6
+                            anchors.right: ptAddBtn.left; anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
 
                             Text {
-                                id: ptDurText
-                                anchors.right: parent.right; anchors.rightMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: root.formatTime(model.duration)
+                                width: parent.width; elide: Text.ElideRight
+                                text: model.name || ""
+                                color: ptDel.isCurrent ? Theme.accent : Theme.fg
+                                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                                font.weight: ptDel.isCurrent ? Font.DemiBold : Font.Normal
+                            }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                visible: (model.artist || "") !== ""
+                                text: model.artist || ""
                                 color: Theme.fgAlpha(Config.alphaMeta)
                                 font.family: Theme.fontFamily; font.pixelSize: 11
                             }
+                        }
 
+                        Text {
+                            id: ptDurText
+                            anchors.right: parent.right; anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.formatTime(model.duration)
+                            color: Theme.fgAlpha(Config.alphaMeta)
+                            font.family: Theme.fontFamily; font.pixelSize: 11
+                        }
+
+                        // Main row click — plays single track (z:1, below add button)
+                        MouseArea {
+                            id: ptMa; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor; z: 1
+                            onClicked: {
+                                playTrackProcess.command = ["bash", "-c",
+                                    "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
+                                playTrackProcess.running = true;
+                            }
+                        }
+
+                        // Add to queue (z:10, above main click)
+                        Item {
+                            id: ptAddBtn
+                            anchors.right: ptDurText.left; anchors.rightMargin: 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 26; height: 26; visible: ptDel.isHovered; z: 10
+
+                            Text {
+                                anchors.centerIn: parent; text: "󰐕"
+                                color: ptAddMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
+                                font.family: Theme.fontFamily; font.pixelSize: 14
+                                Behavior on color { ColorAnimation { duration: 100 } }
+                            }
                             MouseArea {
-                                id: ptMa; anchors.fill: parent; hoverEnabled: true
+                                id: ptAddMa; anchors.fill: parent; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.playFromPlaylist(index, false)
+                                onClicked: {
+                                    queueTrackProcess.command = ["bash", "-c",
+                                        "python3 ~/.config/scripts/mopidy-helper.py queue-track '" + model.uri + "'"];
+                                    queueTrackProcess.running = true;
+                                }
                             }
                         }
                     }
@@ -885,73 +1017,274 @@ PanelWindow {
                     }
                 }
 
-                // --- Search results ---
+                // ==========================================================
+                // Spotify: Search results
+                // ==========================================================
                 ListView {
-                    id: searchListView
+                    id: spotifySearchListView
                     anchors.fill: parent
-                    visible: root.activeTab === "search" && searchResultModel.count > 0
-                    model: searchResultModel
+                    visible: root.activeTab === "spotify" && root.spotifySearch.length >= 2 && spotifySearchModel.count > 0
+                    model: spotifySearchModel
                     spacing: 1; clip: true; reuseItems: true; interactive: false
                     boundsBehavior: Flickable.StopAtBounds
 
                     delegate: Item {
-                        id: srDel
+                        id: ssDel
                         width: ListView.view.width; height: 40
                         property bool isCurrent: model.uri === SystemState.mediaUri
+                        property bool isHovered: ssMa.containsMouse || ssAddMa.containsMouse
 
                         Rectangle {
                             anchors.fill: parent; radius: 4
-                            color: srDel.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
-                                : (srMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
+                            color: ssDel.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
+                                : (ssDel.isHovered ? Theme.fgAlpha(Config.alphaHover) : "transparent")
+                        }
 
-                            Rectangle {
-                                id: srSourceBadge
-                                visible: (model.source || "") === "yt"
-                                anchors.left: parent.left; anchors.leftMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: visible ? 22 : 0; height: 14; radius: 3
-                                color: Theme.red; opacity: 0.8
-                                Text { anchors.centerIn: parent; text: "YT"; color: "#ffffff"; font.family: Theme.fontFamily; font.pixelSize: 8; font.weight: Font.Bold }
-                            }
-
-                            Column {
-                                anchors.left: srSourceBadge.visible ? srSourceBadge.right : parent.left
-                                anchors.leftMargin: 6
-                                anchors.right: srDurText.left; anchors.rightMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter; spacing: 1
-
-                                Text {
-                                    width: parent.width; elide: Text.ElideRight
-                                    text: model.name || ""
-                                    color: srDel.isCurrent ? Theme.accent : Theme.fg
-                                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                                    font.weight: srDel.isCurrent ? Font.DemiBold : Font.Normal
-                                }
-                                Text {
-                                    width: parent.width; elide: Text.ElideRight
-                                    visible: (model.artist || "") !== ""
-                                    text: model.artist || ""
-                                    color: Theme.fgAlpha(Config.alphaMeta)
-                                    font.family: Theme.fontFamily; font.pixelSize: 11
-                                }
-                            }
+                        Column {
+                            anchors.left: parent.left; anchors.leftMargin: 6
+                            anchors.right: ssAddBtn.left; anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
 
                             Text {
-                                id: srDurText
-                                anchors.right: parent.right; anchors.rightMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: root.formatTime(model.duration)
+                                width: parent.width; elide: Text.ElideRight
+                                text: model.name || ""
+                                color: ssDel.isCurrent ? Theme.accent : Theme.fg
+                                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                                font.weight: ssDel.isCurrent ? Font.DemiBold : Font.Normal
+                            }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                visible: (model.artist || "") !== ""
+                                text: model.artist || ""
                                 color: Theme.fgAlpha(Config.alphaMeta)
                                 font.family: Theme.fontFamily; font.pixelSize: 11
                             }
+                        }
 
+                        Text {
+                            id: ssDurText
+                            anchors.right: parent.right; anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.formatTime(model.duration)
+                            color: Theme.fgAlpha(Config.alphaMeta)
+                            font.family: Theme.fontFamily; font.pixelSize: 11
+                        }
+
+                        MouseArea {
+                            id: ssMa; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor; z: 1
+                            onClicked: {
+                                playTrackProcess.command = ["bash", "-c",
+                                    "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
+                                playTrackProcess.running = true;
+                            }
+                        }
+
+                        Item {
+                            id: ssAddBtn
+                            anchors.right: ssDurText.left; anchors.rightMargin: 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 26; height: 26; visible: ssDel.isHovered; z: 10
+
+                            Text {
+                                anchors.centerIn: parent; text: "󰐕"
+                                color: ssAddMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
+                                font.family: Theme.fontFamily; font.pixelSize: 14
+                                Behavior on color { ColorAnimation { duration: 100 } }
+                            }
                             MouseArea {
-                                id: srMa; anchors.fill: parent; hoverEnabled: true
+                                id: ssAddMa; anchors.fill: parent; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    playTrackProcess.command = ["bash", "-c",
-                                        "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
-                                    playTrackProcess.running = true;
+                                    queueTrackProcess.command = ["bash", "-c",
+                                        "python3 ~/.config/scripts/mopidy-helper.py queue-track '" + model.uri + "'"];
+                                    queueTrackProcess.running = true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ==========================================================
+                // YouTube: History list
+                // ==========================================================
+                ListView {
+                    id: ytHistoryListView
+                    anchors.fill: parent
+                    visible: root.activeTab === "youtube" && root.ytSearch.length < 2 && ytHistoryModel.count > 0
+                    model: ytHistoryModel
+                    spacing: 1; clip: true; reuseItems: true; interactive: false
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Item {
+                        id: yhDel
+                        width: ListView.view.width; height: 40
+                        property bool isHovered: yhMa.containsMouse || yhAddMa.containsMouse
+
+                        Rectangle {
+                            anchors.fill: parent; radius: 4
+                            color: yhDel.isHovered ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                        }
+
+                        Rectangle {
+                            id: yhBadge
+                            anchors.left: parent.left; anchors.leftMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 22; height: 14; radius: 3
+                            color: Theme.red; opacity: 0.8
+                            Text { anchors.centerIn: parent; text: "YT"; color: "#ffffff"; font.family: Theme.fontFamily; font.pixelSize: 8; font.weight: Font.Bold }
+                        }
+
+                        Column {
+                            anchors.left: yhBadge.right; anchors.leftMargin: 6
+                            anchors.right: yhAddBtn.left; anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
+
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                text: model.name || ""
+                                color: Theme.fg
+                                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                            }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                visible: (model.artist || "") !== ""
+                                text: model.artist || ""
+                                color: Theme.fgAlpha(Config.alphaMeta)
+                                font.family: Theme.fontFamily; font.pixelSize: 11
+                            }
+                        }
+
+                        MouseArea {
+                            id: yhMa; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor; z: 1
+                            onClicked: {
+                                playTrackProcess.command = ["bash", "-c",
+                                    "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
+                                playTrackProcess.running = true;
+                                ytHistoryAddProcess.command = ["python3", "/home/jared/.config/scripts/mopidy-helper.py",
+                                    "yt-history-add", model.name || "", model.uri || "", model.artist || ""];
+                                ytHistoryAddProcess.running = true;
+                            }
+                        }
+
+                        Item {
+                            id: yhAddBtn
+                            anchors.right: parent.right; anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 26; height: 26; visible: yhDel.isHovered; z: 10
+
+                            Text {
+                                anchors.centerIn: parent; text: "󰐕"
+                                color: yhAddMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
+                                font.family: Theme.fontFamily; font.pixelSize: 14
+                                Behavior on color { ColorAnimation { duration: 100 } }
+                            }
+                            MouseArea {
+                                id: yhAddMa; anchors.fill: parent; hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    queueTrackProcess.command = ["bash", "-c",
+                                        "python3 ~/.config/scripts/mopidy-helper.py queue-track '" + model.uri + "'"];
+                                    queueTrackProcess.running = true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ==========================================================
+                // YouTube: Search results
+                // ==========================================================
+                ListView {
+                    id: ytSearchListView
+                    anchors.fill: parent
+                    visible: root.activeTab === "youtube" && root.ytSearch.length >= 2 && ytSearchModel.count > 0
+                    model: ytSearchModel
+                    spacing: 1; clip: true; reuseItems: true; interactive: false
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Item {
+                        id: ysDel
+                        width: ListView.view.width; height: 40
+                        property bool isHovered: ysMa.containsMouse || ysAddMa.containsMouse
+
+                        Rectangle {
+                            anchors.fill: parent; radius: 4
+                            color: ysDel.isHovered ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                        }
+
+                        Rectangle {
+                            id: ysBadge
+                            anchors.left: parent.left; anchors.leftMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 22; height: 14; radius: 3
+                            color: Theme.red; opacity: 0.8
+                            Text { anchors.centerIn: parent; text: "YT"; color: "#ffffff"; font.family: Theme.fontFamily; font.pixelSize: 8; font.weight: Font.Bold }
+                        }
+
+                        Column {
+                            anchors.left: ysBadge.right; anchors.leftMargin: 6
+                            anchors.right: ysAddBtn.left; anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
+
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                text: model.name || ""
+                                color: Theme.fg
+                                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                            }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                visible: (model.artist || "") !== ""
+                                text: model.artist || ""
+                                color: Theme.fgAlpha(Config.alphaMeta)
+                                font.family: Theme.fontFamily; font.pixelSize: 11
+                            }
+                        }
+
+                        Text {
+                            id: ysDurText
+                            anchors.right: parent.right; anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.formatTime(model.duration)
+                            color: Theme.fgAlpha(Config.alphaMeta)
+                            font.family: Theme.fontFamily; font.pixelSize: 11
+                        }
+
+                        MouseArea {
+                            id: ysMa; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor; z: 1
+                            onClicked: {
+                                playTrackProcess.command = ["bash", "-c",
+                                    "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
+                                playTrackProcess.running = true;
+                                ytHistoryAddProcess.command = ["python3", "/home/jared/.config/scripts/mopidy-helper.py",
+                                    "yt-history-add", model.name || "", model.uri || "", model.artist || ""];
+                                ytHistoryAddProcess.running = true;
+                                loadYtHistory.running = true;
+                            }
+                        }
+
+                        Item {
+                            id: ysAddBtn
+                            anchors.right: ysDurText.left; anchors.rightMargin: 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 26; height: 26; visible: ysDel.isHovered; z: 10
+
+                            Text {
+                                anchors.centerIn: parent; text: "󰐕"
+                                color: ysAddMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
+                                font.family: Theme.fontFamily; font.pixelSize: 14
+                                Behavior on color { ColorAnimation { duration: 100 } }
+                            }
+                            MouseArea {
+                                id: ysAddMa; anchors.fill: parent; hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    queueTrackProcess.command = ["bash", "-c",
+                                        "python3 ~/.config/scripts/mopidy-helper.py queue-track '" + model.uri + "'"];
+                                    queueTrackProcess.running = true;
                                 }
                             }
                         }
@@ -962,14 +1295,25 @@ PanelWindow {
                 property real _scrollVelocity: 0
                 property real _lastScrollTime: 0
 
+                function activeListView() {
+                    if (root.activeTab === "spotify") {
+                        if (root.spotifySearch.length >= 2) return spotifySearchListView;
+                        if (root.playlistView === "tracks") return trackListView;
+                    } else {
+                        if (root.ytSearch.length >= 2) return ytSearchListView;
+                        return ytHistoryListView;
+                    }
+                    return null;
+                }
+
                 Timer {
                     id: scrollTimer; interval: 16; repeat: true
                     running: Math.abs(listContainer._scrollVelocity) > 0.3
                     onTriggered: {
                         let now = Date.now();
                         if (now - listContainer._lastScrollTime > 30) {
-                            let lv = trackListView.visible ? trackListView : searchListView;
-                            if (lv.visible && lv.contentHeight > lv.height) {
+                            let lv = listContainer.activeListView();
+                            if (lv && lv.visible && lv.contentHeight > lv.height) {
                                 lv.contentY = Math.max(0, Math.min(lv.contentHeight - lv.height, lv.contentY + listContainer._scrollVelocity));
                             }
                             listContainer._scrollVelocity *= 0.975;
@@ -983,8 +1327,8 @@ PanelWindow {
                     onWheel: function(event) {
                         let delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y;
                         let impulse = -delta * 2.5;
-                        let lv = trackListView.visible ? trackListView : searchListView;
-                        if (lv.visible && lv.contentHeight > lv.height) {
+                        let lv = listContainer.activeListView();
+                        if (lv && lv.visible && lv.contentHeight > lv.height) {
                             lv.contentY = Math.max(0, Math.min(lv.contentHeight - lv.height, lv.contentY + impulse));
                         }
                         listContainer._scrollVelocity = listContainer._scrollVelocity * 0.6 + impulse * 0.8;
@@ -997,8 +1341,10 @@ PanelWindow {
                 Rectangle {
                     anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
                     height: 20; radius: 8; z: 10
-                    visible: (trackListView.visible && trackListView.contentHeight > trackListView.height) ||
-                             (searchListView.visible && searchListView.contentHeight > searchListView.height)
+                    visible: {
+                        let lv = listContainer.activeListView();
+                        return lv && lv.visible && lv.contentHeight > lv.height;
+                    }
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: "transparent" }
                         GradientStop { position: 1.0; color: Theme.bgAlpha(Config.menuOpacity) }

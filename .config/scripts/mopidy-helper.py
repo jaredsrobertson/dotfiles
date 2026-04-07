@@ -7,9 +7,14 @@ Commands:
     playlists                               List all playlists (includes Liked Songs)
     playlist-tracks URI [OFFSET] [LIMIT]    Tracks in a playlist (paginated, default 50)
     search QUERY                            Search for tracks (Spotify, or resolve YouTube URLs)
+    spotify-search QUERY                    Search Spotify only
+    yt-search QUERY                         Search YouTube (text or URL)
     play-track URI                          Clear queue, add track, play
     play-playlist URI [INDEX]               Play from playlist — instant start, background load
     queue-track URI                         Add track to current queue
+    queue [LIMIT]                           List current tracklist from current position
+    yt-history                              List recently played YouTube tracks
+    yt-history-add NAME URI [ARTIST]        Add entry to YouTube history
     toggle                                  Play/pause (routes to mpv or Mopidy)
     next                                    Next track (kills mpv if active, then mpc next)
     prev                                    Previous track (kills mpv if active, then mpc prev)
@@ -49,6 +54,10 @@ MPV_SOCKET = "/tmp/mpv-yt-socket"
 # Album art cache — avoids re-fetching from Mopidy→Spotify API every 10s poll
 ART_CACHE_FILE = "/tmp/mopidy-art-cache.json"
 
+# YouTube history — persisted across sessions
+YT_HISTORY_FILE = os.path.expanduser("~/.cache/mopidy-helper/yt-history.json")
+YT_HISTORY_MAX = 25
+
 # YouTube URL patterns
 YT_URL_RE = re.compile(
     r"(?:https?://)?(?:www\.|m\.|music\.)?"
@@ -71,7 +80,10 @@ def _get_cached_art(uri):
 
 
 def _cache_art(uri, art_url):
-    """Store art URL in the disk cache. Keeps last 200 entries."""
+    """Store art URL in the disk cache. Keeps last 200 entries.
+    Does NOT cache empty/failed results — allows retry on next poll."""
+    if not art_url:
+        return
     cache = {}
     try:
         with open(ART_CACHE_FILE) as f:
@@ -109,6 +121,40 @@ def _fetch_art_url(uri):
 
     _cache_art(uri, art_url)
     return art_url
+
+
+# =========================================================================
+# YouTube history — persistent JSON file in ~/.cache
+# =========================================================================
+
+def _load_yt_history():
+    """Load YouTube play history from disk."""
+    try:
+        with open(YT_HISTORY_FILE) as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def _save_yt_history_entry(name, uri, artist=""):
+    """Add an entry to YouTube history. Deduplicates by URI, keeps last 25."""
+    history = _load_yt_history()
+    entry = {
+        "name": name,
+        "artist": artist,
+        "uri": uri,
+        "timestamp": int(time.time()),
+    }
+    # Remove existing entry with same URI
+    history = [h for h in history if h.get("uri") != uri]
+    history.insert(0, entry)
+    history = history[:YT_HISTORY_MAX]
+    try:
+        os.makedirs(os.path.dirname(YT_HISTORY_FILE), exist_ok=True)
+        with open(YT_HISTORY_FILE, "w") as f:
+            json.dump(history, f)
+    except Exception:
+        pass
 
 
 # =========================================================================
@@ -541,6 +587,7 @@ def cmd_playlist_tracks(uri, offset=0, limit=50):
 
 
 def cmd_search(query):
+    """Legacy combined search — searches Spotify, resolves YouTube URLs."""
     yt_match = YT_URL_RE.search(query)
     if yt_match:
         video_id = yt_match.group(1)
@@ -558,6 +605,117 @@ def cmd_search(query):
             for t in (r.get("tracks") or [])[:40]:
                 tracks.append(_format_mopidy_track(t))
     print(json.dumps(tracks))
+
+
+def cmd_spotify_search(query):
+    """Search Spotify only."""
+    results = rpc("core.library.search", query={"any": [query]}, uris=["spotify:"])
+    tracks = []
+    if results:
+        for r in results:
+            for t in (r.get("tracks") or [])[:40]:
+                tracks.append(_format_mopidy_track(t))
+    print(json.dumps(tracks))
+
+
+def cmd_yt_search(query):
+    """Search YouTube — resolves URLs or searches by text."""
+    yt_match = YT_URL_RE.search(query)
+    if yt_match:
+        video_id = yt_match.group(1)
+        for uri in [f"yt:video:{video_id}", f"youtube:video/{video_id}"]:
+            tracks_map = rpc_long("core.library.lookup", timeout=20, uris=[uri])
+            if tracks_map and uri in tracks_map and tracks_map[uri]:
+                result = [_format_mopidy_track(t) for t in tracks_map[uri]]
+                for r in result:
+                    r["source"] = "yt"
+                print(json.dumps(result))
+                return
+        print(json.dumps([]))
+        return
+
+    # Text search via mopidy-youtube — try both URI schemes
+    for uri_scheme in ["youtube:", "yt:"]:
+        results = rpc_long("core.library.search", timeout=20,
+                           query={"any": [query]}, uris=[uri_scheme])
+        tracks = []
+        if results:
+            for r in results:
+                for t in (r.get("tracks") or [])[:20]:
+                    entry = _format_mopidy_track(t)
+                    entry["source"] = "yt"
+                    tracks.append(entry)
+        if tracks:
+            print(json.dumps(tracks))
+            return
+    print(json.dumps([]))
+
+
+def cmd_queue(limit=50):
+    """Get current tracklist from current position via mpc."""
+    try:
+        # Get current position from mpc status
+        status = subprocess.run(
+            ["mpc", "status"], capture_output=True, text=True, timeout=3
+        ).stdout
+        current = 0
+        total = 0
+        for line in status.split("\n"):
+            m = re.search(r"#(\d+)/(\d+)", line)
+            if m:
+                current = int(m.group(1))
+                total = int(m.group(2))
+
+        if total == 0:
+            print(json.dumps({"tracks": [], "current": 0, "total": 0}))
+            return
+
+        # Get playlist entries via mpc
+        playlist_out = subprocess.run(
+            ["mpc", "-f", "%artist%\t%title%\t%file%", "playlist"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+
+        if not playlist_out:
+            print(json.dumps({"tracks": [], "current": current, "total": total}))
+            return
+
+        playlist_lines = playlist_out.split("\n")
+        tracks = []
+        start = max(0, current - 1)  # mpc is 1-indexed
+        end = min(start + limit, len(playlist_lines))
+        for i in range(start, end):
+            line = playlist_lines[i]
+            if not line.strip():
+                continue
+            parts = line.split("\t")
+            tracks.append({
+                "name": parts[1] if len(parts) > 1 else parts[0],
+                "artist": parts[0] if len(parts) > 1 else "",
+                "uri": parts[2] if len(parts) > 2 else "",
+                "position": i + 1,  # mpc 1-indexed
+                "is_current": (i + 1) == current,
+            })
+
+        print(json.dumps({
+            "tracks": tracks,
+            "current": current,
+            "total": total,
+            "has_more": end < len(playlist_lines),
+        }))
+    except Exception as e:
+        print(json.dumps({"tracks": [], "current": 0, "total": 0, "error": str(e)}))
+
+
+def cmd_yt_history():
+    """Print YouTube play history as JSON array."""
+    print(json.dumps(_load_yt_history()))
+
+
+def cmd_yt_history_add(name, uri, artist=""):
+    """Add an entry to YouTube play history."""
+    _save_yt_history_entry(name, uri, artist)
+    print(json.dumps({"ok": True}))
 
 
 def _play_youtube(uri):
@@ -658,9 +816,15 @@ def main():
         elif cmd == "playlist-tracks" and len(sys.argv) >= 3:
             cmd_playlist_tracks(sys.argv[2], int(sys.argv[3]) if len(sys.argv) >= 4 else 0, int(sys.argv[4]) if len(sys.argv) >= 5 else 50)
         elif cmd == "search" and len(sys.argv) >= 3: cmd_search(" ".join(sys.argv[2:]))
+        elif cmd == "spotify-search" and len(sys.argv) >= 3: cmd_spotify_search(" ".join(sys.argv[2:]))
+        elif cmd == "yt-search" and len(sys.argv) >= 3: cmd_yt_search(" ".join(sys.argv[2:]))
         elif cmd == "play-track" and len(sys.argv) >= 3: cmd_play_track(sys.argv[2])
         elif cmd == "play-playlist" and len(sys.argv) >= 3: cmd_play_playlist(sys.argv[2], int(sys.argv[3]) if len(sys.argv) >= 4 else 0)
         elif cmd == "queue-track" and len(sys.argv) >= 3: cmd_queue_track(sys.argv[2])
+        elif cmd == "queue": cmd_queue(int(sys.argv[2]) if len(sys.argv) >= 3 else 50)
+        elif cmd == "yt-history": cmd_yt_history()
+        elif cmd == "yt-history-add" and len(sys.argv) >= 4:
+            cmd_yt_history_add(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) >= 5 else "")
         elif cmd == "toggle": cmd_toggle()
         elif cmd == "next": cmd_next()
         elif cmd == "prev": cmd_prev()

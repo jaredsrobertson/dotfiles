@@ -28,6 +28,9 @@ ShellRoot {
     property real _prevTxBytes: -1
     property real _prevNetTimestamp: 0
 
+    // Media art tracking — only fetch art when track URI actually changes
+    property string _lastMediaUri: ""
+
     // Preserve UI state across QuickShell hot-reloads (theme switches write Theme.qml → full reload)
     // NO binding expressions — bindings re-evaluate from defaults during reload and overwrite
     // the restored values. Instead, sync explicitly via onChanged handlers.
@@ -159,7 +162,7 @@ ShellRoot {
     // Audio: pactl subscribe, filter in QML (no grep fork)
     // Brightness: inotify on sysfs node (requires inotify-tools)
     // Network: nmcli monitor debounced at 500ms → single combined fetch
-    // Media: mpc idleloop + mopidy-helper.py status
+    // Media: mpc idleloop + mopidy-helper.py status (art fetched separately on miss)
     // =========================================================================
 
     // --- Wifi device detection (runs once at startup, triggers all initial fetches) ---
@@ -242,8 +245,6 @@ ShellRoot {
 
     // =========================================================================
     // Network — Combined fetch (state + details + signal + IP + radio)
-    // Replaces three separate processes with one bash invocation.
-    // Sections separated by ---SECTION--- delimiter.
     // =========================================================================
 
     Process {
@@ -262,7 +263,6 @@ ShellRoot {
             onStreamFinished: {
                 let sections = text.split('---SECTION---');
 
-                // Section 0: GENERAL.STATE + GENERAL.CONNECTION
                 if (sections.length > 0) {
                     let lines = sections[0].trim().split('\n');
                     for (let i = 0; i < lines.length; i++) {
@@ -280,25 +280,21 @@ ShellRoot {
                     }
                 }
 
-                // Section 1: Signal strength
                 if (sections.length > 1) {
                     let sig = sections[1].trim();
                     if (sig) SystemState.wifiSignal = sig;
                 }
 
-                // Section 2: Local IP
                 if (sections.length > 2) {
                     let ip = sections[2].trim();
                     if (ip) SystemState.localIp = ip;
                 }
 
-                // Section 3: Radio status
                 if (sections.length > 3) {
                     let radio = sections[3].trim();
                     if (radio) SystemState.isRadioEnabled = (radio === "enabled");
                 }
 
-                // Clear stale network data on disconnect
                 if (SystemState.wifiState === "disconnected") {
                     SystemState.wifiSsid = "";
                     SystemState.wifiSignal = "";
@@ -338,7 +334,7 @@ ShellRoot {
         stdout: SplitParser { onRead: message => { SystemState.powerProfile = message.trim() } }
     }
 
-    // --- Notification history (reads from notification-logger.py JSON output) ---
+    // --- Notification history ---
     Process {
         id: fetchNotifications
         command: ["cat", "/tmp/notification-history.json"]
@@ -358,7 +354,7 @@ ShellRoot {
     }
 
     // =========================================================================
-    // System Tray (reads from systray-monitor.py JSON output)
+    // System Tray
     // =========================================================================
 
     Process {
@@ -378,8 +374,6 @@ ShellRoot {
             if (exitCode !== 0) SystemState.trayItems = [];
         }
     }
-    // Watch /tmp/ directory for moved_to (atomic rename) — inotifywait on the file
-    // itself breaks because atomic rename replaces the inode and the watcher goes stale
     Process {
         id: trayMonitor
         command: ["bash", "-c", "inotifywait -m -e moved_to --format '%f' /tmp/ 2>/dev/null | while IFS= read -r f; do [ \"$f\" = 'systray-items.json' ] && echo update; done"]
@@ -388,19 +382,18 @@ ShellRoot {
             onRead: message => { fetchTrayItems.running = true }
         }
     }
-    // Fallback poll during startup — catches items that register before inotifywait is ready
     Timer {
         id: trayStartupPoll; interval: 3000; repeat: true; running: true
         property int _polls: 0
         onTriggered: {
             fetchTrayItems.running = true;
             _polls++;
-            if (_polls >= 5) running = false;  // Stop after ~15s, inotifywait takes over
+            if (_polls >= 5) running = false;
         }
     }
 
     // =========================================================================
-    // Bluetooth — initial power state check (page handles its own data)
+    // Bluetooth
     // =========================================================================
 
     Process {
@@ -417,8 +410,7 @@ ShellRoot {
     }
 
     // =========================================================================
-    // PC Info + Network Stats (polled every 3s via sysinfo.sh)
-    // Passes wifi device as argument to avoid re-detection per poll.
+    // PC Info + Network Stats (polled every 3s)
     // =========================================================================
 
     Process {
@@ -460,7 +452,6 @@ ShellRoot {
                     }
                 }
 
-                // Calculate speed from byte counter deltas
                 if (newRx >= 0 && newTx >= 0 && _prevRxBytes >= 0 && _prevNetTimestamp > 0) {
                     let dt = now - _prevNetTimestamp;
                     if (dt > 0) {
@@ -490,7 +481,8 @@ ShellRoot {
     // Media Monitoring (Mopidy via mpc + mopidy-helper.py)
     //
     // mpc idleloop: blocks until player/mixer/options/playlist changes
-    // fetchMediaStatus: calls mopidy-helper.py for full state + album art
+    // fetchMediaStatus: calls mopidy-helper.py status — includes art on cache hit
+    // fetchAlbumArt: calls mopidy-helper.py art <uri> — async, only on cache miss
     // mediaPositionTimer: local 1s increment when playing
     // mediaFullSync: periodic re-sync to correct position drift
     // =========================================================================
@@ -502,17 +494,36 @@ ShellRoot {
             onStreamFinished: {
                 try {
                     let data = JSON.parse(text);
+
+                    // Always update state/track info immediately — never block on art
                     SystemState.mediaState = data.state || "stopped";
                     SystemState.mediaTitle = data.title || "";
                     SystemState.mediaArtist = data.artist || "";
                     SystemState.mediaAlbum = data.album || "";
-                    SystemState.mediaArtUrl = data.art_url || "";
                     SystemState.mediaUri = data.uri || "";
                     SystemState.mediaPosition = data.position || 0;
                     SystemState.mediaDuration = data.duration || 0;
                     SystemState.mediaShuffle = data.shuffle || false;
                     SystemState.mediaRepeat = data.repeat || false;
                     SystemState.mediaSingle = data.single || false;
+
+                    // Art handling: status includes art_url on cache hit, empty on miss
+                    let newUri = data.uri || "";
+                    let artUrl = data.art_url || "";
+
+                    if (artUrl) {
+                        // Cache hit — art included in status response, use directly
+                        SystemState.mediaArtUrl = artUrl;
+                    } else if (newUri && newUri !== _lastMediaUri) {
+                        // Cache miss + new track — fetch art async (won't block next status)
+                        SystemState.mediaArtUrl = "";
+                        fetchAlbumArt.command = ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "art", newUri];
+                        fetchAlbumArt.running = true;
+                    }
+                    // If same track + no art + already fetched → leave art as-is (don't re-fetch)
+
+                    if (newUri) _lastMediaUri = newUri;
+
                 } catch (e) {
                     SystemState.mediaState = "stopped";
                 }
@@ -520,6 +531,17 @@ ShellRoot {
         }
         onExited: function(exitCode, exitStatus) {
             if (exitCode !== 0) SystemState.mediaState = "stopped";
+        }
+    }
+
+    // Async album art fetch — explicit command, only fires on cache miss
+    Process {
+        id: fetchAlbumArt
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let url = text.trim();
+                if (url) SystemState.mediaArtUrl = url;
+            }
         }
     }
 
@@ -531,7 +553,6 @@ ShellRoot {
             onRead: message => { fetchMediaStatus.running = true }
         }
         onExited: function(exitCode, exitStatus) {
-            // Restart on exit (mopidy might not be running yet at boot)
             mpcIdleRetry.start();
         }
     }
@@ -585,7 +606,6 @@ ShellRoot {
     Timer {
         interval: 60000; running: true; repeat: true
         onTriggered: {
-            // --- Battery notifications ---
             let level = SystemState.battPercent;
 
             if (SystemState.isCharging || level > battWarnThreshold) {
@@ -602,7 +622,6 @@ ShellRoot {
                 lastNotifiedThreshold = battWarnThreshold;
             }
 
-            // --- Calendar midnight refresh ---
             let now = new Date();
             if (now.getDate() !== SystemState.todayDate ||
                 now.getMonth() + 1 !== SystemState.todayMonth) {
@@ -613,7 +632,7 @@ ShellRoot {
     Process { id: batteryNotify }
 
     // =========================================================================
-    // Live theme reload — reads JSON, sets Theme properties via IPC
+    // Live theme reload
     // =========================================================================
 
     Process {
@@ -663,7 +682,6 @@ ShellRoot {
             themeProcess.running = true;
         }
 
-        // --- Right-side settings menu ---
         function openMenu(page: string): void {
             if (menuVisible && menu.currentPage === page) {
                 menuVisible = false;
@@ -689,7 +707,6 @@ ShellRoot {
             }
         }
 
-        // --- Center launcher menu ---
         function toggleLauncher(): void {
             if (launcherVisible) {
                 launcherVisible = false;
@@ -707,24 +724,19 @@ ShellRoot {
 
         function closeLauncher(): void { launcherVisible = false; }
 
-        // --- Keybinds overlay ---
         function toggleKeybinds(): void { keybindsVisible = !keybindsVisible; }
         function closeKeybinds(): void { keybindsVisible = false; }
 
-        // --- Clipboard overlay ---
         function toggleClipboard(): void { clipboardVisible = !clipboardVisible; }
         function closeClipboard(): void { clipboardVisible = false; }
 
-        // --- Theme overlay ---
         function toggleThemes(): void { themesVisible = !themesVisible; }
         function closeThemes(): void { themesVisible = false; }
 
-        // --- Music menu ---
         function toggleMusic(): void { musicVisible = !musicVisible; }
         function closeMusic(): void { musicVisible = false; }
         function refreshMedia(): void { fetchMediaStatus.running = true; }
 
-        // --- OSD ---
         function setOsdVolume(vol: int, isMuted: bool): void {
             SystemState.volume = vol;
             SystemState.isMuted = isMuted;
@@ -738,7 +750,6 @@ ShellRoot {
 
         function toggleOsdCapsLock(): void { osdPopup.toggleCapsLock() }
 
-        // --- Refresh helpers ---
         function refreshVolume(): void { fetchVolume.running = true }
         function refreshMic(): void { fetchMicVolume.running = true }
         function refreshBrightness(): void { fetchBrightness.running = true }
@@ -749,7 +760,6 @@ ShellRoot {
         function refreshPcInfo(): void { fetchPcInfo.running = true }
         function refreshBluetooth(): void { fetchBtState.running = true }
 
-        // Single IPC call to refresh all data
         function refreshAll(): void {
             fetchVolume.running = true;
             fetchMicVolume.running = true;
@@ -759,7 +769,6 @@ ShellRoot {
             fetchPcInfo.running = true;
         }
 
-        // --- Live theme reload (avoids QS hot-reload) ---
         function reloadTheme(themeId: string): void {
             reloadThemeProcess.command = ["python3", "-c",
                 "import json,os,sys;d=json.load(open(os.path.expanduser('~/.config/themes/'+sys.argv[1]+'.json')));c=d['colors'];print('themeName='+d['name']);print('themeId='+d['id']);[print(k+'='+v) for k,v in c.items()]",

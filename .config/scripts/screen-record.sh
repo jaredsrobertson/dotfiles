@@ -53,7 +53,7 @@ case "${1:-region}" in
     screen)
         notify-send --app-name="Recording" -t 2000 \
             "󰑊 Recording screen" "Press bind again to stop"
-        gpu-screen-recorder -w screen -f 60 -a default_output -o "$FILEPATH" &
+        gpu-screen-recorder -w screen -f 60 -q ultra -a default_output -o "$FILEPATH" &
         echo $! > "$PIDFILE"
         disown
         ;;
