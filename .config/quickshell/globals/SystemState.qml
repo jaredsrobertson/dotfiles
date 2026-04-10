@@ -44,6 +44,13 @@ QtObject {
     property bool isCharging: battState === UPowerDeviceState.Charging || battState === UPowerDeviceState.FullyCharged
     property bool isBattLow: battPercent <= 30
 
+    // --- Battery Detail (polled by shell.qml via battery-detail.sh) ---
+    property string battTimeRemaining: ""
+    property string battPowerDraw: ""
+    property int battHealthPercent: -1
+    property string battEnergyFull: ""
+    property string battEnergyDesign: ""
+
     // --- Power Profile ---
     property string powerProfile: "balanced"
 

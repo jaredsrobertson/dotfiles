@@ -183,6 +183,7 @@ ShellRoot {
                 fetchTrayItems.running = true;
                 fetchPcInfo.running = true;
                 fetchBtState.running = true;
+                fetchBattDetail.running = true;
                 fetchMediaStatus.running = true;
             }
         }
@@ -489,7 +490,7 @@ ShellRoot {
 
     Process {
         id: fetchMediaStatus
-        command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "status"]
+        command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py status"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -517,7 +518,7 @@ ShellRoot {
                     } else if (newUri && newUri !== _lastMediaUri) {
                         // Cache miss + new track — fetch art async (won't block next status)
                         SystemState.mediaArtUrl = "";
-                        fetchAlbumArt.command = ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "art", newUri];
+                        fetchAlbumArt.command = ["python3", "~/.config/scripts/mopidy-helper.py", "art", newUri];
                         fetchAlbumArt.running = true;
                     }
                     // If same track + no art + already fetched → leave art as-is (don't re-fetch)
@@ -580,6 +581,58 @@ ShellRoot {
         running: SystemState.mediaState === "playing"
         repeat: true
         onTriggered: fetchMediaStatus.running = true
+    }
+
+    // =========================================================================
+    // Battery Detail (polled every 30s — feeds AllPage + BatteryPage)
+    // =========================================================================
+
+    Process {
+        id: fetchBattDetail
+        command: ["bash", "-c", "~/.config/scripts/battery-detail.sh"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let tte = "", ttf = "", rate = "", efull = "", edesign = "";
+                let lines = text.trim().split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    let eq = lines[i].indexOf('=');
+                    if (eq < 0) continue;
+                    let k = lines[i].substring(0, eq);
+                    let v = lines[i].substring(eq + 1).trim();
+                    if (k === "tte") tte = v;
+                    else if (k === "ttf") ttf = v;
+                    else if (k === "rate") rate = v;
+                    else if (k === "efull") efull = v;
+                    else if (k === "edesign") edesign = v;
+                }
+
+                if (SystemState.isCharging && ttf) SystemState.battTimeRemaining = ttf;
+                else if (!SystemState.isCharging && tte) SystemState.battTimeRemaining = tte;
+                else SystemState.battTimeRemaining = "";
+
+                if (rate) {
+                    let watts = parseFloat(rate);
+                    SystemState.battPowerDraw = watts > 0 ? watts.toFixed(1) + " W" : "";
+                } else {
+                    SystemState.battPowerDraw = "";
+                }
+
+                if (efull && edesign) {
+                    let full = parseFloat(efull);
+                    let design = parseFloat(edesign);
+                    if (design > 0) {
+                        SystemState.battHealthPercent = Math.round(full / design * 100);
+                        SystemState.battEnergyFull = full.toFixed(1);
+                        SystemState.battEnergyDesign = design.toFixed(1);
+                    }
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: battDetailTimer; interval: 30000; running: true; repeat: true
+        onTriggered: fetchBattDetail.running = true
     }
 
     // =========================================================================

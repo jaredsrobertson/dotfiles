@@ -15,16 +15,11 @@ Column {
     property string transparencyMode: "solid"
     property string wallpaperMode: "solid"
 
-    // --- Battery detail ---
-    property string battTimeRemaining: ""
-    property string battPowerDraw: ""
-
     Component.onCompleted: {
         fetchDnd.running = true;
         fetchCaffeine.running = true;
         fetchTransparency.running = true;
         fetchWallpaperMode.running = true;
-        fetchBattDetail.running = true;
     }
 
     // =========================================================================
@@ -377,30 +372,30 @@ Column {
         }
 
         Text {
-            visible: allRoot.battTimeRemaining !== ""
+            visible: SystemState.battTimeRemaining !== ""
             text: "·"; color: Theme.fgAlpha(Config.alphaMuted)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
             anchors.verticalCenter: parent.verticalCenter
         }
 
         Text {
-            visible: allRoot.battTimeRemaining !== ""
-            text: allRoot.battTimeRemaining
+            visible: SystemState.battTimeRemaining !== ""
+            text: SystemState.battTimeRemaining
             color: Theme.fgAlpha(Config.alphaMeta)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
             anchors.verticalCenter: parent.verticalCenter
         }
 
         Text {
-            visible: allRoot.battPowerDraw !== ""
+            visible: SystemState.battPowerDraw !== ""
             text: "·"; color: Theme.fgAlpha(Config.alphaMuted)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
             anchors.verticalCenter: parent.verticalCenter
         }
 
         Text {
-            visible: allRoot.battPowerDraw !== ""
-            text: allRoot.battPowerDraw
+            visible: SystemState.battPowerDraw !== ""
+            text: SystemState.battPowerDraw
             color: Theme.fgAlpha(Config.alphaMeta)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
             anchors.verticalCenter: parent.verticalCenter
@@ -503,43 +498,4 @@ Column {
             onStreamFinished: { SystemState.btPowered = text.includes("Powered: yes"); }
         }
     }
-
-    // --- Battery detail ---
-    Process {
-        id: fetchBattDetail
-        command: ["bash", "-c",
-            "upower -i $(upower -e 2>/dev/null | /usr/bin/grep BAT | head -1) 2>/dev/null | awk -F: '" +
-            "/time to empty/  {gsub(/^ +/,\"\",$2); print \"tte=\" $2} " +
-            "/time to full/   {gsub(/^ +/,\"\",$2); print \"ttf=\" $2} " +
-            "/energy-rate/    {gsub(/^ +/,\"\",$2); print \"rate=\" $2} " +
-            "'"
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let tte = "", ttf = "", rate = "";
-                let lines = text.trim().split('\n');
-                for (let i = 0; i < lines.length; i++) {
-                    let eq = lines[i].indexOf('=');
-                    if (eq < 0) continue;
-                    let k = lines[i].substring(0, eq);
-                    let v = lines[i].substring(eq + 1).trim();
-                    if (k === "tte") tte = v;
-                    else if (k === "ttf") ttf = v;
-                    else if (k === "rate") rate = v;
-                }
-
-                if (SystemState.isCharging && ttf) allRoot.battTimeRemaining = ttf;
-                else if (!SystemState.isCharging && tte) allRoot.battTimeRemaining = tte;
-                else allRoot.battTimeRemaining = "";
-
-                if (rate) {
-                    let watts = parseFloat(rate);
-                    allRoot.battPowerDraw = watts > 0 ? watts.toFixed(1) + " W" : "";
-                } else {
-                    allRoot.battPowerDraw = "";
-                }
-            }
-        }
-    }
-    Timer { interval: 30000; running: true; repeat: true; onTriggered: fetchBattDetail.running = true }
 }

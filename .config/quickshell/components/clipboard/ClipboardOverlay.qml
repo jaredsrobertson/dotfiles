@@ -80,7 +80,7 @@ PanelWindow {
     function pasteTextItem(index) {
         if (index < 0 || index >= clipModel.count) return;
         let item = clipModel.get(index);
-        pasteProcess.command = ["bash", "-c", "echo " + JSON.stringify(item.fullLine) + " | cliphist decode | wl-copy"];
+        pasteProcess.command = ["/home/jared/.config/scripts/cliphist-action.sh", "paste", item.fullLine];
         pasteProcess.running = true;
         closeProcess.running = true;
     }
@@ -88,7 +88,7 @@ PanelWindow {
     function deleteTextItem(index) {
         if (index < 0 || index >= clipModel.count) return;
         let item = clipModel.get(index);
-        deleteProcess.command = ["bash", "-c", "echo " + JSON.stringify(item.fullLine) + " | cliphist delete"];
+        deleteProcess.command = ["/home/jared/.config/scripts/cliphist-action.sh", "delete", item.fullLine];
         deleteProcess.running = true;
         let label = item.label;
         clipModel.remove(index);
@@ -139,7 +139,7 @@ PanelWindow {
     function pasteImageItem(index) {
         if (index < 0 || index >= imageModel.count) return;
         let item = imageModel.get(index);
-        pasteProcess.command = ["bash", "-c", "echo " + JSON.stringify(item.fullLine) + " | cliphist decode | wl-copy"];
+        pasteProcess.command = ["/home/jared/.config/scripts/cliphist-action.sh", "paste", item.fullLine];
         pasteProcess.running = true;
         closeProcess.running = true;
     }
@@ -147,7 +147,7 @@ PanelWindow {
     function deleteImageItem(index) {
         if (index < 0 || index >= imageModel.count) return;
         let item = imageModel.get(index);
-        deleteProcess.command = ["bash", "-c", "echo " + JSON.stringify(item.fullLine) + " | cliphist delete && rm -f " + JSON.stringify(item.filePath)];
+        deleteProcess.command = ["/home/jared/.config/scripts/cliphist-action.sh", "delete-image", item.fullLine, item.filePath];
         deleteProcess.running = true;
         imageModel.remove(index);
         _imageCache.splice(index, 1);

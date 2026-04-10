@@ -79,12 +79,7 @@ PanelWindow {
     }
 
     function recordLaunch(label) {
-        recordProcess.command = ["bash", "-c",
-            "mkdir -p $HOME/.local/state/quickshell && echo '" +
-            label.replace(/'/g, "'\\''") + "' >> $HOME" + _historyFile +
-            " && tail -200 $HOME" + _historyFile + " > $HOME" + _historyFile + ".tmp" +
-            " && mv $HOME" + _historyFile + ".tmp $HOME" + _historyFile
-        ];
+        recordProcess.command = ["/home/jared/.config/scripts/launcher-record.sh", label];
         recordProcess.running = true;
     }
     Process { id: recordProcess }
@@ -188,17 +183,19 @@ PanelWindow {
         if (q.length < 2) { resultsModel.clear(); return; }
         let hasGlob = q.includes('*') || q.includes('?');
         fileSearchProcess.fdPattern = hasGlob ? globToRegex(q) : q;
+        fileSearchProcess.fdIsRegex = hasGlob;
         fileSearchProcess.running = true;
     }
 
     Process {
         id: fileSearchProcess
         property string fdPattern: ""
+        property bool fdIsRegex: false
         command: ["bash", "-c",
             "fd --hidden --max-results 40 --color never" +
-            (fdPattern.includes('.*') || fdPattern.includes('.') ? " --regex" : "") +
-            " -- '" + fdPattern.replace(/'/g, "'\\''") + "'" +
-            " $HOME 2>/dev/null"
+            (fdIsRegex ? " --regex" : "") +
+            " -- \"$1\" \"$HOME\" 2>/dev/null",
+            "bash", fdPattern
         ]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -235,7 +232,7 @@ PanelWindow {
             recordLaunch(item.label);
             closeLauncherIpc.running = true;
             if (item.flag) { launchProcess.command = ["kitty", "-e", "bash", "-c", item.actionData]; }
-            else { launchProcess.command = ["bash", "-c", "exec " + item.actionData + " &"]; }
+            else { launchProcess.command = ["bash", "-c", "exec $1 &", "bash", item.actionData]; }
             launchProcess.running = true;
         } else if (item.kind === "command") {
             closeLauncherIpc.running = true;

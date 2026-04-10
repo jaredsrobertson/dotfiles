@@ -9,17 +9,6 @@ Column {
     width: parent ? parent.width : Config.menuWidth - 2 * Config.menuPadding
     spacing: 10
 
-    // --- Battery detail state (from upower) ---
-    property string timeRemaining: ""
-    property string powerDraw: ""
-    property int healthPercent: -1
-    property string energyFull: ""
-    property string energyDesign: ""
-
-    onVisibleChanged: {
-        if (visible) fetchBattDetail.running = true;
-    }
-
     // =========================================================================
     // Battery Status
     // =========================================================================
@@ -55,7 +44,7 @@ Column {
         // Time remaining
         Item {
             width: parent.width; height: 22
-            visible: battRoot.timeRemaining !== ""
+            visible: SystemState.battTimeRemaining !== ""
             Text {
                 text: SystemState.isCharging ? "Time to full" : "Time remaining"
                 color: Theme.fgAlpha(Config.alphaSecondary)
@@ -63,7 +52,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
-                text: battRoot.timeRemaining
+                text: SystemState.battTimeRemaining
                 color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             }
@@ -72,7 +61,7 @@ Column {
         // Power draw
         Item {
             width: parent.width; height: 22
-            visible: battRoot.powerDraw !== ""
+            visible: SystemState.battPowerDraw !== ""
             Text {
                 text: "Power draw"
                 color: Theme.fgAlpha(Config.alphaSecondary)
@@ -80,7 +69,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
-                text: battRoot.powerDraw
+                text: SystemState.battPowerDraw
                 color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             }
@@ -89,7 +78,7 @@ Column {
         // Battery health
         Item {
             width: parent.width; height: 22
-            visible: battRoot.healthPercent >= 0
+            visible: SystemState.battHealthPercent >= 0
             Text {
                 text: "Battery health"
                 color: Theme.fgAlpha(Config.alphaSecondary)
@@ -97,10 +86,10 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
-                text: battRoot.healthPercent + "%"
+                text: SystemState.battHealthPercent + "%"
                 color: {
-                    if (battRoot.healthPercent >= 80) return Theme.fg;
-                    if (battRoot.healthPercent >= 50) return Theme.yellow;
+                    if (SystemState.battHealthPercent >= 80) return Theme.fg;
+                    if (SystemState.battHealthPercent >= 50) return Theme.yellow;
                     return Theme.red;
                 }
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
@@ -111,7 +100,7 @@ Column {
         // Capacity detail
         Item {
             width: parent.width; height: 22
-            visible: battRoot.energyFull !== "" && battRoot.energyDesign !== ""
+            visible: SystemState.battEnergyFull !== "" && SystemState.battEnergyDesign !== ""
             Text {
                 text: "Capacity"
                 color: Theme.fgAlpha(Config.alphaSecondary)
@@ -119,7 +108,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
-                text: battRoot.energyFull + " / " + battRoot.energyDesign + " Wh"
+                text: SystemState.battEnergyFull + " / " + SystemState.battEnergyDesign + " Wh"
                 color: Theme.fgAlpha(Config.alphaMeta)
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -134,68 +123,4 @@ Column {
     // =========================================================================
 
     PowerProfileChips { width: parent.width }
-
-    // =========================================================================
-    // Battery Detail Fetch (upower -i)
-    // =========================================================================
-
-    Process {
-        id: fetchBattDetail
-        command: ["bash", "-c",
-            "upower -i $(upower -e 2>/dev/null | /usr/bin/grep BAT | head -1) 2>/dev/null | awk -F: '" +
-            "/time to empty/  {gsub(/^ +/,\"\",$2); print \"tte=\" $2} " +
-            "/time to full/   {gsub(/^ +/,\"\",$2); print \"ttf=\" $2} " +
-            "/energy-rate/    {gsub(/^ +/,\"\",$2); print \"rate=\" $2} " +
-            "/energy-full:/   {gsub(/^ +| Wh/,\"\",$2); print \"efull=\" $2} " +
-            "/energy-full-design/ {gsub(/^ +| Wh/,\"\",$2); print \"edesign=\" $2} " +
-            "'"
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let tte = "", ttf = "", rate = "", efull = "", edesign = "";
-                let lines = text.trim().split('\n');
-                for (let i = 0; i < lines.length; i++) {
-                    let eq = lines[i].indexOf('=');
-                    if (eq < 0) continue;
-                    let k = lines[i].substring(0, eq);
-                    let v = lines[i].substring(eq + 1).trim();
-                    if (k === "tte") tte = v;
-                    else if (k === "ttf") ttf = v;
-                    else if (k === "rate") rate = v;
-                    else if (k === "efull") efull = v;
-                    else if (k === "edesign") edesign = v;
-                }
-
-                // Time remaining
-                if (SystemState.isCharging && ttf) battRoot.timeRemaining = ttf;
-                else if (!SystemState.isCharging && tte) battRoot.timeRemaining = tte;
-                else battRoot.timeRemaining = "";
-
-                // Power draw
-                if (rate) {
-                    let watts = parseFloat(rate);
-                    battRoot.powerDraw = watts > 0 ? watts.toFixed(1) + " W" : "";
-                } else {
-                    battRoot.powerDraw = "";
-                }
-
-                // Health
-                if (efull && edesign) {
-                    let full = parseFloat(efull);
-                    let design = parseFloat(edesign);
-                    if (design > 0) {
-                        battRoot.healthPercent = Math.round(full / design * 100);
-                        battRoot.energyFull = full.toFixed(1);
-                        battRoot.energyDesign = design.toFixed(1);
-                    }
-                }
-            }
-        }
-    }
-
-    // Refresh battery details periodically while page is visible
-    Timer {
-        interval: 30000; running: battRoot.visible; repeat: true
-        onTriggered: fetchBattDetail.running = true
-    }
 }

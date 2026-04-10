@@ -73,10 +73,7 @@ PanelWindow {
         root._loadingPlaylist = true;
         loadingTimeout.restart();
         if (shuffle) enableShuffle.running = true;
-        playPlaylistProcess.command = ["bash", "-c",
-            "python3 ~/.config/scripts/mopidy-helper.py play-playlist '" +
-            root.selectedPlaylistUri + "' " + index
-        ];
+        playPlaylistProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "play-playlist", root.selectedPlaylistUri, index.toString()];
         playPlaylistProcess.running = true;
     }
 
@@ -107,7 +104,7 @@ PanelWindow {
 
     Process {
         id: loadPlaylists
-        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py playlists"]
+        command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py playlists"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -124,7 +121,7 @@ PanelWindow {
         id: loadPlaylistTracks
         property string targetUri: ""
         property int targetOffset: 0
-        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py playlist-tracks '" + targetUri + "' " + targetOffset + " 50"]
+        command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py playlist-tracks '" + targetUri + "' " + targetOffset + " 50"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -154,7 +151,7 @@ PanelWindow {
         id: spotifySearchProcess
         property string searchTerms: ""
         property int generation: 0
-        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py spotify-search '" + searchTerms.replace(/'/g, "'\\''") + "'"]
+        command: ["python3", "~/.config/scripts/mopidy-helper.py", "spotify-search", searchTerms]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (spotifySearchProcess.generation !== root._spotifySearchGen) return;
@@ -185,7 +182,7 @@ PanelWindow {
         id: ytSearchProcess
         property string searchTerms: ""
         property int generation: 0
-        command: ["bash", "-c", "python3 ~/.config/scripts/mopidy-helper.py yt-search '" + searchTerms.replace(/'/g, "'\\''") + "'"]
+        command: ["python3", "~/.config/scripts/mopidy-helper.py", "yt-search", searchTerms]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (ytSearchProcess.generation !== root._ytSearchGen) return;
@@ -214,7 +211,7 @@ PanelWindow {
     // --- YouTube history ---
     Process {
         id: loadYtHistory
-        command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "yt-history"]
+        command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py yt-history"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -232,7 +229,7 @@ PanelWindow {
     // --- Queue ---
     Process {
         id: loadQueueProcess
-        command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "queue", "50"]
+        command: ["python3", "~/.config/scripts/mopidy-helper.py", "queue", "50"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -282,9 +279,9 @@ PanelWindow {
     Process { id: enableShuffle; command: ["mpc", "random", "on"] }
     Process { id: repeatProcess; command: ["mpc", "repeat"] }
     Process { id: closeProcess; command: ["quickshell", "ipc", "call", "shell", "closeMusic"] }
-    Process { id: toggleCmd; command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "toggle"] }
-    Process { id: nextCmd;   command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "next"] }
-    Process { id: prevCmd;   command: ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "prev"] }
+    Process { id: toggleCmd; command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py toggle"] }
+    Process { id: nextCmd;   command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py next"] }
+    Process { id: prevCmd;   command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py prev"] }
     Process { id: playQueueTrack }
 
     // =========================================================================
@@ -437,7 +434,7 @@ PanelWindow {
                             let f = Math.max(0, Math.min(1, mx / width));
                             let t = Math.round(f * SystemState.mediaDuration);
                             SystemState.mediaPosition = t;
-                            seekProcess.command = ["python3", "/home/jared/.config/scripts/mopidy-helper.py", "seek", t.toString()];
+                            seekProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "seek", t.toString()];
                             seekProcess.running = true;
                             root._seeking = false;
                         }
@@ -979,8 +976,7 @@ PanelWindow {
                             id: ptMa; anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor; z: 1
                             onClicked: {
-                                playTrackProcess.command = ["bash", "-c",
-                                    "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
+                                playTrackProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "play-track", model.uri];
                                 playTrackProcess.running = true;
                             }
                         }
@@ -1002,8 +998,7 @@ PanelWindow {
                                 id: ptAddMa; anchors.fill: parent; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    queueTrackProcess.command = ["bash", "-c",
-                                        "python3 ~/.config/scripts/mopidy-helper.py queue-track '" + model.uri + "'"];
+                                    queueTrackProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "queue-track", model.uri];
                                     queueTrackProcess.running = true;
                                 }
                             }
@@ -1074,8 +1069,7 @@ PanelWindow {
                             id: ssMa; anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor; z: 1
                             onClicked: {
-                                playTrackProcess.command = ["bash", "-c",
-                                    "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
+                                playTrackProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "play-track", model.uri];
                                 playTrackProcess.running = true;
                             }
                         }
@@ -1096,8 +1090,7 @@ PanelWindow {
                                 id: ssAddMa; anchors.fill: parent; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    queueTrackProcess.command = ["bash", "-c",
-                                        "python3 ~/.config/scripts/mopidy-helper.py queue-track '" + model.uri + "'"];
+                                    queueTrackProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "queue-track", model.uri];
                                     queueTrackProcess.running = true;
                                 }
                             }
@@ -1159,10 +1152,9 @@ PanelWindow {
                             id: yhMa; anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor; z: 1
                             onClicked: {
-                                playTrackProcess.command = ["bash", "-c",
-                                    "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
+                                playTrackProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "play-track", model.uri];
                                 playTrackProcess.running = true;
-                                ytHistoryAddProcess.command = ["python3", "/home/jared/.config/scripts/mopidy-helper.py",
+                                ytHistoryAddProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py",
                                     "yt-history-add", model.name || "", model.uri || "", model.artist || ""];
                                 ytHistoryAddProcess.running = true;
                             }
@@ -1184,8 +1176,7 @@ PanelWindow {
                                 id: yhAddMa; anchors.fill: parent; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    queueTrackProcess.command = ["bash", "-c",
-                                        "python3 ~/.config/scripts/mopidy-helper.py queue-track '" + model.uri + "'"];
+                                    queueTrackProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "queue-track", model.uri];
                                     queueTrackProcess.running = true;
                                 }
                             }
@@ -1256,10 +1247,9 @@ PanelWindow {
                             id: ysMa; anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor; z: 1
                             onClicked: {
-                                playTrackProcess.command = ["bash", "-c",
-                                    "python3 ~/.config/scripts/mopidy-helper.py play-track '" + model.uri + "'"];
+                                playTrackProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "play-track", model.uri];
                                 playTrackProcess.running = true;
-                                ytHistoryAddProcess.command = ["python3", "/home/jared/.config/scripts/mopidy-helper.py",
+                                ytHistoryAddProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py",
                                     "yt-history-add", model.name || "", model.uri || "", model.artist || ""];
                                 ytHistoryAddProcess.running = true;
                                 loadYtHistory.running = true;
@@ -1282,8 +1272,7 @@ PanelWindow {
                                 id: ysAddMa; anchors.fill: parent; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    queueTrackProcess.command = ["bash", "-c",
-                                        "python3 ~/.config/scripts/mopidy-helper.py queue-track '" + model.uri + "'"];
+                                    queueTrackProcess.command = ["python3", "~/.config/scripts/mopidy-helper.py", "queue-track", model.uri];
                                     queueTrackProcess.running = true;
                                 }
                             }
