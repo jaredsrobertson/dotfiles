@@ -20,6 +20,7 @@ Commands:
     prev                                    Previous track (kills mpv if active, then mpc prev)
     seek SECONDS                            Seek to position (routes to mpv or Mopidy)
     stop                                    Stop all playback (mpv + Mopidy)
+    art URI                                 Fetch album art URL for a track URI
 
 Architecture:
     - Mopidy controls Spotify/local playback via JSON-RPC + mpc (MPD protocol)
@@ -51,10 +52,10 @@ YT_PID_FILE = "/tmp/yt-audio-mpv.pid"
 BG_ADD_PID_FILE = "/tmp/mopidy-bg-add.pid"
 MPV_SOCKET = "/tmp/mpv-yt-socket"
 
-# Album art cache — avoids re-fetching from Mopidy→Spotify API every 10s poll
+# Album art cache
 ART_CACHE_FILE = "/tmp/mopidy-art-cache.json"
 
-# YouTube history — persisted across sessions
+# YouTube history
 YT_HISTORY_FILE = os.path.expanduser("~/.cache/mopidy-helper/yt-history.json")
 YT_HISTORY_MAX = 25
 
@@ -67,11 +68,10 @@ YT_URL_RE = re.compile(
 
 
 # =========================================================================
-# Album art cache — per-URI, disk-backed in /tmp (tmpfs = RAM-speed I/O)
+# Album art cache
 # =========================================================================
 
 def _get_cached_art(uri):
-    """Return cached art URL for a track URI, or None if not cached."""
     try:
         with open(ART_CACHE_FILE) as f:
             return json.load(f).get(uri)
@@ -80,8 +80,6 @@ def _get_cached_art(uri):
 
 
 def _cache_art(uri, art_url):
-    """Store art URL in the disk cache. Keeps last 200 entries.
-    Does NOT cache empty/failed results — allows retry on next poll."""
     if not art_url:
         return
     cache = {}
@@ -103,14 +101,13 @@ def _cache_art(uri, art_url):
 
 
 def _fetch_art_url(uri):
-    """Fetch album art URL from Mopidy. Uses cache, falls back to RPC with short timeout."""
     if not uri:
         return ""
     cached = _get_cached_art(uri)
     if cached is not None:
         return cached
 
-    images = rpc_fast("core.library.get_images", uris=[uri])
+    images = rpc("core.library.get_images", timeout=3, uris=[uri])
     art_url = ""
     if images and uri in images and images[uri]:
         best = max(images[uri], key=lambda i: i.get("width", 0))
@@ -124,11 +121,10 @@ def _fetch_art_url(uri):
 
 
 # =========================================================================
-# YouTube history — persistent JSON file in ~/.cache
+# YouTube history
 # =========================================================================
 
 def _load_yt_history():
-    """Load YouTube play history from disk."""
     try:
         with open(YT_HISTORY_FILE) as f:
             return json.load(f)
@@ -137,7 +133,6 @@ def _load_yt_history():
 
 
 def _save_yt_history_entry(name, uri, artist=""):
-    """Add an entry to YouTube history. Deduplicates by URI, keeps last 25."""
     history = _load_yt_history()
     entry = {
         "name": name,
@@ -145,7 +140,6 @@ def _save_yt_history_entry(name, uri, artist=""):
         "uri": uri,
         "timestamp": int(time.time()),
     }
-    # Remove existing entry with same URI
     history = [h for h in history if h.get("uri") != uri]
     history.insert(0, entry)
     history = history[:YT_HISTORY_MAX]
@@ -158,11 +152,10 @@ def _save_yt_history_entry(name, uri, artist=""):
 
 
 # =========================================================================
-# mpv IPC — control YouTube playback via Unix socket
+# mpv IPC
 # =========================================================================
 
 def _mpv_command(cmd_list):
-    """Send a command to mpv via its IPC socket. Returns parsed response or None."""
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(1)
@@ -194,7 +187,6 @@ def _mpv_command(cmd_list):
 
 
 def _mpv_get_property(prop):
-    """Get a property from mpv. Returns the value or None."""
     resp = _mpv_command(["get_property", prop])
     if resp and "data" in resp:
         return resp["data"]
@@ -202,8 +194,6 @@ def _mpv_get_property(prop):
 
 
 def _is_mpv_active():
-    """Check if mpv YouTube playback process is running (PID-based, fast).
-    Cleans up stale PID/socket files if the process has exited."""
     try:
         with open(YT_PID_FILE) as f:
             pid = int(f.read().strip())
@@ -224,14 +214,12 @@ def _is_mpv_active():
 
 
 def _is_mpv_ready():
-    """Check if mpv's IPC socket is responsive (PID alive + socket working)."""
     if not _is_mpv_active():
         return False
     return _mpv_get_property("pid") is not None
 
 
 def _kill_mpv():
-    """Kill mpv and clean up PID file + socket."""
     _kill_pid_file(YT_PID_FILE)
     try:
         os.remove(MPV_SOCKET)
@@ -240,8 +228,6 @@ def _kill_mpv():
 
 
 def _trigger_qs_refresh():
-    """Tell QuickShell to re-fetch media status. Fire-and-forget.
-    Needed after mpv commands because mpc idleloop only monitors Mopidy."""
     try:
         subprocess.Popen(
             ["quickshell", "ipc", "call", "shell", "refreshMedia"],
@@ -254,52 +240,14 @@ def _trigger_qs_refresh():
 
 
 # =========================================================================
-# Mopidy JSON-RPC
+# Mopidy JSON-RPC — single unified function
 # =========================================================================
 
-def rpc(method, **params):
-    """JSON-RPC to Mopidy (10s timeout)."""
-    global _req_id
-    _req_id += 1
-    payload = {"jsonrpc": "2.0", "id": _req_id, "method": method}
-    if params:
-        payload["params"] = params
-    req = urllib.request.Request(
-        MOPIDY_URL,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read())
-            return data.get("result") if "error" not in data else None
-    except Exception:
-        return None
-
-
-def rpc_fast(method, **params):
-    """JSON-RPC with 3s timeout. For non-critical lookups (album art)
-    where returning quickly with no data beats blocking the status response."""
-    global _req_id
-    _req_id += 1
-    payload = {"jsonrpc": "2.0", "id": _req_id, "method": method}
-    if params:
-        payload["params"] = params
-    req = urllib.request.Request(
-        MOPIDY_URL,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            data = json.loads(resp.read())
-            return data.get("result") if "error" not in data else None
-    except Exception:
-        return None
-
-
-def rpc_long(method, timeout=30, **params):
-    """JSON-RPC with long timeout for slow operations (YouTube lookups)."""
+def rpc(method, timeout=10, **params):
+    """JSON-RPC to Mopidy.
+    timeout=3  for non-critical (art lookups).
+    timeout=10 for normal operations (default).
+    timeout=20-30 for slow operations (YouTube lookups)."""
     global _req_id
     _req_id += 1
     payload = {"jsonrpc": "2.0", "id": _req_id, "method": method}
@@ -407,7 +355,6 @@ def _extract_yt_video_id(uri):
 
 
 def _get_mpc_options():
-    """Read shuffle/repeat/single from mpc status."""
     try:
         out = subprocess.run(
             ["mpc", "status"], capture_output=True, text=True, timeout=2
@@ -429,9 +376,6 @@ def _get_mpc_options():
 # =========================================================================
 
 def cmd_status():
-    """Get playback status. mpv-aware, art cached."""
-
-    # --- mpv active? ---
     if _is_mpv_active():
         if not _is_mpv_ready():
             print(json.dumps({
@@ -450,7 +394,6 @@ def cmd_status():
 
         if idle:
             _kill_mpv()
-            # Fall through to Mopidy status
         else:
             path = _mpv_get_property("path") or ""
             art_url = ""
@@ -470,7 +413,6 @@ def cmd_status():
             }))
             return
 
-    # --- Mopidy status via mpc ---
     result = {
         "state": "stopped", "position": 0, "duration": 0,
         "title": "", "artist": "", "album": "", "art_url": "",
@@ -518,6 +460,11 @@ def cmd_status():
     result["art_url"] = _fetch_art_url(result["uri"])
 
     print(json.dumps(result))
+
+
+def cmd_art(uri):
+    url = _fetch_art_url(uri)
+    print(url)
 
 
 def cmd_toggle():
@@ -587,12 +534,11 @@ def cmd_playlist_tracks(uri, offset=0, limit=50):
 
 
 def cmd_search(query):
-    """Legacy combined search — searches Spotify, resolves YouTube URLs."""
     yt_match = YT_URL_RE.search(query)
     if yt_match:
         video_id = yt_match.group(1)
         for uri in [f"yt:video:{video_id}", f"youtube:video/{video_id}"]:
-            tracks_map = rpc_long("core.library.lookup", timeout=20, uris=[uri])
+            tracks_map = rpc("core.library.lookup", timeout=20, uris=[uri])
             if tracks_map and uri in tracks_map and tracks_map[uri]:
                 print(json.dumps([_format_mopidy_track(t) for t in tracks_map[uri]]))
                 return
@@ -608,7 +554,6 @@ def cmd_search(query):
 
 
 def cmd_spotify_search(query):
-    """Search Spotify only."""
     results = rpc("core.library.search", query={"any": [query]}, uris=["spotify:"])
     tracks = []
     if results:
@@ -619,12 +564,11 @@ def cmd_spotify_search(query):
 
 
 def cmd_yt_search(query):
-    """Search YouTube — resolves URLs or searches by text."""
     yt_match = YT_URL_RE.search(query)
     if yt_match:
         video_id = yt_match.group(1)
         for uri in [f"yt:video:{video_id}", f"youtube:video/{video_id}"]:
-            tracks_map = rpc_long("core.library.lookup", timeout=20, uris=[uri])
+            tracks_map = rpc("core.library.lookup", timeout=20, uris=[uri])
             if tracks_map and uri in tracks_map and tracks_map[uri]:
                 result = [_format_mopidy_track(t) for t in tracks_map[uri]]
                 for r in result:
@@ -634,10 +578,9 @@ def cmd_yt_search(query):
         print(json.dumps([]))
         return
 
-    # Text search via mopidy-youtube — try both URI schemes
     for uri_scheme in ["youtube:", "yt:"]:
-        results = rpc_long("core.library.search", timeout=20,
-                           query={"any": [query]}, uris=[uri_scheme])
+        results = rpc("core.library.search", timeout=20,
+                       query={"any": [query]}, uris=[uri_scheme])
         tracks = []
         if results:
             for r in results:
@@ -652,9 +595,7 @@ def cmd_yt_search(query):
 
 
 def cmd_queue(limit=50):
-    """Get current tracklist from current position via mpc."""
     try:
-        # Get current position from mpc status
         status = subprocess.run(
             ["mpc", "status"], capture_output=True, text=True, timeout=3
         ).stdout
@@ -670,7 +611,6 @@ def cmd_queue(limit=50):
             print(json.dumps({"tracks": [], "current": 0, "total": 0}))
             return
 
-        # Get playlist entries via mpc
         playlist_out = subprocess.run(
             ["mpc", "-f", "%artist%\t%title%\t%file%", "playlist"],
             capture_output=True, text=True, timeout=5,
@@ -682,7 +622,7 @@ def cmd_queue(limit=50):
 
         playlist_lines = playlist_out.split("\n")
         tracks = []
-        start = max(0, current - 1)  # mpc is 1-indexed
+        start = max(0, current - 1)
         end = min(start + limit, len(playlist_lines))
         for i in range(start, end):
             line = playlist_lines[i]
@@ -693,7 +633,7 @@ def cmd_queue(limit=50):
                 "name": parts[1] if len(parts) > 1 else parts[0],
                 "artist": parts[0] if len(parts) > 1 else "",
                 "uri": parts[2] if len(parts) > 2 else "",
-                "position": i + 1,  # mpc 1-indexed
+                "position": i + 1,
                 "is_current": (i + 1) == current,
             })
 
@@ -708,12 +648,10 @@ def cmd_queue(limit=50):
 
 
 def cmd_yt_history():
-    """Print YouTube play history as JSON array."""
     print(json.dumps(_load_yt_history()))
 
 
 def cmd_yt_history_add(name, uri, artist=""):
-    """Add an entry to YouTube play history."""
     _save_yt_history_entry(name, uri, artist)
     print(json.dumps({"ok": True}))
 
@@ -812,6 +750,7 @@ def main():
     cmd = sys.argv[1]
     try:
         if cmd == "status": cmd_status()
+        elif cmd == "art" and len(sys.argv) >= 3: cmd_art(sys.argv[2])
         elif cmd == "playlists": cmd_playlists()
         elif cmd == "playlist-tracks" and len(sys.argv) >= 3:
             cmd_playlist_tracks(sys.argv[2], int(sys.argv[3]) if len(sys.argv) >= 4 else 0, int(sys.argv[4]) if len(sys.argv) >= 5 else 50)

@@ -484,6 +484,19 @@ fi
 # Ensure persistent state directory exists
 mkdir -p "$STATE_DIR"
 
+# Validate critical theme variables after jq eval
+for _required in THEME_NAME THEME_ID bg fg accent surface0 surface1 surface2 red green yellow blue; do
+    if [[ -z "${!_required:-}" ]]; then
+        log_error "Missing required color: $_required in $THEME_FILE"
+        exit 1
+    fi
+done
+for _required in THEME_NAME THEME_ID bg fg accent surface0 surface1 surface2 red green yellow blue; do
+    if [[ -z "${!_required:-}" ]]; then
+        log_error "Missing required color: $_required in $THEME_FILE"
+        exit 1
+    fi
+done
 echo "Switching to: $THEME_NAME"
 log "--- Switching to: $THEME_NAME ($THEME_ID) ---"
 
@@ -512,10 +525,11 @@ apply_quickshell_theme
 reload_applications
 
 # 6. Update login screen
-update_login_screen
+update_login_screen &
 
 # 7. Restore transparency settings
-restore_transparency
+restore_transparency &
+wait
 
 log "Done: $THEME_NAME applied"
 echo "Done: $THEME_NAME applied."
