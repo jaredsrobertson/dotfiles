@@ -2,14 +2,13 @@ pragma Singleton
 import QtQuick
 
 // User preferences — NOT overwritten by theme-switch
-// Edit these values to customize behavior
 QtObject {
     id: root
 
     // Bar position: "top" or "bottom" — toggled via IPC, persisted to disk
     property string barPosition: "top"
 
-    // Panel opacity (fixed — window transparency is handled by Hyprland)
+    // Panel opacity (fixed — window transparency handled by Hyprland)
     readonly property real barOpacity: 1.0
     readonly property real menuOpacity: 1.0
     readonly property real osdOpacity: 1.0
@@ -18,8 +17,18 @@ QtObject {
     readonly property int barHeight: 22
     readonly property int barMargin: 4
 
+    // =========================================================================
+    // Menu Grid System — consistent widths across all panels
+    // =========================================================================
+
+    readonly property int menuWidthNarrow: 340    // Launcher, compact panels
+    readonly property int menuWidthMedium: 480    // Unified menu, clipboard text
+    readonly property int menuWidthWide: 720      // Music menu, full overlays
+
+    // Legacy alias (components referencing menuWidth get medium by default)
+    readonly property int menuWidth: menuWidthMedium
+
     // Menu layout
-    readonly property int menuWidth: 330
     readonly property int menuPadding: 14
     readonly property int menuHeaderSize: 16
     readonly property int menuTextSize: 14
@@ -33,23 +42,28 @@ QtObject {
     // OSD display duration (ms)
     readonly property int osdTimeout: 2000
 
+    // Home directory — set by shell.qml at startup via $HOME detection
+    // Eliminates hardcoded /home/jared paths across all QML files
+    property string homeDir: "/home/jared"
+    readonly property string configDir: homeDir + "/.config"
+    readonly property string scriptsDir: configDir + "/scripts"
+    readonly property string stateDir: homeDir + "/.local/state/quickshell"
+
     // =========================================================================
     // Design System — Alpha Scale
-    // All components use these values for consistent visual hierarchy
     // =========================================================================
 
-    // Foreground alpha levels (applied via Theme.fgAlpha)
-    readonly property real alphaBarIcon: 0.8         // Bar icons (default/non-status state)
-    readonly property real alphaSecondary: 0.5       // Secondary text, labels, section headers
-    readonly property real alphaMeta: 0.4            // Percentage values, status text, timestamps
-    readonly property real alphaMuted: 0.3           // Disabled/empty states, subtle icons, dot separators
-    readonly property real alphaTrack: 0.12          // Slider tracks, progress bar backgrounds
-    readonly property real alphaSeparator: 0.08      // Section divider lines
-    readonly property real alphaHover: 0.06          // List item hover background
-    readonly property real alphaBorder: 0.15         // Menu/panel border
+    readonly property real alphaBarIcon: 0.8
+    readonly property real alphaSecondary: 0.5
+    readonly property real alphaMeta: 0.4
+    readonly property real alphaMuted: 0.3
+    readonly property real alphaTrack: 0.12
+    readonly property real alphaSeparator: 0.08
+    readonly property real alphaHover: 0.06
+    readonly property real alphaBorder: 0.15
 
-    // Active element alpha (applied via Theme.accentAlpha)
-    readonly property real alphaActiveButton: 0.2    // Selected button/chip background
+    // Active element alpha
+    readonly property real alphaActiveButton: 0.2
 
     // Bar position toggle + persist
     function toggleBarPosition() {

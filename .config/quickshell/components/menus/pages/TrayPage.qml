@@ -106,7 +106,7 @@ Column {
                                 trayRoot.showMenu(index);
                             } else {
                                 activateProcess.command = [
-                                    "/home/jared/.config/scripts/systray-action.sh", "activate",
+                                    "" + Config.scriptsDir + "/systray-action.sh", "activate",
                                     trayIcon.itemData.bus_name, trayIcon.itemData.obj_path
                                 ];
                                 activateProcess.running = true;
@@ -292,7 +292,7 @@ Column {
 
                     let item = trayRoot.selectedItem;
                     menuClickProcess.command = [
-                        "/home/jared/.config/scripts/systray-action.sh", "menu-click",
+                        "" + Config.scriptsDir + "/systray-action.sh", "menu-click",
                         item.bus_name, item.menu_path, entry.id.toString()
                     ];
                     menuClickProcess.running = true;

@@ -1,1 +1,6 @@
 MusicMenu 1.0 MusicMenu.qml
+PlayerControls 1.0 PlayerControls.qml
+QueuePanel 1.0 QueuePanel.qml
+TrackDelegate 1.0 TrackDelegate.qml
+SpotifyBrowser 1.0 SpotifyBrowser.qml
+YouTubeBrowser 1.0 YouTubeBrowser.qml

@@ -80,7 +80,7 @@ PanelWindow {
     function pasteTextItem(index) {
         if (index < 0 || index >= clipModel.count) return;
         let item = clipModel.get(index);
-        pasteProcess.command = ["/home/jared/.config/scripts/cliphist-action.sh", "paste", item.fullLine];
+        pasteProcess.command = ["" + Config.scriptsDir + "/cliphist-action.sh", "paste", item.fullLine];
         pasteProcess.running = true;
         closeProcess.running = true;
     }
@@ -88,7 +88,7 @@ PanelWindow {
     function deleteTextItem(index) {
         if (index < 0 || index >= clipModel.count) return;
         let item = clipModel.get(index);
-        deleteProcess.command = ["/home/jared/.config/scripts/cliphist-action.sh", "delete", item.fullLine];
+        deleteProcess.command = ["" + Config.scriptsDir + "/cliphist-action.sh", "delete", item.fullLine];
         deleteProcess.running = true;
         let label = item.label;
         clipModel.remove(index);
@@ -139,7 +139,7 @@ PanelWindow {
     function pasteImageItem(index) {
         if (index < 0 || index >= imageModel.count) return;
         let item = imageModel.get(index);
-        pasteProcess.command = ["/home/jared/.config/scripts/cliphist-action.sh", "paste", item.fullLine];
+        pasteProcess.command = ["" + Config.scriptsDir + "/cliphist-action.sh", "paste", item.fullLine];
         pasteProcess.running = true;
         closeProcess.running = true;
     }
@@ -147,7 +147,7 @@ PanelWindow {
     function deleteImageItem(index) {
         if (index < 0 || index >= imageModel.count) return;
         let item = imageModel.get(index);
-        deleteProcess.command = ["/home/jared/.config/scripts/cliphist-action.sh", "delete-image", item.fullLine, item.filePath];
+        deleteProcess.command = ["" + Config.scriptsDir + "/cliphist-action.sh", "delete-image", item.fullLine, item.filePath];
         deleteProcess.running = true;
         imageModel.remove(index);
         _imageCache.splice(index, 1);
@@ -170,7 +170,7 @@ PanelWindow {
 
     Rectangle {
         id: panel
-        width: root.hasImages ? 1260 : 420
+        width: root.hasImages ? 1260 : Config.menuWidthMedium
         height: parent.height * 0.75
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)

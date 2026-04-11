@@ -79,7 +79,7 @@ PanelWindow {
     }
 
     function recordLaunch(label) {
-        recordProcess.command = ["/home/jared/.config/scripts/launcher-record.sh", label];
+        recordProcess.command = [Config.scriptsDir + "/launcher-record.sh", label];
         recordProcess.running = true;
     }
     Process { id: recordProcess }
@@ -260,7 +260,7 @@ PanelWindow {
 
     Rectangle {
         id: panel
-        width: 338
+        width: Config.menuWidthNarrow
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: Config.barPosition === "top" ? parent.top : undefined
         anchors.bottom: Config.barPosition === "bottom" ? parent.bottom : undefined
