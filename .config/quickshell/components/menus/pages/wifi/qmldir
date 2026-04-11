@@ -1,0 +1,4 @@
+WifiSection 1.0 WifiSection.qml
+BluetoothSection 1.0 BluetoothSection.qml
+DnsControl 1.0 DnsControl.qml
+SpeedTest 1.0 SpeedTest.qml
