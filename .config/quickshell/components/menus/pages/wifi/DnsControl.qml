@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "../../../globals"
+import "../../../../globals"
 
 Column {
     id: root
@@ -23,89 +23,190 @@ Column {
 
     function dnsDisplayName() {
         for (let i = 0; i < dnsProviders.length; i++)
-            if (dnsProviders[i].value === activeDns) return dnsProviders[i].label;
-        return "Auto (DHCP)";
+            if (dnsProviders[i].value === activeDns) return dnsProviders[i].label
+        return "Auto (DHCP)"
     }
 
     function detectDnsProvider(dnsStr) {
-        if (!dnsStr) return "default";
-        let first = dnsStr.split(",")[0].trim();
-        if (first === "1.1.1.1") return "cloudflare";
-        if (first === "8.8.8.8") return "google";
-        if (first === "94.140.14.14") return "adguard";
-        if (first === "9.9.9.9") return "quad9";
-        return "default";
+        if (!dnsStr) return "default"
+        let first = dnsStr.split(",")[0].trim()
+        if (first === "1.1.1.1") return "cloudflare"
+        if (first === "8.8.8.8") return "google"
+        if (first === "94.140.14.14") return "adguard"
+        if (first === "9.9.9.9") return "quad9"
+        return "default"
     }
 
     function setDns(provider, dnsServers) {
-        if (!_connName || dnsChanging || SystemState.wifiState !== "connected") return;
-        dnsChanging = true; activeDns = provider;
+        if (!_connName || dnsChanging || SystemState.wifiState !== "connected") return
+        dnsChanging = true
+        activeDns = provider
         if (provider === "default") {
-            setDnsProcess.command = ["bash", "-c", 'nmcli connection modify "$1" ipv4.dns "" ipv4.ignore-auto-dns no && nmcli connection up "$1" 2>/dev/null', "bash", _connName];
+            setDnsProcess.command = ["bash", "-c",
+                'nmcli connection modify "$1" ipv4.dns "" ipv4.ignore-auto-dns no && nmcli connection up "$1" 2>/dev/null',
+                "bash", _connName]
         } else {
-            setDnsProcess.command = ["bash", "-c", 'nmcli connection modify "$1" ipv4.dns "$2" ipv4.ignore-auto-dns yes && nmcli connection up "$1" 2>/dev/null', "bash", _connName, dnsServers];
+            setDnsProcess.command = ["bash", "-c",
+                'nmcli connection modify "$1" ipv4.dns "$2" ipv4.ignore-auto-dns yes && nmcli connection up "$1" 2>/dev/null',
+                "bash", _connName, dnsServers]
         }
-        setDnsProcess.running = true;
+        setDnsProcess.running = true
     }
 
-    // --- Collapsible header ---
+    // Collapsible header
     Item {
-        width: parent.width; height: 24
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.dnsExpanded = !root.dnsExpanded }
-        Text { text: "DNS"; color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
-        Text {
-            text: root.dnsDisplayName(); color: root.dnsChanging ? Theme.accent : Theme.fg
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.right: dnsChevron.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
-            SequentialAnimation on opacity { loops: Animation.Infinite; running: root.dnsChanging; NumberAnimation { to: 0.4; duration: 400 }; NumberAnimation { to: 1.0; duration: 400 } }
+        width: parent.width
+        height: 24
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.dnsExpanded = !root.dnsExpanded
         }
-        Text { id: dnsChevron; text: root.dnsExpanded ? "󰅃" : "󰅀"; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 14; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter }
+
+        Text {
+            text: "DNS"
+            color: Theme.fgAlpha(Config.alphaSecondary)
+            font.family: Theme.fontFamily
+            font.pixelSize: Config.menuTextSize
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
+        Text {
+            text: root.dnsDisplayName()
+            color: root.dnsChanging ? Theme.accent : Theme.fg
+            font.family: Theme.fontFamily
+            font.pixelSize: Config.menuTextSize
+            anchors.right: dnsChevron.left
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            opacity: root.dnsChanging ? 0.6 : 1.0
+            Behavior on opacity { NumberAnimation { duration: 300 } }
+        }
+
+        Text {
+            id: dnsChevron
+            text: root.dnsExpanded ? "󰅃" : "󰅀"
+            color: Theme.fgAlpha(Config.alphaMuted)
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
 
-    // --- Provider list ---
+    // Provider list
     Column {
-        width: parent.width; spacing: 0; visible: root.dnsExpanded; clip: true
+        width: parent.width
+        spacing: 0
+        visible: root.dnsExpanded
+        clip: true
+
         Repeater {
             model: root.dnsProviders
+
             Rectangle {
-                required property var modelData; required property int index
-                width: root.width; height: 34; radius: 4
+                required property var modelData
+                required property int index
+                width: root.width
+                height: 34
+                radius: 4
                 color: dnsDelegateMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
                 opacity: root.dnsChanging ? 0.5 : 1.0
+
                 Row {
-                    anchors.left: parent.left; anchors.leftMargin: 6; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                    Text { text: root.activeDns === modelData.value ? "󰄬" : "  "; color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 14; width: 18; anchors.verticalCenter: parent.verticalCenter }
+                    anchors.left: parent.left
+                    anchors.leftMargin: 6
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    Text {
+                        text: root.activeDns === modelData.value ? "󰄬" : "  "
+                        color: Theme.accent
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 14
+                        width: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
                     Column {
-                        anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                        Text { text: modelData.label; color: root.activeDns === modelData.value ? Theme.accent : Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: root.activeDns === modelData.value ? Font.DemiBold : Font.Normal }
-                        Text { text: modelData.dns || "from router"; color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 11 }
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 1
+
+                        Text {
+                            text: modelData.label
+                            color: root.activeDns === modelData.value ? Theme.accent : Theme.fg
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Config.menuTextSize
+                            font.weight: root.activeDns === modelData.value ? Font.DemiBold : Font.Normal
+                        }
+
+                        Text {
+                            text: modelData.dns || "from router"
+                            color: Theme.fgAlpha(Config.alphaMeta)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                        }
                     }
                 }
-                MouseArea { id: dnsDelegateMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { if (root.dnsChanging) return; root.setDns(modelData.value, modelData.dns); root.dnsExpanded = false; } }
+
+                MouseArea {
+                    id: dnsDelegateMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.dnsChanging) return
+                        root.setDns(modelData.value, modelData.dns)
+                        root.dnsExpanded = false
+                    }
+                }
             }
         }
     }
 
-    // --- Processes ---
+    // Processes
     Process {
         id: fetchDns
-        command: ["bash", "-c", "CONN=$(nmcli -t -f GENERAL.CONNECTION device show " + SystemState.wifiDevice + " 2>/dev/null | cut -d: -f2-); [ -z \"$CONN\" ] || [ \"$CONN\" = \"--\" ] && exit 0; echo conn=$CONN; DNS=$(nmcli -g ipv4.dns connection show \"$CONN\" 2>/dev/null); IGNORE=$(nmcli -g ipv4.ignore-auto-dns connection show \"$CONN\" 2>/dev/null); echo dns=$DNS; echo ignore=$IGNORE"]
+        command: ["bash", "-c",
+            "CONN=$(nmcli -t -f GENERAL.CONNECTION device show " + SystemState.wifiDevice +
+            " 2>/dev/null | cut -d: -f2-); [ -z \"$CONN\" ] || [ \"$CONN\" = \"--\" ] && exit 0; " +
+            "echo conn=$CONN; DNS=$(nmcli -g ipv4.dns connection show \"$CONN\" 2>/dev/null); " +
+            "IGNORE=$(nmcli -g ipv4.ignore-auto-dns connection show \"$CONN\" 2>/dev/null); " +
+            "echo dns=$DNS; echo ignore=$IGNORE"]
         stdout: StdioCollector {
             onStreamFinished: {
-                let conn = "", dns = "", ignore = "";
-                let lines = text.trim().split('\n');
+                let conn = "", dns = "", ignore = ""
+                let lines = text.trim().split('\n')
                 for (let i = 0; i < lines.length; i++) {
-                    let eq = lines[i].indexOf('='); if (eq < 0) continue;
-                    let k = lines[i].substring(0, eq); let v = lines[i].substring(eq + 1).trim();
-                    if (k === "conn") conn = v; else if (k === "dns") dns = v; else if (k === "ignore") ignore = v;
+                    let eq = lines[i].indexOf('=')
+                    if (eq < 0) continue
+                    let k = lines[i].substring(0, eq)
+                    let v = lines[i].substring(eq + 1).trim()
+                    if (k === "conn") conn = v
+                    else if (k === "dns") dns = v
+                    else if (k === "ignore") ignore = v
                 }
-                root._connName = conn;
-                root.activeDns = ignore !== "yes" ? "default" : root.detectDnsProvider(dns);
+                root._connName = conn
+                root.activeDns = ignore !== "yes" ? "default" : root.detectDnsProvider(dns)
             }
         }
     }
-    Process { id: setDnsProcess; onExited: { root.dnsChanging = false; dnsRefreshTimer.restart(); } }
-    Timer { id: dnsRefreshTimer; interval: 2000; repeat: false; onTriggered: fetchDns.running = true }
+
+    Process {
+        id: setDnsProcess
+        onExited: { root.dnsChanging = false; dnsRefreshTimer.restart() }
+    }
+
+    Timer {
+        id: dnsRefreshTimer
+        interval: 2000
+        repeat: false
+        onTriggered: fetchDns.running = true
+    }
 
     Component.onCompleted: fetchDns.running = true
 }

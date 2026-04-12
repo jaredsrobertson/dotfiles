@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../globals"
+import "../controls"
 
 PanelWindow {
     id: root
@@ -170,7 +171,7 @@ PanelWindow {
 
     Rectangle {
         id: panel
-        width: root.hasImages ? 1260 : Config.menuWidthMedium
+        width: root.hasImages ? Config.menuWidthOverlay : Config.menuWidthMedium
         height: parent.height * 0.75
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
@@ -351,6 +352,7 @@ PanelWindow {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     currentIndex: root.selectedIndex
+                    interactive: false
 
                     onCurrentIndexChanged: {
                         if (currentIndex >= 0 && currentIndex < count)
@@ -442,6 +444,15 @@ PanelWindow {
                         GradientStop { position: 1.0; color: Theme.bgAlpha(Config.menuOpacity) }
                     }
                 }
+
+				KineticScrollOverlay {
+                    anchors.top: textCount.bottom; anchors.topMargin: 4
+                    anchors.left: parent.left
+                    anchors.right: parent.right; anchors.rightMargin: root.hasImages ? 8 : 0
+                    anchors.bottom: parent.bottom
+                    target: clipList
+                }
+                
             }
 
             // =================================================================
@@ -591,6 +602,12 @@ PanelWindow {
                         GradientStop { position: 1.0; color: Theme.bgAlpha(Config.menuOpacity) }
                     }
                 }
+
+				KineticScrollOverlay {
+                    anchors.fill: imageFlick
+                    target: imageFlick
+                }
+                
             }
         }
 

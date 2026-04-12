@@ -455,17 +455,25 @@ PanelWindow {
             // Footer
             Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
 
-            Text {
-                text: {
-                    if (resultsModel.count > 0) return resultsModel.count + " results";
-                    if (root.query === "") {
-                        if (!root._appsCached) return "Loading...";
-                        return ": commands  ·  / files";
-                    }
-                    return "No matches";
+            Row {
+                spacing: 8
+                Text {
+                    visible: resultsModel.count > 0
+                    text: resultsModel.count + " results"
+                    color: Theme.fgAlpha(Config.alphaMuted)
+                    font.family: Theme.fontFamily; font.pixelSize: 11
                 }
-                color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: 11
+                Text {
+                    visible: root.query !== "" && resultsModel.count === 0
+                    text: "No matches"
+                    color: Theme.fgAlpha(Config.alphaMuted)
+                    font.family: Theme.fontFamily; font.pixelSize: 11
+                }
+                Text {
+                    text: ": commands  ·  / files"
+                    color: Theme.fgAlpha(Config.alphaMuted * 0.7)
+                    font.family: Theme.fontFamily; font.pixelSize: 11
+                }
             }
         }
     }

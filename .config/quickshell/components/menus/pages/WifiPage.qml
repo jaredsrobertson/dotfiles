@@ -10,9 +10,10 @@ Column {
 
     WifiSection { width: parent.width }
 
-    // --- Connection details (DNS + Speed Test) ---
+    // Connection details (DNS + Speed Test)
     Column {
-        width: parent.width; spacing: 6
+        width: parent.width
+        spacing: 6
         visible: SystemState.wifiState === "connected"
 
         Item { width: 1; height: 4 }

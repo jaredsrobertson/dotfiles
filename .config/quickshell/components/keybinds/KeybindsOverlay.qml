@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../globals"
+import "../controls"
 
 PanelWindow {
     id: root
@@ -96,7 +97,7 @@ PanelWindow {
 
     Rectangle {
         id: panel
-        width: parent.width * 0.75
+        width: Config.menuWidthOverlay
         height: parent.height * 0.75
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
@@ -383,6 +384,14 @@ PanelWindow {
                     }
                 }
             }
+        }
+
+        KineticScrollOverlay {
+            anchors.top: countText.bottom; anchors.topMargin: 8
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 24; anchors.rightMargin: 24; anchors.bottomMargin: 16
+            target: flick
         }
 
         // Fade gradient at bottom when scrollable

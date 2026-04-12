@@ -77,7 +77,7 @@ PanelWindow {
 
     Rectangle {
         id: panel
-        width: 660
+        width: Config.menuWidthWide
         height: Math.min(contentCol.implicitHeight + 2 * 24, parent.height * 0.80)
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
