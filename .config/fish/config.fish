@@ -18,6 +18,8 @@ fish_add_path -g ~/.local/bin
 alias ll='eza -la --icons --group-directories-first'
 alias lt='eza -la --icons --tree --level=2'
 alias cat='bat'
+# WARNING: rg has different flags than grep. -E/-P won't work.
+# Use /usr/bin/grep for grep-specific flags.
 alias grep='rg'
 alias du='dust'
 alias top='btop'
@@ -42,6 +44,9 @@ function y
     end
     rm -f -- "$tmp"
 end
+
+# --- Zoxide ---
+zoxide init fish | source
 
 # --- Greeting ---
 function fish_greeting

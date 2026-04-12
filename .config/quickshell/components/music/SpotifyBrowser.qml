@@ -26,12 +26,6 @@ Item {
     signal playFromPlaylist(int index, bool shuffle)
     signal scrollToNowPlaying()
 
-    function formatTime(seconds) {
-        if (seconds < 0) return "0:00";
-        let m = Math.floor(seconds / 60);
-        let s = Math.floor(seconds % 60);
-        return m + ":" + s.toString().padStart(2, "0");
-    }
 
     // --- Playlist tracks sub-header ---
     Item {

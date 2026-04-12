@@ -16,12 +16,6 @@ Column {
     // Seek tracking
     property bool _seeking: false
 
-    function formatTime(seconds) {
-        if (seconds < 0) return "0:00";
-        let m = Math.floor(seconds / 60);
-        let s = Math.floor(seconds % 60);
-        return m + ":" + s.toString().padStart(2, "0");
-    }
 
     // --- Album Art ---
     Rectangle {
@@ -78,13 +72,13 @@ Column {
 
         Text {
             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-            text: root.formatTime(SystemState.mediaPosition)
+            text: SystemState.formatTime(SystemState.mediaPosition)
             color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 11
         }
 
         Text {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            text: root.formatTime(SystemState.mediaDuration)
+            text: SystemState.formatTime(SystemState.mediaDuration)
             color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 11
         }
     }

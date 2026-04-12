@@ -15,9 +15,9 @@ THEME_DIR="$HOME/.config/themes"
 STATE_FILE="$THEME_DIR/.current"
 QS_GLOBALS="$HOME/.config/quickshell/globals"
 WALLPAPER_DIR="$HOME/.config/wallpapers"
-WALLPAPER_SOLID="/tmp/theme-wallpaper-solid.png"
-WALLPAPER_IMAGE="/tmp/theme-wallpaper-image.png"
-WALLPAPER_LINK="/tmp/theme-wallpaper.png"
+WALLPAPER_SOLID="$STATE_DIR/theme-wallpaper-solid.png"
+WALLPAPER_IMAGE="$STATE_DIR/theme-wallpaper-image.png"
+WALLPAPER_LINK="$STATE_DIR/theme-wallpaper.png"
 COMPOSE_SCRIPT="$HOME/.config/scripts/wallpaper-compose.py"
 
 # Persistent state directory (survives reboot)
@@ -361,7 +361,7 @@ apply_quickshell_theme() {
 # ---------------------------------------------------------------------------
 
 reload_applications() {
-    hyprctl keyword source ~/.config/hypr/theme/colors.conf &>/dev/null &
+    hyprctl keyword source ~/.config/hypr/theme/colors.conf &>/dev/null
     pkill -SIGUSR1 -x kitty 2>/dev/null || true
     makoctl reload 2>/dev/null || true
 
@@ -485,12 +485,6 @@ fi
 mkdir -p "$STATE_DIR"
 
 # Validate critical theme variables after jq eval
-for _required in THEME_NAME THEME_ID bg fg accent surface0 surface1 surface2 red green yellow blue; do
-    if [[ -z "${!_required:-}" ]]; then
-        log_error "Missing required color: $_required in $THEME_FILE"
-        exit 1
-    fi
-done
 for _required in THEME_NAME THEME_ID bg fg accent surface0 surface1 surface2 red green yellow blue; do
     if [[ -z "${!_required:-}" ]]; then
         log_error "Missing required color: $_required in $THEME_FILE"

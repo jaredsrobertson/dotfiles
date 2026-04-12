@@ -271,10 +271,10 @@ Item {
                         fetchAlbumArt.running = true;
                     }
                     if (newUri) _lastMediaUri = newUri;
-                } catch (e) { SystemState.mediaState = "stopped"; }
+                } catch (e) { SystemState.mediaState = "stopped"; root._lastMediaUri = ""; }
             }
         }
-        onExited: function(ec) { if (ec !== 0) SystemState.mediaState = "stopped"; }
+        onExited: function(ec) { if (ec !== 0) { SystemState.mediaState = "stopped"; root._lastMediaUri = ""; } }
     }
 
     Process { id: fetchAlbumArt; stdout: StdioCollector { onStreamFinished: { let url = text.trim(); if (url) SystemState.mediaArtUrl = url; } } }

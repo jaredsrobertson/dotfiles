@@ -3,12 +3,14 @@
 # State persisted in ~/.local/state/quickshell/ (survives reboot)
 
 STATE_DIR="$HOME/.local/state/quickshell"
+STATE_DIR="$HOME/.local/state/quickshell"
 STATE_FILE="$STATE_DIR/wallpaper-mode"
-SOLID="/tmp/theme-wallpaper-solid.png"
-IMAGE="/tmp/theme-wallpaper-image.png"
-LINK="/tmp/theme-wallpaper.png"
+SOLID="$STATE_DIR/theme-wallpaper-solid.png"
+IMAGE="$STATE_DIR/theme-wallpaper-image.png"
+LINK="$STATE_DIR/theme-wallpaper.png"
 
 mkdir -p "$STATE_DIR"
+
 
 # Read current mode (default: solid)
 CURRENT=$(cat "$STATE_FILE" 2>/dev/null || echo "solid")
@@ -29,5 +31,5 @@ elif [[ -f "$SOLID" ]]; then
     ln -sf "$SOLID" "$LINK"
 fi
 
-# Sync wallpaper to hyprlock (reads /tmp/theme-wallpaper.png via symlink — already updated above)
+# Sync wallpaper to hyprlock (reads $STATE_DIR/theme-wallpaper.png via symlink — already updated above)
 # SDDM greeter uses theme.conf colors only, not the wallpaper file

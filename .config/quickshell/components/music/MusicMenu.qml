@@ -328,7 +328,9 @@ PanelWindow {
                     onAddHistory: function(name, uri, artist) { root.doAddYtHistory(name, uri, artist) }
                 }
 
-                // Kinetic scroll overlay
+                // Kinetic scroll — inline instead of KineticScrollOverlay because
+                // target ListView changes dynamically between tabs/views
+                // and KineticScrollOverlay binds target statically
                 property real _scrollVelocity: 0
                 property real _lastScrollTime: 0
 
@@ -428,7 +430,7 @@ PanelWindow {
         id: loadPlaylistTracks
         property string targetUri: ""
         property int targetOffset: 0
-        command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py playlist-tracks '" + targetUri + "' " + targetOffset + " 50"]
+        command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "playlist-tracks", targetUri, targetOffset.toString(), "50"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

@@ -8,6 +8,7 @@ After=graphical-session.target
 Type=simple
 ExecStart=/usr/bin/awww-daemon
 Restart=on-failure
+ExecStartPost=/bin/bash -c 'sleep 0.3 && WP="%h/.local/state/quickshell/theme-wallpaper.png" && [ -f "$WP" ] && awww img "$WP" --transition-type none'
 RestartSec=5
 TimeoutStopSec=5
 

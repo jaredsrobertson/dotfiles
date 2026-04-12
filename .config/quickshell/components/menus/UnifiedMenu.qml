@@ -20,6 +20,7 @@ PanelWindow {
 
     property string currentPage: "all"
     property string requestedPage: ""
+    readonly property var pageOrder: ["tray", "volume", "pcinfo", "wifi", "battery", "calendar", "all"]
     property real contentHeight: pageLoader.item ? pageLoader.item.height + 2 * Config.menuPadding : 100
 
     function setPage(page) {
@@ -64,14 +65,12 @@ PanelWindow {
                 closeMenuIpc.running = true;
                 event.accepted = true;
             } else if (event.key === Qt.Key_Left) {
-                let pages = ["tray", "volume", "pcinfo", "wifi", "battery", "calendar", "all"];
-                let idx = pages.indexOf(root.currentPage);
-                if (idx > 0) root.setPage(pages[idx - 1]);
+                let idx = root.pageOrder.indexOf(root.currentPage);
+                if (idx > 0) root.setPage(root.pageOrder[idx - 1]);
                 event.accepted = true;
             } else if (event.key === Qt.Key_Right) {
-                let pages = ["tray", "volume", "pcinfo", "wifi", "battery", "calendar", "all"];
-                let idx = pages.indexOf(root.currentPage);
-                if (idx < pages.length - 1) root.setPage(pages[idx + 1]);
+                let idx = root.pageOrder.indexOf(root.currentPage);
+                if (idx < root.pageOrder.length - 1) root.setPage(root.pageOrder[idx + 1]);
                 event.accepted = true;
             }
         }

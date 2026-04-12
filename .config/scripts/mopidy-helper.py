@@ -77,7 +77,7 @@ def cmd_status():
 
     try:
         mpc_out = subprocess.run(
-            ["mpc", "-f", "%artist%\t%title%\t%album%\t%file%"],
+            ["timeout", "2", "mpc", "-f", "%artist%\t%title%\t%album%\t%file%"],
             capture_output=True, text=True, timeout=3,
         ).stdout.strip()
     except Exception:

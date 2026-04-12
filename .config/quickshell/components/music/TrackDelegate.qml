@@ -19,12 +19,6 @@ Item {
     signal playTrack()
     signal queueTrack()
 
-    function formatTime(seconds) {
-        if (seconds < 0) return "0:00";
-        let m = Math.floor(seconds / 60);
-        let s = Math.floor(seconds % 60);
-        return m + ":" + s.toString().padStart(2, "0");
-    }
 
     Rectangle {
         anchors.fill: parent; radius: 4
@@ -69,7 +63,7 @@ Item {
         id: durText
         anchors.right: parent.right; anchors.rightMargin: 6
         anchors.verticalCenter: parent.verticalCenter
-        text: root.trackDuration > 0 ? root.formatTime(root.trackDuration) : ""
+        text: root.trackDuration > 0 ? SystemState.formatTime(root.trackDuration) : ""
         color: Theme.fgAlpha(Config.alphaMeta)
         font.family: Theme.fontFamily; font.pixelSize: 11
     }

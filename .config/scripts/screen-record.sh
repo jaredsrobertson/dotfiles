@@ -23,6 +23,12 @@ stop_recording() {
                 kill -0 "$pid" 2>/dev/null || break
                 sleep 0.1
             done
+            # Escalate if still alive
+            if kill -0 "$pid" 2>/dev/null; then
+                kill -TERM "$pid" 2>/dev/null
+                sleep 1
+                kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null
+            fi
             rm -f "$PIDFILE"
             notify-send --app-name="Recording" -t 3000 \
                 "󰻃 Recording saved" "$RECORDING_DIR"

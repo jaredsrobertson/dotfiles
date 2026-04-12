@@ -21,6 +21,7 @@ PanelWindow {
     property int selectedImageIndex: -1
     property bool hasImages: false
     property int _loadTimestamp: 0
+    property int _lastLoadTime: 0
 
     onVisibleChanged: {
         if (visible) {
@@ -30,8 +31,12 @@ PanelWindow {
             selectedImageIndex = -1;
             searchInput.forceActiveFocus();
             _loadTimestamp = Date.now();
-            loadClipboard.running = true;
-            loadImages.running = true;
+            let now = Date.now();
+            if (now - _lastLoadTime > 2000) {
+                loadClipboard.running = true;
+                loadImages.running = true;
+                _lastLoadTime = now;
+            }
         }
     }
 
@@ -171,7 +176,7 @@ PanelWindow {
 
     Rectangle {
         id: panel
-        width: root.hasImages ? Config.menuWidthOverlay : Config.menuWidthMedium
+        width: Config.menuWidthOverlay
         height: parent.height * 0.75
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
@@ -179,8 +184,6 @@ PanelWindow {
         border.width: 1
         radius: 12
         clip: true
-
-        Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 
         MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
 
@@ -312,9 +315,7 @@ PanelWindow {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.left: parent.left
-                width: root.hasImages ? parent.width * 0.40 : parent.width
-
-                Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+                width: parent.width * 0.40
 
                 // Count
                 Text {
@@ -345,7 +346,7 @@ PanelWindow {
                     id: clipList
                     anchors.top: textCount.bottom; anchors.topMargin: 4
                     anchors.left: parent.left
-                    anchors.right: parent.right; anchors.rightMargin: root.hasImages ? 8 : 0
+                    anchors.right: parent.right; anchors.rightMargin: 8
                     anchors.bottom: parent.bottom
                     model: clipModel
                     spacing: 2
@@ -436,7 +437,7 @@ PanelWindow {
                 Rectangle {
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left
-                    anchors.right: parent.right; anchors.rightMargin: root.hasImages ? 8 : 0
+                    anchors.right: parent.right; anchors.rightMargin: 8
                     height: 24; radius: 12
                     visible: clipList.contentHeight > clipList.height
                     gradient: Gradient {
@@ -448,7 +449,7 @@ PanelWindow {
 				KineticScrollOverlay {
                     anchors.top: textCount.bottom; anchors.topMargin: 4
                     anchors.left: parent.left
-                    anchors.right: parent.right; anchors.rightMargin: root.hasImages ? 8 : 0
+                    anchors.right: parent.right; anchors.rightMargin: 8
                     anchors.bottom: parent.bottom
                     target: clipList
                 }
@@ -461,7 +462,7 @@ PanelWindow {
 
             Rectangle {
                 id: paneDivider
-                visible: root.hasImages
+                visible: true
                 anchors.top: parent.top; anchors.topMargin: 20
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 8
                 anchors.left: textPane.right; anchors.leftMargin: 4
@@ -475,7 +476,7 @@ PanelWindow {
 
             Item {
                 id: imagePane
-                visible: root.hasImages
+                visible: true
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.left: paneDivider.right; anchors.leftMargin: 8
@@ -488,6 +489,14 @@ PanelWindow {
                     color: Theme.fgAlpha(Config.alphaMuted)
                     font.family: Theme.fontFamily; font.pixelSize: 11
                     text: imageModel.count + " images"
+                }
+
+                Text {
+                    visible: imageModel.count === 0
+                    anchors.top: imageCount.bottom; anchors.topMargin: 12
+                    text: "No image entries"
+                    color: Theme.fgAlpha(Config.alphaMuted)
+                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 }
 
                 Flickable {

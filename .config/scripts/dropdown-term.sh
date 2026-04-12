@@ -11,8 +11,9 @@ TITLE="dropdown-term"
 if hyprctl clients -j | python3 -c "
 import json, sys
 clients = json.loads(sys.stdin.read())
-sys.exit(0 if any(c.get('title') == '$TITLE' for c in clients) else 1)
-" 2>/dev/null; then
+target = sys.argv[1]
+sys.exit(0 if any(c.get('title') == target for c in clients) else 1)
+" "$TITLE" 2>/dev/null; then
     hyprctl dispatch togglespecialworkspace dropdown
 else
     kitty --title "$TITLE" &
