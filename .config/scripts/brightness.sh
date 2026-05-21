@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# =============================================================================
+# brightness.sh — Hardware-agnostic brightness control
+#
+# Backends, auto-detected in priority order:
+#   1. brightnessctl  — if any /sys/class/backlight/* device exists (laptops,
+#                       and desktops with a DDC-exposing panel that the kernel
+#                       backlight driver picked up)
+#   2. ddcutil        — DDC/CI over i2c for external desktop monitors
+#   3. no-op          — headless / no controllable backlight
+#
+# Subcommands:
+#   has               exit 0 if a backend is available, 1 otherwise
+#                     (drives SystemState.hasBacklight)
+#   get               print current brightness 0-100
+#   set <pct>         set absolute brightness 0-100
+#   up   [step]       increase by step% (default 5)
+#   down [step]       decrease by step% (default 5)
+#   dim               save current, drop to 10% (idle warning)
+#   restore           restore the value saved by `dim`
+#
+# Why dim/restore are explicit: brightnessctl has -s/-r (save/restore) built in,
+# but ddcutil does not. To keep one interface across both backends we manage the
+# saved value ourselves in a state file. brightnessctl path still uses its own
+# -s/-r so behaviour is unchanged on the laptop.
+#
+# ddcutil note: i2c writes are slow (100s of ms). Callers must NOT stream `set`
+# on every slider pixel — commit on release only. BrightnessControl.qml does this.
+# =============================================================================
+set -euo pipefail
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell"
+DIM_SAVE="$STATE_DIR/brightness-dim-save"
+
+# ddcutil tuning: VCP feature 0x10 = luminance on virtually all monitors.
+DDC_VCP="10"
+
+# --- Backend detection --------------------------------------------------------
+# Returns: "brightnessctl" | "ddcutil" | "none"
+detect_backend() {
+    if compgen -G "/sys/class/backlight/*" > /dev/null 2>&1 \
+       && command -v brightnessctl > /dev/null 2>&1; then
+        echo "brightnessctl"; return
+    fi
+    if command -v ddcutil > /dev/null 2>&1 \
+       && ddcutil --brief detect 2>/dev/null | grep -q "I2C bus"; then
+        echo "ddcutil"; return
+    fi
+    echo "none"
+}
+
+BACKEND="$(detect_backend)"
+
+# --- get ----------------------------------------------------------------------
+get_pct() {
+    case "$BACKEND" in
+        brightnessctl)
+            # -m machine-readable: name,class,current,percent,max
+            brightnessctl -m 2>/dev/null | awk -F, '{print $4}' | tr -d '%'
+            ;;
+        ddcutil)
+            # "VCP 10 C <cur> <max>"
+            ddcutil getvcp "$DDC_VCP" --brief 2>/dev/null | awk '{printf "%d", ($4>0)?($4*100/$5):0}'
+            ;;
+        none) echo 0 ;;
+    esac
+}
+
+set_pct() {
+    local pct="$1"
+    (( pct < 1 )) && pct=1
+    (( pct > 100 )) && pct=100
+    case "$BACKEND" in
+        brightnessctl) brightnessctl set "${pct}%" >/dev/null 2>&1 || true ;;
+        ddcutil)       ddcutil setvcp "$DDC_VCP" "$pct" >/dev/null 2>&1 || true ;;
+        none)          : ;;
+    esac
+}
+
+# --- dispatch -----------------------------------------------------------------
+CMD="${1:-get}"
+STEP="${2:-5}"
+
+case "$CMD" in
+    has)
+        [[ "$BACKEND" != "none" ]] && exit 0 || exit 1
+        ;;
+    get)
+        get_pct
+        ;;
+    set)
+        [[ "$BACKEND" == "none" ]] && exit 0
+        set_pct "${2:-50}"
+        ;;
+    up)
+        [[ "$BACKEND" == "none" ]] && exit 0
+        if [[ "$BACKEND" == "brightnessctl" ]]; then
+            brightnessctl set "${STEP}%+" >/dev/null 2>&1 || true
+        else
+            cur="$(get_pct)"; set_pct "$(( cur + STEP ))"
+        fi
+        ;;
+    down)
+        [[ "$BACKEND" == "none" ]] && exit 0
+        if [[ "$BACKEND" == "brightnessctl" ]]; then
+            brightnessctl set "${STEP}%-" >/dev/null 2>&1 || true
+        else
+            cur="$(get_pct)"; set_pct "$(( cur - STEP ))"
+        fi
+        ;;
+    dim)
+        [[ "$BACKEND" == "none" ]] && exit 0
+        if [[ "$BACKEND" == "brightnessctl" ]]; then
+            brightnessctl -s set 10% >/dev/null 2>&1 || true
+        else
+            mkdir -p "$STATE_DIR"
+            get_pct > "$DIM_SAVE"
+            set_pct 10
+        fi
+        ;;
+    restore)
+        [[ "$BACKEND" == "none" ]] && exit 0
+        if [[ "$BACKEND" == "brightnessctl" ]]; then
+            brightnessctl -r >/dev/null 2>&1 || true
+        else
+            if [[ -f "$DIM_SAVE" ]]; then
+                set_pct "$(cat "$DIM_SAVE")"
+                rm -f "$DIM_SAVE"
+            fi
+        fi
+        ;;
+    *)
+        echo "Usage: brightness.sh {has|get|set <pct>|up [step]|down [step]|dim|restore}" >&2
+        exit 1
+        ;;
+esac

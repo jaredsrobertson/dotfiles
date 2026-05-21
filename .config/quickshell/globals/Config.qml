@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 
 // User preferences — NOT overwritten by theme-switch
 QtObject {
@@ -43,9 +44,15 @@ QtObject {
     // OSD display duration (ms)
     readonly property int osdTimeout: 2000
 
-    // Home directory — set by shell.qml at startup via $HOME detection
-    // Eliminates hardcoded /home/jared paths across all QML files
-    property string homeDir: "/home/jared"
+    // Home directory — resolved synchronously from $HOME at component init via
+    // Quickshell.env(). This eliminates the async-detect race entirely (no
+    // hardcoded /home/<user>; scriptsDir/configDir/stateDir are correct from the
+    // first frame). shell.qml's detectHome still runs as a belt-and-suspenders
+    // fallback in case env() ever returns null.
+    property string homeDir: {
+        let h = Quickshell.env("HOME");
+        return (h && h.length > 0) ? h : "/tmp";
+    }
     readonly property string configDir: homeDir + "/.config"
     readonly property string scriptsDir: configDir + "/scripts"
     readonly property string stateDir: homeDir + "/.local/state/quickshell"

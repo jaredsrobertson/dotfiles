@@ -5,6 +5,12 @@ import "globals"
 
 // All system monitoring processes and timers extracted from shell.qml.
 // Writes to SystemState singleton. Refresh functions exposed for IPC calls.
+//
+// Hardware-agnostic startup sequence:
+//   start() -> detectCapabilities (battery/backlight) + detectInterfaces (wifi/eth)
+//   detectInterfaces sets primary iface, then the one-time _started guard fans
+//   out all the remaining startup fetches exactly once. nmcli monitor re-runs
+//   detectInterfaces on change (debounced) WITHOUT re-fanning the startup fetches.
 Item {
     id: root
 
@@ -15,6 +21,9 @@ Item {
 
     // Media art tracking
     property string _lastMediaUri: ""
+
+    // One-time startup fan-out guard
+    property bool _started: false
 
     // Battery notification state
     property int lastNotifiedThreshold: -1
@@ -34,32 +43,102 @@ Item {
     }
 
     // =========================================================================
-    // Startup — detect WiFi device, then trigger all fetches
+    // Startup — detect capabilities + interfaces, then fan out all fetches once
     // =========================================================================
 
     function start() {
-        detectWifiDevice.running = true;
+        detectCapabilities.running = true;
+        detectInterfaces.running = true;
     }
 
+    function _fanOutStartupFetches() {
+        if (_started) return;
+        _started = true;
+        fetchStaticInfo.running = true;
+        fetchVolume.running = true;
+        fetchMicVolume.running = true;
+        fetchBrightness.running = true;
+        fetchWifiInfo.running = true;
+        fetchPowerProfile.running = true;
+        fetchNotifications.running = true;
+        fetchTrayItems.running = true;
+        fetchPcInfo.running = true;
+        fetchBtState.running = true;
+        fetchBattDetail.running = true;
+        fetchMediaStatus.running = true;
+    }
+
+    // --- Capability detection (battery + backlight) ---
     Process {
-        id: detectWifiDevice
-        command: ["bash", "-c", "nmcli -t -f TYPE,DEVICE device 2>/dev/null | grep '^wifi:' | head -1 | cut -d: -f2"]
-        stdout: SplitParser {
-            onRead: message => {
-                let dev = message.trim();
-                if (dev !== "") SystemState.wifiDevice = dev;
-                fetchStaticInfo.running = true;
-                fetchVolume.running = true;
-                fetchMicVolume.running = true;
-                fetchBrightness.running = true;
-                fetchWifiInfo.running = true;
-                fetchPowerProfile.running = true;
-                fetchNotifications.running = true;
-                fetchTrayItems.running = true;
-                fetchPcInfo.running = true;
-                fetchBtState.running = true;
-                fetchBattDetail.running = true;
-                fetchMediaStatus.running = true;
+        id: detectCapabilities
+        command: ["bash", "-c",
+            "compgen -G '/sys/class/power_supply/BAT*' >/dev/null 2>&1 && echo battery=1 || echo battery=0; " +
+            "~/.config/scripts/brightness.sh has && echo backlight=1 || echo backlight=0"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let lines = text.trim().split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    let l = lines[i].trim();
+                    if (l === "battery=1") SystemState.hasBattery = true;
+                    else if (l === "battery=0") SystemState.hasBattery = false;
+                    else if (l === "backlight=1") SystemState.hasBacklight = true;
+                    else if (l === "backlight=0") SystemState.hasBacklight = false;
+                }
+            }
+        }
+    }
+
+    // --- Interface detection (wifi + ethernet, pick primary) ---
+    // Primary rule: a connected ethernet wins; else wifi; else none.
+    // Always records wifiDevice (even when eth is primary) so the WiFi panel
+    // scan still works on a machine that has both.
+    Process {
+        id: detectInterfaces
+        command: ["bash", "-c",
+            "nmcli -t -f TYPE,DEVICE,STATE device 2>/dev/null"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let wifiDev = "", ethDev = "", ethState = "", ethConnected = false, wifiConnected = false;
+                let lines = text.trim().split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    let parts = lines[i].split(':');
+                    if (parts.length < 3) continue;
+                    let type = parts[0], dev = parts[1], state = parts[2];
+                    let conn = (state.indexOf("connected") >= 0 && state.indexOf("disconnected") < 0);
+                    if (type === "wifi" && wifiDev === "") {
+                        wifiDev = dev;
+                        if (conn) wifiConnected = true;
+                    } else if (type === "ethernet" && ethDev === "") {
+                        ethDev = dev;
+                        ethState = conn ? "connected" : "disconnected";
+                        if (conn) ethConnected = true;
+                    }
+                }
+                if (wifiDev !== "") SystemState.wifiDevice = wifiDev;
+                SystemState.ethDevice = ethDev;
+                SystemState.ethState = ethState;
+
+                // Primary: connected ethernet > wifi > none
+                let prevDevice = SystemState.netDevice;
+                if (ethConnected) {
+                    SystemState.primaryNet = "eth";
+                    SystemState.netDevice = ethDev;
+                } else if (wifiDev !== "") {
+                    SystemState.primaryNet = "wifi";
+                    SystemState.netDevice = wifiDev;
+                } else {
+                    SystemState.primaryNet = "none";
+                    SystemState.netDevice = "";
+                }
+
+                // Reset speed delta tracking if the primary interface changed
+                if (SystemState.netDevice !== prevDevice) {
+                    _prevRxBytes = -1; _prevTxBytes = -1; _prevNetTimestamp = 0;
+                    SystemState.netDownSpeed = 0; SystemState.netUpSpeed = 0;
+                }
+
+                // Fan out the rest of startup exactly once
+                _fanOutStartupFetches();
             }
         }
     }
@@ -123,20 +202,29 @@ Item {
     }
 
     // =========================================================================
-    // Brightness
+    // Brightness (via brightness.sh — backend-agnostic)
     // =========================================================================
 
     Process {
-        id: fetchBrightness; command: ["brightnessctl", "-m", "-d", "nvidia_0"]
-        stdout: SplitParser { onRead: message => { let parts = message.trim().split(","); if (parts.length >= 4) SystemState.brightness = parseInt(parts[3].replace("%", "")); } }
+        id: fetchBrightness; command: ["bash", "-c", "~/.config/scripts/brightness.sh get"]
+        stdout: SplitParser { onRead: message => { let v = parseInt(message.trim()); if (!isNaN(v)) SystemState.brightness = v; } }
     }
+    // Backlight sysfs watcher — only meaningful when a brightnessctl-style
+    // backlight exists. Gated on hasBacklight so it never spins on a desktop
+    // with no /sys/class/backlight device. Picks the first backlight device
+    // dynamically rather than hardcoding nvidia_0.
     Process {
-        id: brightnessMonitor; command: ["inotifywait", "-m", "-e", "modify", "/sys/class/backlight/nvidia_0/brightness"]; running: true
+        id: brightnessMonitor
+        running: SystemState.hasBacklight
+        command: ["bash", "-c",
+            "DEV=$(ls /sys/class/backlight/ 2>/dev/null | head -1); " +
+            "[ -z \"$DEV\" ] && exit 0; " +
+            "exec inotifywait -m -e modify \"/sys/class/backlight/$DEV/brightness\""]
         stdout: SplitParser { onRead: message => { fetchBrightness.running = true } }
     }
 
     // =========================================================================
-    // Network
+    // Network — connection detail for the primary interface
     // =========================================================================
 
     Process {
@@ -156,11 +244,14 @@ Item {
                 if (sections.length > 1) { let sig = sections[1].trim(); if (sig) SystemState.wifiSignal = sig; }
                 if (sections.length > 2) { let ip = sections[2].trim(); if (ip) SystemState.localIp = ip; }
                 if (sections.length > 3) { let radio = sections[3].trim(); if (radio) SystemState.isRadioEnabled = (radio === "enabled"); }
-                if (SystemState.wifiState === "disconnected") { SystemState.wifiSsid = ""; SystemState.wifiSignal = ""; SystemState.localIp = ""; SystemState.netDownSpeed = 0; SystemState.netUpSpeed = 0; _prevRxBytes = -1; _prevTxBytes = -1; _prevNetTimestamp = 0; }
+                if (SystemState.wifiState === "disconnected") { SystemState.wifiSsid = ""; SystemState.wifiSignal = ""; SystemState.localIp = ""; if (SystemState.primaryNet === "wifi") { SystemState.netDownSpeed = 0; SystemState.netUpSpeed = 0; _prevRxBytes = -1; _prevTxBytes = -1; _prevNetTimestamp = 0; } }
             }
         }
     }
-    Timer { id: networkDebounce; interval: 500; repeat: false; onTriggered: fetchWifiInfo.running = true }
+    // nmcli monitor re-runs interface detection (debounced) so the primary
+    // interface + glyph stay correct when a cable is plugged/unplugged or wifi
+    // connects. detectInterfaces is idempotent and does NOT re-fan startup.
+    Timer { id: networkDebounce; interval: 500; repeat: false; onTriggered: { detectInterfaces.running = true; fetchWifiInfo.running = true; } }
     Process { id: networkMonitor; command: ["nmcli", "monitor"]; running: true; stdout: SplitParser { onRead: message => { networkDebounce.restart() } } }
 
     // =========================================================================
@@ -205,7 +296,7 @@ Item {
 
     Process {
         id: fetchPcInfo
-        command: ["bash", "-c", "~/.config/scripts/sysinfo.sh " + SystemState.wifiDevice]
+        command: ["bash", "-c", "~/.config/scripts/sysinfo.sh " + SystemState.netDevice]
         stdout: StdioCollector {
             onStreamFinished: {
                 let now = Date.now() / 1000; let newRx = -1; let newTx = -1;
@@ -289,7 +380,7 @@ Item {
     Timer { id: mediaFullSync; interval: 10000; running: SystemState.mediaState === "playing"; repeat: true; onTriggered: fetchMediaStatus.running = true }
 
     // =========================================================================
-    // Battery Detail (30s poll)
+    // Battery Detail (30s poll) — gated on hasBattery
     // =========================================================================
 
     Process {
@@ -311,23 +402,27 @@ Item {
             }
         }
     }
-    Timer { interval: 30000; running: true; repeat: true; onTriggered: fetchBattDetail.running = true }
+    Timer { interval: 30000; running: SystemState.hasBattery; repeat: true; onTriggered: fetchBattDetail.running = true }
 
     // =========================================================================
     // Battery Notifications + Calendar Midnight Refresh (60s)
+    // The 60s timer always runs (calendar refresh is host-agnostic); only the
+    // battery-notification block inside is guarded on hasBattery.
     // =========================================================================
 
     Timer {
         interval: 60000; running: true; repeat: true
         onTriggered: {
-            let level = SystemState.battPercent;
-            if (SystemState.isCharging || level > battWarnThreshold) { lastNotifiedThreshold = -1; }
-            else if (level > 0 && level <= battCritThreshold && lastNotifiedThreshold !== battCritThreshold) {
-                batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery", "Battery Critical", level + "% remaining (" + SystemState.powerProfile + ")"];
-                batteryNotify.running = true; lastNotifiedThreshold = battCritThreshold;
-            } else if (level > battCritThreshold && level <= battWarnThreshold && lastNotifiedThreshold !== battWarnThreshold) {
-                batteryNotify.command = ["notify-send", "--app-name=Battery", "Battery Low", level + "% remaining (" + SystemState.powerProfile + ")"];
-                batteryNotify.running = true; lastNotifiedThreshold = battWarnThreshold;
+            if (SystemState.hasBattery) {
+                let level = SystemState.battPercent;
+                if (SystemState.isCharging || level > battWarnThreshold) { lastNotifiedThreshold = -1; }
+                else if (level > 0 && level <= battCritThreshold && lastNotifiedThreshold !== battCritThreshold) {
+                    batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery", "Battery Critical", level + "% remaining (" + SystemState.powerProfile + ")"];
+                    batteryNotify.running = true; lastNotifiedThreshold = battCritThreshold;
+                } else if (level > battCritThreshold && level <= battWarnThreshold && lastNotifiedThreshold !== battWarnThreshold) {
+                    batteryNotify.command = ["notify-send", "--app-name=Battery", "Battery Low", level + "% remaining (" + SystemState.powerProfile + ")"];
+                    batteryNotify.running = true; lastNotifiedThreshold = battWarnThreshold;
+                }
             }
             let now = new Date();
             if (now.getDate() !== SystemState.todayDate || now.getMonth() + 1 !== SystemState.todayMonth) SystemState.refreshToday();

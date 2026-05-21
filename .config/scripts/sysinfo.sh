@@ -2,19 +2,17 @@
 # =============================================================================
 # sysinfo.sh — Collect system info for QuickShell PcInfoPage + WifiPage
 #
-# Outputs key=value pairs, polled by shell.qml Timer (3s).
-# Designed for CachyOS + Nvidia (RTX 4070 Laptop).
+# Outputs key=value pairs, polled by SystemMonitors.qml Timer (3s).
+# Hardware-agnostic: CPU temp + network interface auto-adapt per machine.
 #
-# Usage: sysinfo.sh [wifi_device]
-#   wifi_device: optional, e.g. "wlan0" — passed by shell.qml to avoid
-#                re-detecting every poll. If omitted, network stats are skipped.
+# Usage: sysinfo.sh [net_device]
+#   net_device: optional, e.g. "wlan0" or "enp5s0" — passed by QML (the primary
+#               interface). If omitted, network stats are skipped.
 #
-# Optimizations:
-#   - CPU delta via state file (no sleep 0.2)
-#   - GPU temp from sysfs (instant, no nvidia-smi for temp)
-#   - WiFi device passed as argument (no nmcli re-detection)
-#   - kernel/hostname fetched once at startup by shell.qml (not here)
-#   - Uptime calculated from /proc/uptime (no process spawn)
+# CPU temp source, in priority order:
+#   1. k10temp  (AMD)   — prefer Tccd1 die label, fall back to Tctl (temp1)
+#   2. coretemp (Intel) — Package id 0 (temp1)
+#   3. thermal_zone0    — last-resort generic
 # =============================================================================
 
 PREV_STAT="/tmp/sysinfo-cpu-prev"
@@ -33,17 +31,44 @@ if [[ -f "$PREV_STAT" ]]; then
         echo "cpu_usage=0"
     fi
 else
-    # First poll after boot — no previous data
     echo "cpu_usage=0"
 fi
 echo "$busy $total" > "$PREV_STAT"
 
-# --- CPU temp (thermal_zone0 = package temp on Intel) ---
-if [[ -f /sys/class/thermal/thermal_zone0/temp ]]; then
-    echo "cpu_temp=$(( $(cat /sys/class/thermal/thermal_zone0/temp) / 1000 ))"
-fi
+# --- CPU temp (auto-detect hwmon: k10temp -> coretemp -> thermal_zone0) ---
+cpu_temp=""
+for _hwmon in /sys/class/hwmon/hwmon*/; do
+    [[ -f "${_hwmon}name" ]] || continue
+    hwname="$(cat "${_hwmon}name" 2>/dev/null)"
 
-# --- GPU temp (sysfs — instant, no process spawn) ---
+    if [[ "$hwname" == "k10temp" ]]; then
+        # AMD: find Tccd1 by label, else fall back to temp1 (Tctl)
+        tccd_input=""
+        for _lbl in "${_hwmon}"temp*_label; do
+            [[ -f "$_lbl" ]] || continue
+            if [[ "$(cat "$_lbl" 2>/dev/null)" == "Tccd1" ]]; then
+                tccd_input="${_lbl%_label}_input"
+                break
+            fi
+        done
+        if [[ -n "$tccd_input" && -f "$tccd_input" ]]; then
+            cpu_temp=$(( $(cat "$tccd_input") / 1000 ))
+        elif [[ -f "${_hwmon}temp1_input" ]]; then
+            cpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))
+        fi
+        break
+    elif [[ "$hwname" == "coretemp" && -f "${_hwmon}temp1_input" ]]; then
+        cpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))
+        break
+    fi
+done
+# Generic fallback if no recognized hwmon sensor was found
+if [[ -z "$cpu_temp" && -f /sys/class/thermal/thermal_zone0/temp ]]; then
+    cpu_temp=$(( $(cat /sys/class/thermal/thermal_zone0/temp) / 1000 ))
+fi
+[[ -n "$cpu_temp" ]] && echo "cpu_temp=$cpu_temp"
+
+# --- GPU temp (sysfs — instant, no process spawn; Nvidia hwmon) ---
 for _hwmon in /sys/class/hwmon/hwmon*/; do
     if [[ -f "${_hwmon}name" && "$(cat "${_hwmon}name")" == "nvidia" && -f "${_hwmon}temp1_input" ]]; then
         echo "gpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))"
@@ -71,45 +96,55 @@ free -m | awk '
 # --- Disk (root partition, GiB) ---
 df -BG / | awk 'NR==2 { gsub("G",""); printf "disk_used=%d\ndisk_total=%d\n", $3, $2 }'
 
-# --- Network stats (only if wifi device was passed) ---
-WIFI_DEV="${1:-}"
-if [[ -n "$WIFI_DEV" ]]; then
+# --- Network stats (only if a device was passed) ---
+NET_DEV="${1:-}"
+if [[ -n "$NET_DEV" ]]; then
     # Raw cumulative byte counters — QML calculates speed from delta between polls
-    RX_FILE="/sys/class/net/$WIFI_DEV/statistics/rx_bytes"
-    TX_FILE="/sys/class/net/$WIFI_DEV/statistics/tx_bytes"
+    RX_FILE="/sys/class/net/$NET_DEV/statistics/rx_bytes"
+    TX_FILE="/sys/class/net/$NET_DEV/statistics/tx_bytes"
     [[ -f "$RX_FILE" ]] && echo "net_rx_bytes=$(cat "$RX_FILE")"
     [[ -f "$TX_FILE" ]] && echo "net_tx_bytes=$(cat "$TX_FILE")"
 
     # Gateway
-    GW=$(ip route show default dev "$WIFI_DEV" 2>/dev/null | awk '{print $3; exit}')
+    GW=$(ip route show default dev "$NET_DEV" 2>/dev/null | awk '{print $3; exit}')
     [[ -n "$GW" ]] && echo "net_gateway=$GW"
 
     # DNS servers (from resolvectl, fall back to resolv.conf)
     DNS=""
     if command -v resolvectl &>/dev/null; then
-        DNS=$(resolvectl dns "$WIFI_DEV" 2>/dev/null | sed 's/.*: //' | tr ' ' ', ' | sed 's/,$//')
+        DNS=$(resolvectl dns "$NET_DEV" 2>/dev/null | sed 's/.*: //' | tr ' ' ', ' | sed 's/,$//')
     fi
     if [[ -z "$DNS" ]]; then
         DNS=$(awk '/^nameserver/ {printf "%s, ", $2}' /etc/resolv.conf 2>/dev/null | sed 's/, $//')
     fi
     [[ -n "$DNS" ]] && echo "net_dns=$DNS"
 
-    # WiFi frequency + band + link speed via iw
-    IW_OUT=$(iw dev "$WIFI_DEV" link 2>/dev/null)
-    if [[ -n "$IW_OUT" ]]; then
-        FREQ=$(echo "$IW_OUT" | awk '/freq:/ {print $2; exit}')
-        if [[ -n "$FREQ" ]]; then
-            echo "net_freq=$FREQ"
-            if (( FREQ >= 5925 )); then
-                echo "net_band=6 GHz"
-            elif (( FREQ >= 5000 )); then
-                echo "net_band=5 GHz"
-            elif (( FREQ >= 2400 )); then
-                echo "net_band=2.4 GHz"
+    # Detect link type. Wireless interfaces have /sys/class/net/<dev>/wireless
+    if [[ -d "/sys/class/net/$NET_DEV/wireless" ]]; then
+        # WiFi frequency + band + link speed via iw
+        IW_OUT=$(iw dev "$NET_DEV" link 2>/dev/null)
+        if [[ -n "$IW_OUT" ]]; then
+            FREQ=$(echo "$IW_OUT" | awk '/freq:/ {print $2; exit}')
+            if [[ -n "$FREQ" ]]; then
+                echo "net_freq=$FREQ"
+                if (( FREQ >= 5925 )); then
+                    echo "net_band=6 GHz"
+                elif (( FREQ >= 5000 )); then
+                    echo "net_band=5 GHz"
+                elif (( FREQ >= 2400 )); then
+                    echo "net_band=2.4 GHz"
+                fi
             fi
+            LINK_SPEED=$(echo "$IW_OUT" | awk '/tx bitrate:/ {print $3 " " $4; exit}')
+            [[ -n "$LINK_SPEED" ]] && echo "net_link_speed=$LINK_SPEED"
         fi
-        LINK_SPEED=$(echo "$IW_OUT" | awk '/tx bitrate:/ {print $3 " " $4; exit}')
-        [[ -n "$LINK_SPEED" ]] && echo "net_link_speed=$LINK_SPEED"
+    else
+        # Wired: link speed from sysfs (Mbit/s), no band/freq
+        SPEED_FILE="/sys/class/net/$NET_DEV/speed"
+        if [[ -f "$SPEED_FILE" ]]; then
+            SP=$(cat "$SPEED_FILE" 2>/dev/null)
+            [[ -n "$SP" && "$SP" -gt 0 ]] 2>/dev/null && echo "net_link_speed=$SP MBit/s"
+        fi
     fi
 fi
 

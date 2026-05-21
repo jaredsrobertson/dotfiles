@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Hardware action → read new value → pipe to QuickShell IPC
+# Hardware action -> read new value -> pipe to QuickShell IPC
 # IPC handlers in shell.qml update both OSD and SystemState
+#
+# Brightness routes through brightness.sh (backend-agnostic). On machines with
+# no controllable backlight, brightness.sh `has` fails and we skip the OSD
+# entirely so the hardware keys are silent no-ops instead of showing a fake bar.
+
+BRIGHTNESS="$HOME/.config/scripts/brightness.sh"
 
 case "$1" in
     vol_up)
@@ -23,13 +29,15 @@ case "$1" in
         wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
         ;;
     bright_up)
-        brightnessctl -d nvidia_0 set 5%+
-        BRIGHT=$(brightnessctl -m -d nvidia_0 | awk -F, '{print $4}' | tr -d '%')
+        "$BRIGHTNESS" has || exit 0
+        "$BRIGHTNESS" up 5
+        BRIGHT=$("$BRIGHTNESS" get)
         quickshell ipc call shell setOsdBrightness "$BRIGHT"
         ;;
     bright_down)
-        brightnessctl -d nvidia_0 set 5%-
-        BRIGHT=$(brightnessctl -m -d nvidia_0 | awk -F, '{print $4}' | tr -d '%')
+        "$BRIGHTNESS" has || exit 0
+        "$BRIGHTNESS" down 5
+        BRIGHT=$("$BRIGHTNESS" get)
         quickshell ipc call shell setOsdBrightness "$BRIGHT"
         ;;
     *)

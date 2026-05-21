@@ -5,7 +5,8 @@ import "../../globals"
 
 Item {
     id: root
-    width: battText.implicitWidth + 8
+    visible: SystemState.hasBattery
+    width: visible ? battText.implicitWidth + 8 : 0
     height: parent.height
 
     Text {

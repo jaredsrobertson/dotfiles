@@ -7,6 +7,12 @@
 #   theme-switch prev         # Cycle to previous theme
 #   theme-switch <theme-id>   # Set specific theme (e.g. "tokyo-night")
 #   theme-switch <theme-id> --accent '#ff00ff'   # Override accent (AMOLED)
+#   theme-switch --seed       # Generate config files for the CURRENT theme only
+#                             # (colors/Theme.qml/kitty/mako/hyprlock) — NO
+#                             # wallpaper, NO sudo, NO IPC. For fresh-machine
+#                             # cold-boot prep so hyprland.conf's color source +
+#                             # QuickShell's Theme.qml exist before first login.
+#   theme-switch <id> --seed  # Seed a specific theme's config files
 #   theme-switch --status     # Print current theme without switching
 # =============================================================================
 set -euo pipefail
@@ -15,17 +21,24 @@ THEME_DIR="$HOME/.config/themes"
 STATE_FILE="$THEME_DIR/.current"
 QS_GLOBALS="$HOME/.config/quickshell/globals"
 WALLPAPER_DIR="$HOME/.config/wallpapers"
+
+# Persistent state directory (survives reboot).
+# MUST be defined before the WALLPAPER_* assignments below — they reference it,
+# and `set -u` aborts the whole script if it is still unbound at that point.
+STATE_DIR="$HOME/.local/state/quickshell"
+
 WALLPAPER_SOLID="$STATE_DIR/theme-wallpaper-solid.png"
 WALLPAPER_IMAGE="$STATE_DIR/theme-wallpaper-image.png"
 WALLPAPER_LINK="$STATE_DIR/theme-wallpaper.png"
 COMPOSE_SCRIPT="$HOME/.config/scripts/wallpaper-compose.py"
 
-# Persistent state directory (survives reboot)
-STATE_DIR="$HOME/.local/state/quickshell"
 WALLPAPER_MODE_FILE="$STATE_DIR/wallpaper-mode"
 LOG_FILE="$STATE_DIR/theme-switch.log"
 
-# Monitor dimensions for wallpaper generation
+# Solid-fill wallpaper dimensions. The composed IMAGE wallpaper resolution is
+# detected by wallpaper-compose.py itself (per monitor). The solid fill is a
+# flat color, so its pixel size is cosmetically irrelevant — awww fits it to
+# any panel — and these constants are only a generous default canvas.
 MONITOR_W=2560
 MONITOR_H=1600
 
@@ -284,7 +297,8 @@ rgb = tuple(int(bg[i:i+2], 16) for i in (1, 3, 5))
 Image.new('RGB', (${MONITOR_W}, ${MONITOR_H}), rgb).save('${WALLPAPER_SOLID}')
 " || { log_error "Failed to generate solid wallpaper"; return 1; }
 
-    # Generate composed image wallpaper if source exists
+    # Generate composed image wallpaper if source exists.
+    # wallpaper-compose.py detects the live monitor resolution itself.
     local wallpaper_source="$WALLPAPER_DIR/$WALLPAPER_NAME"
     HAS_IMAGE=false
     if [[ -n "$WALLPAPER_NAME" && "$WALLPAPER_NAME" != "null" && -f "$wallpaper_source" ]]; then
@@ -351,6 +365,7 @@ apply_quickshell_theme() {
         log "Applied theme via IPC (live)"
     else
         # Cold start / QS not running: copy staged file to globals directory
+        mkdir -p "$QS_GLOBALS"
         cp "$STATE_DIR/Theme.qml.staged" "$QS_GLOBALS/Theme.qml"
         log "Copied staged Theme.qml to globals (cold)"
     fi
@@ -413,6 +428,7 @@ restore_transparency() {
 
 ACCENT_OVERRIDE=""
 TARGET=""
+SEED=false
 
 case "${1:-}" in
     "")
@@ -432,6 +448,10 @@ case "${1:-}" in
         fi
         exit 0
         ;;
+    --seed)
+        SEED=true
+        TARGET="$(get_current)"
+        ;;
     next)
         CURRENT=$(get_current)
         IDX=$(get_index "$CURRENT")
@@ -448,6 +468,8 @@ case "${1:-}" in
         TARGET="$1"
         if [[ "${2:-}" == "--accent" && -n "${3:-}" ]]; then
             ACCENT_OVERRIDE="$3"
+        elif [[ "${2:-}" == "--seed" ]]; then
+            SEED=true
         fi
         ;;
 esac
@@ -491,6 +513,29 @@ for _required in THEME_NAME THEME_ID bg fg accent surface0 surface1 surface2 red
         exit 1
     fi
 done
+
+# ---------------------------------------------------------------------------
+# SEED mode — generate config files only (cold-boot prep). No wallpaper (no
+# awww/Wayland session needed), no sudo (no greeter), no IPC (QS not up yet).
+# Used by bootstrap.sh on a fresh machine before the first graphical login so
+# that hyprland.conf's `source = .../colors.conf` and QuickShell's Theme.qml
+# both exist on first launch.
+# ---------------------------------------------------------------------------
+
+if [[ "$SEED" == true ]]; then
+    echo "$TARGET" > "$STATE_FILE"
+    generate_quickshell_theme
+    generate_hyprland_colors
+    generate_hyprlock_colors
+    generate_kitty_theme
+    generate_mako_config
+    mkdir -p "$QS_GLOBALS"
+    cp "$STATE_DIR/Theme.qml.staged" "$QS_GLOBALS/Theme.qml"
+    log "Seeded config files for $THEME_NAME (no wallpaper/sudo/ipc)"
+    echo "Seeded config files for: $THEME_NAME"
+    exit 0
+fi
+
 echo "Switching to: $THEME_NAME"
 log "--- Switching to: $THEME_NAME ($THEME_ID) ---"
 

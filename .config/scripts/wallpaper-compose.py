@@ -5,10 +5,20 @@ wallpaper-compose.py — Compose a themed wallpaper
 Takes a source image, crops/resizes to 50% of monitor resolution,
 adds a photo-print border and drop shadow, centers on bg-colored canvas.
 
+Monitor resolution is detected (not hardcoded) so the composed image lands
+centered on whatever panel it is shown on:
+    1. --monitor-w / --monitor-h flags, or MONITOR_W / MONITOR_H env vars
+    2. hyprctl monitors -j  -> the focused monitor's transformed resolution
+    3. fallback 2560x1600
+theme-switch passes the detected size via env so the detection runs once there
+rather than spawning hyprctl twice.
+
 Usage:
     wallpaper-compose.py <source> <bg_hex> <output> [options]
 
 Options:
+    --monitor-w INT     Override monitor width  (default: detect)
+    --monitor-h INT     Override monitor height (default: detect)
     --tint FLOAT        Tint strength over image 0.0-1.0 (default: 0.12)
     --scale FLOAT       Image scale relative to monitor (default: 0.5)
     --border-color HEX  Border color for photo frame (default: #ffffff)
@@ -19,6 +29,9 @@ Options:
 """
 
 import argparse
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,8 +41,40 @@ except ImportError:
     print("Error: Pillow is required. Install with: pip install Pillow", file=sys.stderr)
     sys.exit(1)
 
-MONITOR_W = 2560
-MONITOR_H = 1600
+FALLBACK_W = 2560
+FALLBACK_H = 1600
+
+
+def detect_monitor() -> tuple[int, int]:
+    """Resolve target resolution: env -> hyprctl focused monitor -> fallback."""
+    env_w = os.environ.get("MONITOR_W")
+    env_h = os.environ.get("MONITOR_H")
+    if env_w and env_h:
+        try:
+            return int(env_w), int(env_h)
+        except ValueError:
+            pass
+
+    try:
+        out = subprocess.run(
+            ["hyprctl", "monitors", "-j"],
+            capture_output=True, text=True, timeout=3,
+        ).stdout
+        monitors = json.loads(out)
+        focused = next((m for m in monitors if m.get("focused")), None)
+        mon = focused or (monitors[0] if monitors else None)
+        if mon:
+            w = int(mon.get("width", 0))
+            h = int(mon.get("height", 0))
+            # Account for 90/270 rotation (transform 1,3,5,7 swap axes)
+            if int(mon.get("transform", 0)) in (1, 3, 5, 7):
+                w, h = h, w
+            if w > 0 and h > 0:
+                return w, h
+    except Exception:
+        pass
+
+    return FALLBACK_W, FALLBACK_H
 
 
 def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
@@ -104,6 +149,8 @@ def compose(
     source_path: str,
     bg_hex: str,
     output_path: str,
+    monitor_w: int,
+    monitor_h: int,
     tint_strength: float = 0.12,
     scale: float = 0.5,
     border_color_hex: str = "#ffffff",
@@ -118,8 +165,8 @@ def compose(
 
     # Load and crop source image
     src = Image.open(source_path).convert("RGB")
-    inset_w = int(MONITOR_W * scale)
-    inset_h = int(MONITOR_H * scale)
+    inset_w = int(monitor_w * scale)
+    inset_h = int(monitor_h * scale)
     inset = crop_center_fill(src, inset_w, inset_h)
 
     # Apply subtle bg tint
@@ -132,11 +179,11 @@ def compose(
     frame.paste(inset, (border_width, border_width))
 
     # Create full canvas
-    canvas = Image.new("RGBA", (MONITOR_W, MONITOR_H), (*bg_rgb, 255))
+    canvas = Image.new("RGBA", (monitor_w, monitor_h), (*bg_rgb, 255))
 
     # Center position for the frame
-    cx = (MONITOR_W - frame_w) // 2
-    cy = (MONITOR_H - frame_h) // 2
+    cx = (monitor_w - frame_w) // 2
+    cy = (monitor_h - frame_h) // 2
 
     # Add drop shadow if bg is dark enough for it to show
     if bg_lum < 0.02:
@@ -154,7 +201,7 @@ def compose(
         shadow_x = cx - shadow_pad
         shadow_y = cy - shadow_pad
         canvas = Image.alpha_composite(canvas, _place_on_canvas(
-            shadow_img, MONITOR_W, MONITOR_H, shadow_x, shadow_y,
+            shadow_img, monitor_w, monitor_h, shadow_x, shadow_y,
         ))
 
     # Paste the framed photo
@@ -179,6 +226,8 @@ def main():
     parser.add_argument("source", help="Path to source wallpaper image")
     parser.add_argument("bg", help="Background hex color (e.g. #1a1b26)")
     parser.add_argument("output", help="Output path for composed wallpaper")
+    parser.add_argument("--monitor-w", type=int, default=0, help="Monitor width override (0 = detect)")
+    parser.add_argument("--monitor-h", type=int, default=0, help="Monitor height override (0 = detect)")
     parser.add_argument("--tint", type=float, default=0.12, help="Tint strength 0.0-1.0 (default: 0.12)")
     parser.add_argument("--scale", type=float, default=0.5, help="Image scale relative to monitor (default: 0.5)")
     parser.add_argument("--border-color", default="#ffffff", help="Border hex color (default: #ffffff)")
@@ -192,8 +241,15 @@ def main():
         print(f"Error: Source image not found: {args.source}", file=sys.stderr)
         sys.exit(1)
 
+    if args.monitor_w > 0 and args.monitor_h > 0:
+        mon_w, mon_h = args.monitor_w, args.monitor_h
+    else:
+        mon_w, mon_h = detect_monitor()
+
     compose(
         args.source, args.bg, args.output,
+        monitor_w=mon_w,
+        monitor_h=mon_h,
         tint_strength=args.tint,
         scale=args.scale,
         border_color_hex=args.border_color,

@@ -122,6 +122,8 @@ Column {
 
     // =========================================================================
     // Sliders — Volume + Brightness
+    // (BrightnessControl self-hides when there is no backlight; Column
+    //  positioner collapses the gap, so no empty space on desktop.)
     // =========================================================================
 
     Column {
@@ -130,54 +132,62 @@ Column {
         BrightnessControl { width: parent.width }
     }
 
-    Item { width: 1; height: 8 }
-    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
-    Item { width: 1; height: 6 }
-
     // =========================================================================
-    // Compact Battery Strip
+    // Compact Battery Strip — entire block (incl. its leading separator)
+    // gated on hasBattery. The trailing separator below lives outside this
+    // Column so the notifications section always has a divider above it,
+    // whether or not the battery strip is present (no double divider).
     // =========================================================================
 
-    Row {
-        width: parent.width; spacing: 6
+    Column {
+        width: parent.width; spacing: 0
+        visible: SystemState.hasBattery
 
-        Text {
-            text: SystemState.isCharging ? "󰂄" : (SystemState.battPercent <= 20 ? "󰁻" : "󰁹")
-            color: SystemState.isCharging ? Theme.green : (SystemState.battPercent <= 20 ? Theme.red : Theme.fg)
-            font.family: Theme.fontFamily; font.pixelSize: 16
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            text: SystemState.battPercent + "%"
-            color: SystemState.isCharging ? Theme.green : Theme.fg
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            visible: SystemState.battTimeRemaining !== ""
-            text: "·"; color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            visible: SystemState.battTimeRemaining !== ""
-            text: SystemState.battTimeRemaining
-            color: Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            visible: SystemState.battPowerDraw !== ""
-            text: "·"; color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            visible: SystemState.battPowerDraw !== ""
-            text: SystemState.battPowerDraw
-            color: Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.verticalCenter: parent.verticalCenter
+        Item { width: 1; height: 8 }
+        Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
+        Item { width: 1; height: 6 }
+
+        Row {
+            width: parent.width; spacing: 6
+
+            Text {
+                text: SystemState.isCharging ? "󰂄" : (SystemState.battPercent <= 20 ? "󰁻" : "󰁹")
+                color: SystemState.isCharging ? Theme.green : (SystemState.battPercent <= 20 ? Theme.red : Theme.fg)
+                font.family: Theme.fontFamily; font.pixelSize: 16
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                text: SystemState.battPercent + "%"
+                color: SystemState.isCharging ? Theme.green : Theme.fg
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: SystemState.battTimeRemaining !== ""
+                text: "·"; color: Theme.fgAlpha(Config.alphaMuted)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: SystemState.battTimeRemaining !== ""
+                text: SystemState.battTimeRemaining
+                color: Theme.fgAlpha(Config.alphaMeta)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: SystemState.battPowerDraw !== ""
+                text: "·"; color: Theme.fgAlpha(Config.alphaMuted)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: SystemState.battPowerDraw !== ""
+                text: SystemState.battPowerDraw
+                color: Theme.fgAlpha(Config.alphaMeta)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
     }
 

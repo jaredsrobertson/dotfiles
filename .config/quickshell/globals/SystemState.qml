@@ -2,10 +2,15 @@ pragma Singleton
 import QtQuick
 import Quickshell.Services.UPower
 
-// Centralized system state — written to by shell.qml monitors, read by bar + menu pages
+// Centralized system state — written to by SystemMonitors.qml, read by bar + menu pages
 // This eliminates duplicate monitoring processes across components
 QtObject {
     id: root
+
+    // --- Hardware capabilities (detected once at startup by SystemMonitors) ---
+    // Drive `visible:` gating across the UI so the same config adapts per machine.
+    property bool hasBattery: false
+    property bool hasBacklight: false
 
     // --- Audio ---
     property int volume: 50
@@ -23,6 +28,16 @@ QtObject {
     property string wifiSignal: ""
     property string localIp: ""
     property bool isRadioEnabled: true
+
+    // --- Ethernet (detected by SystemMonitors) ---
+    property string ethDevice: ""
+    property string ethState: "disconnected"   // "connected" / "disconnected" / ""
+
+    // --- Primary interface routing ---
+    // netDevice = the interface used for live net-speed stats + sysinfo.sh.
+    // primaryNet = "eth" | "wifi" | "none" — drives the bar glyph.
+    property string netDevice: ""
+    property string primaryNet: "none"
 
     // --- Network details (polled via sysinfo.sh) ---
     property real netDownSpeed: 0     // bytes/sec (calculated from delta)
@@ -44,7 +59,7 @@ QtObject {
     property bool isCharging: battState === UPowerDeviceState.Charging || battState === UPowerDeviceState.FullyCharged
     property bool isBattLow: battPercent <= 30
 
-    // --- Battery Detail (polled by shell.qml via battery-detail.sh) ---
+    // --- Battery Detail (polled by SystemMonitors via battery-detail.sh) ---
     property string battTimeRemaining: ""
     property string battPowerDraw: ""
     property int battHealthPercent: -1
@@ -86,13 +101,13 @@ QtObject {
         todayYear = now.getFullYear();
     }
 
-    // --- Notification History (populated by shell.qml from notification-logger.py output) ---
+    // --- Notification History (populated by SystemMonitors from notification-logger.py output) ---
     property var notifications: []
 
-    // --- System Tray (populated by shell.qml from systray-monitor.py output) ---
+    // --- System Tray (populated by SystemMonitors from systray-monitor.py output) ---
     property var trayItems: []
 
-    // --- Media (populated by shell.qml via mopidy-helper.py + mpc idleloop) ---
+    // --- Media (populated by SystemMonitors via mopidy-helper.py + mpc idleloop) ---
     property string mediaState: "stopped"    // "playing" / "paused" / "stopped"
     property bool mediaActive: mediaState === "playing" || mediaState === "paused"
     property string mediaTitle: ""

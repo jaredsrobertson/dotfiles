@@ -20,7 +20,14 @@ PanelWindow {
 
     property string currentPage: "all"
     property string requestedPage: ""
-    readonly property var pageOrder: ["tray", "volume", "pcinfo", "wifi", "battery", "calendar", "all"]
+
+    // Battery page is dropped from the nav order on machines with no battery
+    // (desktop). Left/Right arrow nav and getPageSource both key off this, so a
+    // missing battery page is simply unreachable rather than blank.
+    readonly property var pageOrder: SystemState.hasBattery
+        ? ["tray", "volume", "pcinfo", "wifi", "battery", "calendar", "all"]
+        : ["tray", "volume", "pcinfo", "wifi", "calendar", "all"]
+
     property real contentHeight: pageLoader.item ? pageLoader.item.height + 2 * Config.menuPadding : 100
 
     function setPage(page) {
@@ -31,6 +38,8 @@ PanelWindow {
 
     onVisibleChanged: {
         if (visible) {
+            // If we somehow land on the battery page without a battery, fall back
+            if (currentPage === "battery" && !SystemState.hasBattery) currentPage = "all";
             refreshIpc.running = true;
             backdrop.forceActiveFocus();
         }
