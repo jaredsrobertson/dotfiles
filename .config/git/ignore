@@ -33,3 +33,5 @@
 .config/systemd/user/graphical-session.target.wants/notification-logger.service
 Downloads/
 .local/share/Trash/
+__pycache__/
+*.pyc
