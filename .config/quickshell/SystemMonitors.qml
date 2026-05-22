@@ -14,6 +14,11 @@ import "globals"
 Item {
     id: root
 
+    // Set true by shell.qml while a menu is open; gates the costly nvidia-smi
+    // GPU poll (in sysinfo.sh) so it never runs when nothing displays it.
+    property bool menuActive: false
+    onMenuActiveChanged: if (menuActive) fetchPcInfo.running = true
+
     // Network speed tracking
     property real _prevRxBytes: -1
     property real _prevTxBytes: -1
@@ -296,7 +301,7 @@ Item {
 
     Process {
         id: fetchPcInfo
-        command: ["bash", "-c", "~/.config/scripts/sysinfo.sh " + SystemState.netDevice]
+        command: ["bash", "-c", "~/.config/scripts/sysinfo.sh '" + SystemState.netDevice + "'" + (root.menuActive ? " gpu" : "")]
         stdout: StdioCollector {
             onStreamFinished: {
                 let now = Date.now() / 1000; let newRx = -1; let newTx = -1;

@@ -95,15 +95,15 @@ PKGS=(
     # Shell / status bar (quickshell-git + the SUPER+TAB overview module)
     quickshell-git quickshell-overview-git
     # Terminal + CLI
-    kitty fish micro fastfetch eza bat ripgrep btop zoxide jq yazi
+    kitty fish micro fastfetch eza bat ripgrep btop zoxide jq yazi fd dust
     # Audio / music
     wireplumber pipewire pipewire-pulse pavucontrol
     mpv mpc
-    mopidy mopidy-mpd
+    mopidy mopidy-mpd mopidy-spotify mopidy-youtube
     # Notifications / clipboard / screenshots / recording
     mako cliphist wl-clipboard grim slurp satty gpu-screen-recorder
     # Network / bluetooth
-    networkmanager nm-connection-editor bluez bluez-utils blueman
+    networkmanager nm-connection-editor bluez bluez-utils blueman kdeconnect
     # Power / brightness (ddcutil + i2c-tools for desktop DDC/CI)
     power-profiles-daemon brightnessctl ddcutil i2c-tools upower
     # Misc tooling

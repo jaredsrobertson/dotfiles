@@ -2,7 +2,6 @@
 Description=Custom StatusNotifierItem watcher and monitor
 PartOf=graphical-session.target
 After=graphical-session.target
-Before=quickshell.service
 
 [Service]
 Type=simple

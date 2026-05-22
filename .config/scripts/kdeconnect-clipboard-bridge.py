@@ -159,7 +159,7 @@ def on_clipboard_changed(content):
 def watch_phone_clipboard(bus):
     """Monitor KDE Connect clipboard DBus signals for incoming clipboard."""
 
-    def signal_handler(*args):
+    def signal_handler(*args, **kwargs):
         if args:
             content = str(args[0]) if args else ""
             if content:

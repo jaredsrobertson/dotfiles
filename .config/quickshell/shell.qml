@@ -37,7 +37,7 @@ ShellRoot {
         property bool pMusicVisible: false
     }
 
-    onMenuVisibleChanged:      { if (_initialized) persist.pMenuVisible = menuVisible }
+    onMenuVisibleChanged:      { if (_initialized) persist.pMenuVisible = menuVisible; monitors.menuActive = menuVisible }
     onMenuPageChanged:         { if (_initialized) persist.pMenuPage = menuPage }
     onLauncherVisibleChanged:  { if (_initialized) persist.pLauncherVisible = launcherVisible }
     onLauncherQueryChanged:    { if (_initialized) persist.pLauncherQuery = launcherQuery }

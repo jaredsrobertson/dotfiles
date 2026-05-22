@@ -3,7 +3,6 @@
 # State persisted in ~/.local/state/quickshell/ (survives reboot)
 
 STATE_DIR="$HOME/.local/state/quickshell"
-STATE_DIR="$HOME/.local/state/quickshell"
 STATE_FILE="$STATE_DIR/wallpaper-mode"
 SOLID="$STATE_DIR/theme-wallpaper-solid.png"
 IMAGE="$STATE_DIR/theme-wallpaper-image.png"

@@ -5,9 +5,11 @@
 # Outputs key=value pairs, polled by SystemMonitors.qml Timer (3s).
 # Hardware-agnostic: CPU temp + network interface auto-adapt per machine.
 #
-# Usage: sysinfo.sh [net_device]
+# Usage: sysinfo.sh [net_device] [gpu]
 #   net_device: optional, e.g. "wlan0" or "enp5s0" — passed by QML (the primary
 #               interface). If omitted, network stats are skipped.
+#   gpu:        when "gpu", also emit GPU temp/usage/VRAM (nvidia-smi). QML passes
+#               it only while a menu is open — nvidia-smi is the one costly call.
 #
 # CPU temp source, in priority order:
 #   1. k10temp  (AMD)   — prefer Tccd1 die label, fall back to Tctl (temp1)
@@ -68,22 +70,27 @@ if [[ -z "$cpu_temp" && -f /sys/class/thermal/thermal_zone0/temp ]]; then
 fi
 [[ -n "$cpu_temp" ]] && echo "cpu_temp=$cpu_temp"
 
-# --- GPU temp (sysfs — instant, no process spawn; Nvidia hwmon) ---
-for _hwmon in /sys/class/hwmon/hwmon*/; do
-    if [[ -f "${_hwmon}name" && "$(cat "${_hwmon}name")" == "nvidia" && -f "${_hwmon}temp1_input" ]]; then
-        echo "gpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))"
-        break
-    fi
-done
+# --- GPU (menu-only — nvidia-smi is the single costly call, ~100-200ms) ---
+# Gated behind the "gpu" arg, passed by SystemMonitors only while a menu is
+# open. The bar keys off CPU temp, so GPU never needs polling at idle.
+if [[ "${2:-}" == "gpu" ]]; then
+    # GPU temp (sysfs — instant; Nvidia hwmon)
+    for _hwmon in /sys/class/hwmon/hwmon*/; do
+        if [[ -f "${_hwmon}name" && "$(cat "${_hwmon}name")" == "nvidia" && -f "${_hwmon}temp1_input" ]]; then
+            echo "gpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))"
+            break
+        fi
+    done
 
-# --- GPU utilization + VRAM (nvidia-smi — no sysfs alternative) ---
-if command -v nvidia-smi &>/dev/null; then
-    GPU_LINE=$(nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null)
-    if [[ -n "$GPU_LINE" ]]; then
-        IFS=', ' read -r gu gmu gmt <<< "$GPU_LINE"
-        echo "gpu_usage=${gu// /}"
-        echo "gpu_mem_used=${gmu// /}"
-        echo "gpu_mem_total=${gmt// /}"
+    # GPU utilization + VRAM (nvidia-smi — no sysfs alternative)
+    if command -v nvidia-smi &>/dev/null; then
+        GPU_LINE=$(nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null)
+        if [[ -n "$GPU_LINE" ]]; then
+            IFS=', ' read -r gu gmu gmt <<< "$GPU_LINE"
+            echo "gpu_usage=${gu// /}"
+            echo "gpu_mem_used=${gmu// /}"
+            echo "gpu_mem_total=${gmt// /}"
+        fi
     fi
 fi
 

@@ -1,31 +1,28 @@
 #!/usr/bin/env python3
 """
-parse-keybinds.py — Parse keybinds.conf for KeybindsOverlay
-
+parse-keybinds.py — Parse keybinds.conf for KeybindsOverlay.
 Outputs tab-separated lines:
   section\tSectionName
   keybind\tAction Name\tSuper + Key
-
-Used by QuickShell KeybindsOverlay.qml
 """
 import re
 import os
 
 path = os.path.expanduser("~/.config/hypr/keybinds.conf")
 
-# Friendly names for raw action strings
+# Friendly names for raw action strings (after stripping paths/ipc prefixes).
 CLEAN = {
     "kitty": "Terminal",
     "dolphin": "File manager",
     "kitty -e yazi": "Yazi (file manager)",
-    "kitty -e rmpc": "Music (rmpc)",
     "zen-browser": "Browser",
     "toggleLauncher": "App launcher",
     "toggleKeybinds": "Keybinds reference",
     "toggleMenu": "Settings menu",
     "toggleBarPosition": "Toggle bar position",
-    "openLauncherPage clipboard": "Clipboard history",
-    "openLauncherPage themes": "Theme picker",
+    "toggleMusic": "Music",
+    "toggleClipboard": "Clipboard history",
+    "toggleThemes": "Theme picker",
     "openLauncherCommands": "Power menu",
     "theme-switch next": "Next theme",
     "wallpaper-toggle.sh": "Toggle wallpaper",
@@ -42,10 +39,18 @@ CLEAN = {
     "media_osd.sh bright_up": "Brightness up",
     "media_osd.sh bright_down": "Brightness down",
     "caps_osd.sh": "Caps Lock indicator",
-    "playerctl next": "Next track",
-    "playerctl play-pause": "Play / Pause",
-    "playerctl previous": "Previous track",
+    "mpc next": "Next track",
+    "mpc toggle": "Play / Pause",
+    "mpc prev": "Previous track",
     "empty-workspace.sh": "Empty workspace",
+    "dropdown-term.sh": "Dropdown terminal",
+    "ai-panel.sh": "AI panel",
+    "qs ipc -c overview call overview toggle": "Overview",
+    "layoutmsg togglesplit": "Toggle split",
+    "togglespecialworkspace magic": "Scratchpad",
+    "movetoworkspace special:magic": "Move to scratchpad",
+    "changegroupactive f": "Next in group",
+    "changegroupactive b": "Prev in group",
     "hyprlock": "Lock screen",
     "Exit Hyprland": "Exit Hyprland",
 }
@@ -56,6 +61,8 @@ DISPATCH = {
     "fullscreen": "Fullscreen",
     "pseudo": "Pseudo tile",
     "togglesplit": "Toggle split",
+    "togglegroup": "Toggle group",
+    "moveoutofgroup": "Move out of group",
     "exit": "Exit Hyprland",
 }
 
@@ -65,12 +72,10 @@ prev_sep = False
 for line in open(path):
     s = line.strip()
 
-    # Detect section separator lines: # =========================
     if re.match(r"^#\s*=+$", s):
         prev_sep = True
         continue
 
-    # Line after separator is the section name
     if prev_sep and s.startswith("#"):
         sec = s.lstrip("# ").strip()
         if sec:
@@ -80,7 +85,6 @@ for line in open(path):
 
     prev_sep = False
 
-    # Skip resize submap internals
     if "submap = resize" in s:
         in_sub = True
         continue
