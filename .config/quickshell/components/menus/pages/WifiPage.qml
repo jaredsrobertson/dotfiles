@@ -8,6 +8,8 @@ Column {
     width: parent ? parent.width : Config.menuWidth - 2 * Config.menuPadding
     spacing: 6
 
+    Component.onDestruction: if (btSection) btSection.clearDiscovered()
+
     WifiSection { width: parent.width }
 
     // Connection details (DNS + Speed Test)
@@ -31,5 +33,5 @@ Column {
     Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
     Item { width: 1; height: 4 }
 
-    BluetoothSection { width: parent.width }
+    BluetoothSection { id: btSection; width: parent.width }
 }

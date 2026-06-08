@@ -43,6 +43,10 @@ PanelWindow {
         spacing: 4
         rightPadding: 8
 
+        ArchUpdate {
+            anchors.verticalCenter: parent.verticalCenter
+        }
+
         Tray {
             anchors.verticalCenter: parent.verticalCenter
         }

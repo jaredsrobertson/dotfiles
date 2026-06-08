@@ -74,6 +74,20 @@ fi
 # Gated behind the "gpu" arg, passed by SystemMonitors only while a menu is
 # open. The bar keys off CPU temp, so GPU never needs polling at idle.
 if [[ "${2:-}" == "gpu" ]]; then
+    # AMD GPU (sysfs — instant). Populates iGPU/dGPU stats so the panel works
+    # on the AMD desktop and any future AMD card. nvidia block below is a no-op
+    # here (hwmon name != nvidia, nvidia-smi absent).
+    for _hwmon in /sys/class/hwmon/hwmon*/; do
+        [[ -f "${_hwmon}name" && "$(cat "${_hwmon}name" 2>/dev/null)" == "amdgpu" ]] || continue
+        [[ -f "${_hwmon}temp1_input" ]] && echo "gpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))"
+        _dev="$(readlink -f "${_hwmon}device" 2>/dev/null)"
+        if [[ -n "$_dev" ]]; then
+            [[ -f "$_dev/gpu_busy_percent" ]]   && echo "gpu_usage=$(cat "$_dev/gpu_busy_percent")"
+            [[ -f "$_dev/mem_info_vram_used" ]]  && echo "gpu_mem_used=$(( $(cat "$_dev/mem_info_vram_used") / 1048576 ))"
+            [[ -f "$_dev/mem_info_vram_total" ]] && echo "gpu_mem_total=$(( $(cat "$_dev/mem_info_vram_total") / 1048576 ))"
+        fi
+        break
+    done
     # GPU temp (sysfs — instant; Nvidia hwmon)
     for _hwmon in /sys/class/hwmon/hwmon*/; do
         if [[ -f "${_hwmon}name" && "$(cat "${_hwmon}name")" == "nvidia" && -f "${_hwmon}temp1_input" ]]; then

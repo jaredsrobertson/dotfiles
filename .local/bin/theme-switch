@@ -408,7 +408,7 @@ update_login_screen() {
     sddm_conf=$(mktemp)
     generate_sddm_conf "$sddm_conf"
 
-    sudo "$greeter_script" "$sddm_conf" 2>/dev/null || log_error "sudo update-greeter.sh failed"
+    sudo -n "$greeter_script" "$sddm_conf" 2>/dev/null || log_error "sudo update-greeter.sh failed"
 
     rm -f "$sddm_conf"
     log "Updated login screen"

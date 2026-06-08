@@ -70,36 +70,6 @@ def send_clipboard_to_device(device_id, text):
         print(f"[clipboard-bridge] ! Send error: {e}", flush=True)
 
 
-def watch_local_clipboard():
-    """Watch wl-paste for changes and send to all connected devices."""
-    global _last_received_from_phone
-
-    while True:
-        try:
-            proc = subprocess.Popen(
-                ["wl-paste", "--watch", "cat"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-
-            while True:
-                line_bytes = proc.stdout.readline()
-                if not line_bytes:
-                    break
-
-                # Read the full clipboard content (wl-paste --watch cat outputs
-                # the entire clipboard each time it changes, terminated by EOF
-                # of the subprocess output for that change)
-                # Actually wl-paste --watch runs the command on each change,
-                # so we need a different approach
-                pass
-
-            proc.wait()
-        except Exception as e:
-            print(f"[clipboard-bridge] ! wl-paste error: {e}", flush=True)
-            time.sleep(3)
-
-
 def watch_local_clipboard_poll():
     """Poll wl-paste every 1s for changes (simpler than --watch for text)."""
     global _last_received_from_phone

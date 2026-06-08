@@ -200,7 +200,7 @@ PanelWindow {
             }
         }
 
-        // --- Two-column scrollable area ---
+        // --- Two-column scrollable area (KeybindColumn x2) ---
         Flickable {
             id: flick
             anchors.top: countText.bottom; anchors.topMargin: 8
@@ -214,174 +214,16 @@ PanelWindow {
                 width: parent.width
                 spacing: 32
 
-                // Left column
-                Column {
+                KeybindColumn {
                     id: leftCol
                     width: (parent.width - 32) / 2
-                    spacing: 0
-
-                    Repeater {
-                        model: root._leftColumn.length
-
-                        Item {
-                            id: leftDelegate
-                            property var entryData: root._leftColumn[index]
-                            width: leftCol.width
-                            height: entryData.kind === "section" ? 36 : 30
-
-                            // Section header
-                            Text {
-                                visible: leftDelegate.entryData.kind === "section"
-                                text: leftDelegate.entryData.action
-                                color: Theme.accent
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Config.menuTextSize
-                                font.weight: Font.DemiBold
-                                anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 4
-                            }
-
-                            // Keybind row
-                            Rectangle {
-                                visible: leftDelegate.entryData.kind === "keybind"
-                                anchors.fill: parent; radius: 4
-                                color: leftHoverMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-
-                                Text {
-                                    text: leftDelegate.entryData.action
-                                    color: Theme.fg
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Config.menuTextSize
-                                    anchors.left: parent.left; anchors.leftMargin: 6
-                                    anchors.right: leftBadges.left; anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    elide: Text.ElideRight
-                                }
-
-                                Row {
-                                    id: leftBadges
-                                    anchors.right: parent.right; anchors.rightMargin: 6
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 3
-
-                                    Repeater {
-                                        model: leftDelegate.entryData.kind === "keybind"
-                                            ? leftDelegate.entryData.combo.split(" + ") : []
-
-                                        Rectangle {
-                                            required property string modelData
-                                            height: 20; radius: 4
-                                            width: keyText.implicitWidth + 10
-                                            color: Theme.fgAlpha(Config.alphaTrack)
-                                            border.color: Theme.fgAlpha(Config.alphaSeparator)
-                                            border.width: 1
-
-                                            Text {
-                                                id: keyText
-                                                anchors.centerIn: parent
-                                                text: modelData
-                                                color: Theme.fgAlpha(Config.alphaBarIcon)
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 10
-                                                font.weight: Font.DemiBold
-                                            }
-                                        }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: leftHoverMa
-                                    anchors.fill: parent; hoverEnabled: true
-                                }
-                            }
-                        }
-                    }
+                    entries: root._leftColumn
                 }
 
-                // Right column
-                Column {
+                KeybindColumn {
                     id: rightCol
                     width: (parent.width - 32) / 2
-                    spacing: 0
-
-                    Repeater {
-                        model: root._rightColumn.length
-
-                        Item {
-                            id: rightDelegate
-                            property var entryData: root._rightColumn[index]
-                            width: rightCol.width
-                            height: entryData.kind === "section" ? 36 : 30
-
-                            // Section header
-                            Text {
-                                visible: rightDelegate.entryData.kind === "section"
-                                text: rightDelegate.entryData.action
-                                color: Theme.accent
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Config.menuTextSize
-                                font.weight: Font.DemiBold
-                                anchors.left: parent.left
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 4
-                            }
-
-                            // Keybind row
-                            Rectangle {
-                                visible: rightDelegate.entryData.kind === "keybind"
-                                anchors.fill: parent; radius: 4
-                                color: rightHoverMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-
-                                Text {
-                                    text: rightDelegate.entryData.action
-                                    color: Theme.fg
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Config.menuTextSize
-                                    anchors.left: parent.left; anchors.leftMargin: 6
-                                    anchors.right: rightBadges.left; anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    elide: Text.ElideRight
-                                }
-
-                                Row {
-                                    id: rightBadges
-                                    anchors.right: parent.right; anchors.rightMargin: 6
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 3
-
-                                    Repeater {
-                                        model: rightDelegate.entryData.kind === "keybind"
-                                            ? rightDelegate.entryData.combo.split(" + ") : []
-
-                                        Rectangle {
-                                            required property string modelData
-                                            height: 20; radius: 4
-                                            width: rKeyText.implicitWidth + 10
-                                            color: Theme.fgAlpha(Config.alphaTrack)
-                                            border.color: Theme.fgAlpha(Config.alphaSeparator)
-                                            border.width: 1
-
-                                            Text {
-                                                id: rKeyText
-                                                anchors.centerIn: parent
-                                                text: modelData
-                                                color: Theme.fgAlpha(Config.alphaBarIcon)
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 10
-                                                font.weight: Font.DemiBold
-                                            }
-                                        }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: rightHoverMa
-                                    anchors.fill: parent; hoverEnabled: true
-                                }
-                            }
-                        }
-                    }
+                    entries: root._rightColumn
                 }
             }
         }

@@ -13,7 +13,7 @@ sys.exit(0 if any(c.get('class') == target for c in clients) else 1)
 fi
 
 # Launch — reuses running Zen instance
-zen-browser -P "AI" --name "$CLASS" "https://claude.ai" &>/dev/null &
+MOZ_APP_REMOTINGNAME=ai-browser zen-browser -P "AI" "https://claude.ai" &>/dev/null &
 
 for i in $(seq 1 30); do
     sleep 0.2
