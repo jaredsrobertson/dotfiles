@@ -148,6 +148,23 @@ QMLEOF
     log "Generated Theme.qml (staged)"
 }
 
+generate_resolved_colors() {
+    # Resolved palette (post-accent-override) for live IPC reload.
+    # reloadTheme reads this instead of the theme JSON so --accent survives.
+    cat > "$STATE_DIR/resolved-colors.json" << RESOLVEDEOF
+{
+  "themeName": "$THEME_NAME", "themeId": "$THEME_ID",
+  "bg": "$bg", "fg": "$fg", "cursor": "$cursor",
+  "selection_bg": "$selection_bg", "selection_fg": "$selection_fg",
+  "accent": "$accent", "accent_alt": "$accent_alt",
+  "surface0": "$surface0", "surface1": "$surface1", "surface2": "$surface2",
+  "red": "$red", "green": "$green", "yellow": "$yellow", "blue": "$blue",
+  "magenta": "$magenta", "cyan": "$cyan", "orange": "$orange"
+}
+RESOLVEDEOF
+    log "Generated resolved-colors.json"
+}
+
 generate_hyprland_colors() {
     mkdir -p "$HOME/.config/hypr/theme"
     cat > "$HOME/.config/hypr/theme/colors.conf" << HYPREOF
@@ -525,6 +542,7 @@ done
 if [[ "$SEED" == true ]]; then
     echo "$TARGET" > "$STATE_FILE"
     generate_quickshell_theme
+    generate_resolved_colors
     generate_hyprland_colors
     generate_hyprlock_colors
     generate_kitty_theme
@@ -548,6 +566,7 @@ echo "$TARGET" > "$STATE_FILE"
 
 # 2. Generate config files
 generate_quickshell_theme
+generate_resolved_colors
 generate_hyprland_colors
 generate_hyprlock_colors
 generate_kitty_theme

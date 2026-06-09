@@ -43,11 +43,13 @@ PanelWindow {
         spacing: 4
         rightPadding: 8
 
-        ArchUpdate {
+
+
+        Tray {
             anchors.verticalCenter: parent.verticalCenter
         }
 
-        Tray {
+        CachyUpdate {
             anchors.verticalCenter: parent.verticalCenter
         }
 

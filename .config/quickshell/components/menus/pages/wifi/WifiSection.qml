@@ -10,20 +10,28 @@ Column {
 
     property bool scanListExpanded: false
 
+    // Reflects the PRIMARY interface (ethernet wins over wifi) so an
+    // ethernet-only machine no longer reads "Disconnected" in the header.
+    readonly property bool ethUp: SystemState.primaryNet === "eth" && SystemState.ethState === "connected"
+    readonly property bool wifiUp: SystemState.wifiState === "connected"
+    readonly property bool anyUp: ethUp || wifiUp
+
     // =========================================================================
-    // Connected Network + Radio Toggle
+    // Header — primary connection + wifi radio toggle
+    // Glyphs match the bar: wifi bars when on wifi, globe when on ethernet,
+    // globe-with-slash when offline (either medium).
     // =========================================================================
 
     Row {
         width: parent.width; spacing: 8
         Text {
-            text: SystemState.wifiState === "connected" ? "󰤨" : "󰤭"
-            color: SystemState.wifiState === "connected" ? Theme.fg : Theme.red
+            text: root.wifiUp ? "󰤨" : (root.ethUp ? "󰖟" : "󰖪")
+            color: root.anyUp ? Theme.fg : Theme.red
             font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
-            text: SystemState.wifiState === "connected" ? SystemState.wifiSsid : "Disconnected"
+            text: root.wifiUp ? SystemState.wifiSsid : (root.ethUp ? "Ethernet" : "Disconnected")
             color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
             width: parent.width - 80
@@ -42,16 +50,17 @@ Column {
         }
     }
 
+    // Wifi signal + IP — wifi-specific, so only when wifi is the live link
     Text {
-        visible: SystemState.wifiState === "connected"
+        visible: root.wifiUp
         text: SystemState.wifiSignal + "%  ·  " + SystemState.localIp
         color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
     }
 
-    // --- Live Speed ---
+    // --- Live Speed (primary interface — eth or wifi) ---
     Row {
         width: parent.width; spacing: 0
-        visible: SystemState.wifiState === "connected"
+        visible: root.anyUp
 
         Row {
             width: parent.width / 2; spacing: 6

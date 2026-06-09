@@ -1,38 +1,50 @@
 #!/usr/bin/env bash
 # =============================================================================
-# bootstrap.sh — Universal dotfiles: fresh-machine setup
+# bootstrap.sh — Universal dotfiles install / update (one command, both cases)
 #
+#   curl -fsSL https://raw.githubusercontent.com/jaredsrobertson/dotfiles/main/bootstrap.sh | bash
 #   bash bootstrap.sh [git@github.com:jaredsrobertson/dotfiles.git]
 #
-# Brings a brand-new machine (e.g. the desktop, user `admin`) to a working
-# state from the pushed repo. NO content mutation, NO username sed — the repo
-# is host-aware; this only detects the host and wires per-user bits.
+# Detects the situation and does the right thing:
+#   * No ~/.dotfiles            -> FRESH: clone bare, checkout, install packages,
+#                                  full setup.
+#   * ~/.dotfiles present       -> UPDATE: pull --ff-only, skip packages, setup.
+#
+# In both cases the idempotent setup steps run (host-detect, greeter sudoers
+# rule, theme seed, user services, QS reload) — they check-then-act, so re-runs
+# are safe and no-op what's already correct.
 #
 # Flags:
-#   --no-packages   skip the package-install step
-#   --with-sddm     place SDDM system files (sudo) without prompting
-#   --no-sddm       skip SDDM placement
+#   --no-packages     skip package install even on a fresh machine
+#   --with-packages   force package install even on an update
+#   --update          force update-mode (pull) even if detection is ambiguous
+#   --with-sddm       place SDDM system files (sudo) without prompting
+#   --no-sddm         skip SDDM placement
 #
-# Re-runnable. If the repo is already cloned it pulls instead of cloning.
+# SAFETY: refuses to pull if the dotfiles worktree has uncommitted changes.
+# Commit or stash them yourself first — this script never touches your edits.
 # =============================================================================
-set -uo pipefail   # deliberately NOT -e: this script handles failures itself
-                   # and must keep going (one missing package shouldn't abort).
+set -uo pipefail   # NOT -e: handles its own failures, must keep going.
 
 REPO_DEFAULT="git@github.com:jaredsrobertson/dotfiles.git"
 GIT_DIR="$HOME/.dotfiles"
 WORKTREE="$HOME"
 BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
 
-DO_PACKAGES=true
+DO_PACKAGES="auto"     # auto: yes on fresh, no on update
 DO_SDDM="prompt"
+FORCE_UPDATE=false
 REPO=""
 
 for arg in "$@"; do
     case "$arg" in
-        --no-packages) DO_PACKAGES=false ;;
-        --with-sddm)   DO_SDDM=true ;;
-        --no-sddm)     DO_SDDM=false ;;
-        *)             REPO="$arg" ;;
+        --no-packages)   DO_PACKAGES=false ;;
+        --with-packages) DO_PACKAGES=true ;;
+        --update)        FORCE_UPDATE=true ;;
+        --with-sddm)     DO_SDDM=true ;;
+        --no-sddm)       DO_SDDM=false ;;
+        -*)              echo "Unknown flag: $arg" >&2; exit 2 ;;
+        *)               REPO="$arg" ;;
     esac
 done
 REPO="${REPO:-$REPO_DEFAULT}"
@@ -41,24 +53,50 @@ dotfiles() { git --git-dir="$GIT_DIR" --work-tree="$WORKTREE" "$@"; }
 say()     { printf '  %s\n' "$*"; }
 section() { printf '\n=== %s ===\n' "$*"; }
 warn()    { printf '  ! %s\n' "$*" >&2; }
+die()     { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
 # =============================================================================
-# 1. Clone (or pull) the bare repo
+# 0. Determine mode: FRESH vs UPDATE
+# =============================================================================
+MODE="fresh"
+if [[ -d "$GIT_DIR" ]] || $FORCE_UPDATE; then
+    MODE="update"
+fi
+section "Mode: $MODE"
+say "repo: $REPO"
+
+# Resolve package default now that we know the mode
+if [[ "$DO_PACKAGES" == "auto" ]]; then
+    if [[ "$MODE" == "fresh" ]]; then DO_PACKAGES=true; else DO_PACKAGES=false; fi
+fi
+
+# =============================================================================
+# 1. Repository: clone (fresh) or pull (update, dirty-refusing)
 # =============================================================================
 section "Repository"
-if [[ -d "$GIT_DIR" ]]; then
-    say "Existing repo at $GIT_DIR — pulling"
-    dotfiles pull --ff-only || warn "pull failed (resolve manually, then re-run)"
+if [[ "$MODE" == "update" ]]; then
+    [[ -d "$GIT_DIR" ]] || die "update-mode but $GIT_DIR missing — run without --update for a fresh clone"
+
+    # SAFETY: refuse to pull over uncommitted local changes.
+    dotfiles config status.showUntrackedFiles no
+    if ! dotfiles diff --quiet 2>/dev/null || ! dotfiles diff --cached --quiet 2>/dev/null; then
+        echo
+        warn "Dotfiles worktree has uncommitted changes:"
+        dotfiles status --short 2>/dev/null | sed 's/^/      /' >&2
+        die "Commit or stash your changes, then re-run. This script will not overwrite local edits."
+    fi
+    say "worktree clean — pulling"
+    dotfiles pull --ff-only || die "pull failed (diverged history?) — resolve manually, then re-run"
+    say "up to date"
 else
+    if command -v git &>/dev/null; then :; else die "git not installed"; fi
     say "Cloning $REPO -> $GIT_DIR (bare)"
     if ! git clone --bare "$REPO" "$GIT_DIR"; then
         echo "Error: clone failed. For the PRIVATE repo you must authenticate first" >&2
-        echo "  (SSH key added to GitHub, or use an https PAT URL)." >&2
+        echo "  (SSH key added to GitHub, or an https PAT URL)." >&2
         exit 1
     fi
     dotfiles config status.showUntrackedFiles no
-
-    # Checkout, backing up any pre-existing conflicting files
     mkdir -p "$BACKUP"
     if ! dotfiles checkout 2>/dev/null; then
         say "Backing up conflicting files -> $BACKUP"
@@ -67,12 +105,12 @@ else
             mkdir -p "$BACKUP/$(dirname "$f")"
             mv "$WORKTREE/$f" "$BACKUP/$f" 2>/dev/null || true
         done
-        dotfiles checkout || { echo "Error: checkout still failing" >&2; exit 1; }
+        dotfiles checkout || die "checkout still failing — resolve manually"
     fi
     say "Checked out into \$HOME"
 fi
 
-# Wire the bare-repo ignore + quiet status
+# Wire bare-repo ignore + quiet status (idempotent)
 dotfiles config core.excludesFile "$HOME/.config/git/ignore"
 dotfiles config status.showUntrackedFiles no
 say "core.excludesFile wired"
@@ -80,71 +118,48 @@ say "core.excludesFile wired"
 # =============================================================================
 # 2. Packages  (resilient — never aborts; reports failures at the end)
 # =============================================================================
-# REVIEW THIS LIST before trusting it. Names occasionally differ between repo
-# and AUR; this installs with --needed and continues past any single failure.
-#
-# NOT in this list (you must provide them yourself):
-#   * awww-daemon  — your personal swww fork/rename (the systemd unit calls
-#                    /usr/bin/awww-daemon). Build/install it separately.
-#   * paru         — AUR helper; install it before running with packages.
-#   * mopidy Spotify credentials -> ~/.config/mopidy/credentials.conf (gitignored)
 PKGS=(
-    # Hyprland ecosystem
     hyprland hyprlock hypridle hyprpolkitagent hyprcursor
     xdg-desktop-portal-hyprland
-    # Shell / status bar (quickshell-git + the SUPER+TAB overview module)
     quickshell-git quickshell-overview-git
-    # Terminal + CLI
     kitty fish micro fastfetch eza bat ripgrep btop zoxide jq yazi fd dust
-    # Audio / music
     wireplumber pipewire pipewire-pulse pavucontrol
     mpv mpc
     mopidy mopidy-mpd mopidy-spotify mopidy-youtube
-    # Notifications / clipboard / screenshots / recording
     mako cliphist wl-clipboard grim slurp satty gpu-screen-recorder
-    # Network / bluetooth
     networkmanager nm-connection-editor bluez bluez-utils blueman kdeconnect
-    # Power / brightness (ddcutil + i2c-tools for desktop DDC/CI)
     power-profiles-daemon brightnessctl ddcutil i2c-tools upower
-    # Misc tooling
     inotify-tools
-    # Theming
     papirus-icon-theme adw-gtk3 qt6ct kvantum
-    # File manager
     dolphin
-    # Python deps for the helper scripts
     python-pillow python-dbus python-gobject
-    # Login manager
     sddm
 )
 
 if $DO_PACKAGES; then
     section "Packages"
     if ! command -v paru &>/dev/null; then
-        warn "paru not found — skipping package install. Install paru, then re-run with packages."
+        warn "paru not found — skipping packages. Install paru, then re-run with --with-packages."
     else
         say "Installing ${#PKGS[@]} packages (resilient; review the list in this script)"
         FAILED=()
         for p in "${PKGS[@]}"; do
-            if ! paru -S --needed --noconfirm "$p" &>/dev/null; then
-                FAILED+=("$p")
-            fi
+            paru -S --needed --noconfirm "$p" &>/dev/null || FAILED+=("$p")
         done
         if (( ${#FAILED[@]} )); then
-            warn "These packages did not install (wrong name? AUR? already covered?):"
+            warn "Did not install (wrong name? AUR? already covered?):"
             printf '      %s\n' "${FAILED[@]}" >&2
-            warn "Install/adjust them manually — bootstrap continues."
         else
             say "all packages installed"
         fi
     fi
 else
     section "Packages"
-    say "skipped (--no-packages)"
+    say "skipped ($([[ "$MODE" == update ]] && echo 'update mode — use --with-packages to force' || echo '--no-packages'))"
 fi
 
 # =============================================================================
-# 3. Scripts executable
+# 3. Scripts executable (idempotent)
 # =============================================================================
 section "chmod scripts"
 chmod +x "$HOME/.config/scripts/"*.sh 2>/dev/null || true
@@ -152,7 +167,7 @@ chmod +x "$HOME/.local/bin/theme-switch" 2>/dev/null || true
 say "ok"
 
 # =============================================================================
-# 4. Host detection + per-user generated bits
+# 4. Host detection + per-user generated bits (idempotent)
 # =============================================================================
 section "Host detection"
 if [[ -x "$HOME/.config/scripts/host-detect.sh" ]]; then
@@ -167,33 +182,27 @@ section "hyprlock background path"
     && say "wrote hyprlock-bg.conf" || warn "hyprlock-bg.sh missing"
 
 section "Brightness backend"
-rm -f "$HOME/.local/state/quickshell/brightness-backend"
 if [[ -x "$HOME/.config/scripts/brightness.sh" ]]; then
     if "$HOME/.config/scripts/brightness.sh" has >/dev/null 2>&1; then
         say "backlight present"
     else
-        say "no backlight (controls will self-hide; set up ddcutil + i2c group for DDC/CI)"
+        say "no backlight (controls self-hide; set up ddcutil + i2c group for DDC/CI)"
     fi
 fi
 
 # =============================================================================
-# 5. Seed theme config files for cold boot
+# 5. Seed theme config files (cold-boot prep + resolved-colors sidecar)
 # =============================================================================
-# hyprland.conf sources the GENERATED theme/colors.conf and QuickShell needs
-# globals/Theme.qml — both are gitignored, so a fresh checkout lacks them and
-# would error on first launch. `theme-switch --seed` generates exactly those
-# files (no wallpaper / no sudo / no IPC — safe outside a Wayland session).
-# On first graphical login, autostart's theme-switch regenerates them properly
-# (with wallpaper).
-section "Seed theme config (cold boot)"
+section "Seed theme config"
 if [[ -x "$HOME/.local/bin/theme-switch" ]]; then
-    "$HOME/.local/bin/theme-switch" --seed || warn "theme seed failed (run 'theme-switch <id> --seed' after login)"
+    "$HOME/.local/bin/theme-switch" --seed && say "seeded theme config + resolved-colors.json" \
+        || warn "theme seed failed (run 'theme-switch --seed' after review)"
 else
-    warn "theme-switch missing — Hyprland color source + Theme.qml will be absent on first boot"
+    warn "theme-switch missing — color source + Theme.qml absent on first boot"
 fi
 
 # =============================================================================
-# 6. Overview module config seed
+# 6. Overview module config seed (idempotent)
 # =============================================================================
 section "Overview module config"
 OV_USER="$HOME/.config/quickshell/overview/config.json"
@@ -209,30 +218,22 @@ else
 fi
 
 # =============================================================================
-# 7. Enable user services
+# 7. User services (idempotent)
 # =============================================================================
 section "User services"
 USER_SERVICES=(
-    awww-daemon
-    systray-monitor
-    mako
-    mopidy
-    notification-logger
-    kdeconnect-clipboard-bridge
+    awww-daemon systray-monitor mako mopidy
+    notification-logger kdeconnect-clipboard-bridge
 )
 systemctl --user daemon-reload 2>/dev/null || true
 for svc in "${USER_SERVICES[@]}"; do
-    if systemctl --user enable "$svc.service" &>/dev/null; then
-        say "enabled $svc"
-    else
-        warn "could not enable $svc (unit missing or dep not installed)"
-    fi
+    systemctl --user enable "$svc.service" &>/dev/null \
+        && say "enabled $svc" || warn "could not enable $svc (unit missing or dep absent)"
 done
-# Optional arch-update timer (provided by the arch-update package, if installed)
 systemctl --user enable arch-update.timer &>/dev/null && say "enabled arch-update.timer" || true
 
 # =============================================================================
-# 8. SDDM system files (sudo)
+# 8. SDDM system files + greeter sudoers rule (sudo)
 # =============================================================================
 place_sddm() {
     local THEME_DST="/usr/share/sddm/themes/hypr-greeter"
@@ -246,9 +247,20 @@ place_sddm() {
     sudo install -Dm644 "$SRC/greeter-hyprland.conf" /var/lib/sddm/.config/hypr/hyprland.conf
     sudo chown -R sddm:sddm /var/lib/sddm/.config 2>/dev/null || true
     say "SDDM theme + drop-in + greeter config placed"
-    say "(theme.conf colors are written by theme-switch via the passwordless"
-    say " update-greeter.sh sudoers rule — set that up separately if you want"
-    say " the login screen to follow your theme.)"
+
+    # Passwordless rule so theme-switch can update greeter colors on switch.
+    # Path is per-user (sudoers can't expand ~), self-fills per host.
+    # visudo -c -f validates ONLY this file; self-cleans if malformed so a bad
+    # rule can never wedge sudo. Idempotent: re-running just re-validates.
+    echo "$USER ALL=(root) NOPASSWD: $HOME/.config/scripts/update-greeter.sh" \
+        | sudo tee /etc/sudoers.d/theme-greeter >/dev/null
+    sudo chmod 440 /etc/sudoers.d/theme-greeter
+    if sudo visudo -c -f /etc/sudoers.d/theme-greeter >/dev/null 2>&1; then
+        say "greeter sudoers rule installed ($USER)"
+    else
+        sudo rm -f /etc/sudoers.d/theme-greeter
+        warn "greeter sudoers rule failed visudo — removed (greeter won't theme)"
+    fi
 }
 
 section "SDDM"
@@ -256,21 +268,42 @@ case "$DO_SDDM" in
     true)  place_sddm ;;
     false) say "skipped (--no-sddm)" ;;
     prompt)
-        read -rp "  Place SDDM system files now (needs sudo)? [y/N] " ans
-        if [[ "$ans" =~ ^[Yy]$ ]]; then place_sddm; else say "skipped"; fi
+        # On update, only re-run if files are missing; otherwise it's noise.
+        if [[ "$MODE" == "update" && -f /etc/sudoers.d/theme-greeter && -f /usr/share/sddm/themes/hypr-greeter/Main.qml ]]; then
+            say "SDDM already configured (update mode) — skipping; use --with-sddm to force"
+        else
+            read -rp "  Place SDDM system files now (needs sudo)? [y/N] " ans
+            if [[ "$ans" =~ ^[Yy]$ ]]; then place_sddm; else say "skipped"; fi
+        fi
         ;;
 esac
 
 # =============================================================================
+# 9. Reload running session (update only — fresh has no session yet)
+# =============================================================================
+if [[ "$MODE" == "update" ]]; then
+    section "Reload session"
+    if pgrep -x quickshell &>/dev/null; then
+        pkill -x quickshell 2>/dev/null && say "restarted quickshell (autostart respawns it)" || true
+    else
+        say "quickshell not running — nothing to reload"
+    fi
+    if pgrep -x Hyprland &>/dev/null || pgrep -x hyprland &>/dev/null; then
+        hyprctl reload &>/dev/null && say "hyprctl reload" || true
+    fi
+fi
+
+# =============================================================================
 # Done
 # =============================================================================
-section "Bootstrap complete"
-say "Drop Spotify creds:  ~/.config/mopidy/credentials.conf  (gitignored)"
-say "Verify before logging into the Hyprland session:"
-say "  ~/.config/scripts/host-detect.sh        # prints host"
-say "  ls -l ~/.config/hypr/host.conf          # -> hosts/<host>.conf"
-say "Then log in via SDDM (or 'Hyprland'/'start-hyprland'). After login:"
-say "  hyprctl configerrors                    # expect clean"
-say "  qs ipc -c overview call overview toggle  # SUPER+TAB overview"
-say "If the desktop monitor differs from DP-3 2560x1440, edit"
-say "  ~/.config/hypr/hosts/desktop.conf to match 'hyprctl monitors'."
+section "$([[ "$MODE" == fresh ]] && echo 'Bootstrap complete' || echo 'Update complete')"
+if [[ "$MODE" == "fresh" ]]; then
+    say "Drop Spotify creds:  ~/.config/mopidy/credentials.conf  (gitignored)"
+    say "Verify before first Hyprland login:"
+    say "  ~/.config/scripts/host-detect.sh        # prints host"
+    say "  ls -l ~/.config/hypr/host.conf          # -> hosts/<host>.conf"
+    say "Then log in via SDDM. After login:  hyprctl configerrors  (expect clean)"
+else
+    say "Pulled + setup re-applied. If glyphs/theme changed, the QS restart above"
+    say "should reflect it. Check:  dotfiles status   (expect clean)"
+fi

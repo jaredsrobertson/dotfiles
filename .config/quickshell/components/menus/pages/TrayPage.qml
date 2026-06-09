@@ -13,12 +13,45 @@ Column {
     property int selectedIndex: -1
     property var selectedItem: null
 
-    function showMenu(index) {
+    // Items pinned to the bar (rendered there, hidden from this grid).
+    readonly property var pinnedIds: ["arch-update"]
+
+    // Grid model = all tray items minus the pinned ones.
+    readonly property var gridItems: {
+        let out = [];
         let items = SystemState.trayItems;
+        for (let i = 0; i < items.length; i++)
+            if (pinnedIds.indexOf((items[i].id || "").toLowerCase()) < 0)
+                out.push(items[i]);
+        return out;
+    }
+
+    Component.onCompleted: {
+            // Fresh mount → show grid, unless we were loaded to jump straight to a
+            // pinned item's menu (UnifiedMenu sets pendingItemId, consumed in onLoaded).
+            backToList();
+        }
+
+    function showMenu(index) {
+        let items = trayRoot.gridItems;
         if (index < 0 || index >= items.length) return;
         selectedItem = items[index];
         selectedIndex = index;
     }
+
+    // Open a specific item's menu by id, regardless of grid filtering.
+    // Used by the bar-pinned Arch-Update icon via shell IPC.
+    function showMenuById(itemId) {
+        let items = SystemState.trayItems;
+        for (let i = 0; i < items.length; i++) {
+            if ((items[i].id || "").toLowerCase() === itemId.toLowerCase()) {
+                selectedItem = items[i];
+                selectedIndex = 0;   // non-(-1) so the menu view shows
+                return;
+            }
+        }
+    }
+
     function backToList() {
         selectedIndex = -1;
         selectedItem = null;
@@ -45,14 +78,14 @@ Column {
         Flow {
             width: parent.width
             spacing: 6
-            visible: SystemState.trayItems.length > 0
+            visible: trayRoot.gridItems.length > 0
 
             Repeater {
-                model: SystemState.trayItems.length
+                model: trayRoot.gridItems.length
 
                 Rectangle {
                     id: trayIcon
-                    property var itemData: SystemState.trayItems[index]
+                    property var itemData: trayRoot.gridItems[index]
                     width: 36; height: 36; radius: 8
                     color: trayIconMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
@@ -119,7 +152,7 @@ Column {
 
         // Empty state
         Text {
-            visible: SystemState.trayItems.length === 0
+            visible: trayRoot.gridItems.length === 0
             text: "No tray items"; color: Theme.fgAlpha(Config.alphaMeta)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
         }

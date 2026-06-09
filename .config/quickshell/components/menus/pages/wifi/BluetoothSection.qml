@@ -9,6 +9,8 @@ Column {
     spacing: 4
 
     property bool btScanning: false
+    property bool devicesExpanded: false
+    property bool showNameless: false   // reveal MAC-only (unnamed) discovered devices
 
     // Cleared by WifiPage on menu close so stale scan results don't linger.
     function clearDiscovered() {
@@ -27,7 +29,10 @@ Column {
         return "󰂱"
     }
 
-    // Header + Power Toggle
+    // =========================================================================
+    // Header + Power Toggle  (always visible — parallel to wifi header)
+    // =========================================================================
+
     Row {
         width: parent.width
         spacing: 8
@@ -75,7 +80,7 @@ Column {
         }
     }
 
-    // Connected devices
+    // Connected devices — always visible (parallel to connected wifi network)
     Column {
         width: parent.width; spacing: 2
         visible: SystemState.btPowered && SystemState.btConnected.length > 0
@@ -140,138 +145,188 @@ Column {
         }
     }
 
-    // Paired devices (not currently connected)
-    Column {
-        width: parent.width; spacing: 2
-        visible: SystemState.btPowered && btDeviceModel.count > 0
+    // =========================================================================
+    // Devices (collapsible) — paired + discovered + scan, mirroring "Networks"
+    // =========================================================================
 
-        Repeater {
-            model: btDeviceModel.count
+    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator); visible: SystemState.btPowered }
 
-            Rectangle {
-                id: btPairedDelegate
-                property var dev: index < btDeviceModel.count ? btDeviceModel.get(index) : null
-                width: root.width; height: 28; radius: 4
-                color: btPairedMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+    Item {
+        width: parent.width; height: 24
+        visible: SystemState.btPowered
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.devicesExpanded = !root.devicesExpanded }
 
-                Row {
-                    anchors.left: parent.left; anchors.leftMargin: 6
-                    anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                    Text {
-                        text: btPairedDelegate.dev ? (btPairedDelegate.dev.icon || "󰂱") : "󰂱"
-                        color: Theme.fgAlpha(Config.alphaMuted)
-                        font.family: Theme.fontFamily; font.pixelSize: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: btPairedDelegate.dev ? btPairedDelegate.dev.label : ""
-                        color: btPairedMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
-                        font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                        width: root.width - 60; elide: Text.ElideRight
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-
-                MouseArea {
-                    id: btPairedMa
-                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (!btPairedDelegate.dev) return
-                        btAction.command = ["bluetoothctl", "connect", btPairedDelegate.dev.mac]
-                        btAction.running = true; btRefreshTimer.restart()
-                    }
-                }
-            }
+        Text {
+            text: "Devices"; color: Theme.fgAlpha(Config.alphaSecondary)
+            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+        }
+        Text {
+            text: (btDeviceModel.count + btDiscoveredModel.count).toString()
+            color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11
+            anchors.right: devChevron.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+        }
+        Text {
+            id: devChevron; text: root.devicesExpanded ? "󰅃" : "󰅀"
+            color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 14
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
         }
     }
 
-    // Discovered (unpaired) — scrollable, capped height. Click = pair/trust/connect.
+    // Collapsible body — visibility toggle (no height-slide to avoid binding
+    // loops from the nested contentHeight-bound discovered ListView).
     Column {
-        width: parent.width; spacing: 2
-        visible: SystemState.btPowered && (root.btScanning || btDiscoveredModel.count > 0)
+        id: devicesBody
+        width: parent.width; spacing: 4
+        visible: SystemState.btPowered && root.devicesExpanded
 
-        Text {
-            text: "Discovered"
-            color: Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily; font.pixelSize: 11; topPadding: 4
-        }
+        // Paired devices (not currently connected)
+        Column {
+            width: parent.width; spacing: 2
+            visible: btDeviceModel.count > 0
 
-        Item {
-            width: parent.width
-            height: Math.min(discoveredList.contentHeight, 150)
-            clip: true
+            Repeater {
+                model: btDeviceModel.count
 
-            ListView {
-                id: discoveredList
-                anchors.fill: parent
-                model: btDiscoveredModel
-                spacing: 1; clip: true
-                boundsBehavior: Flickable.StopAtBounds
-
-                delegate: Rectangle {
-                    width: ListView.view.width; height: 30; radius: 4
-                    color: discMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-                    opacity: model.pairing ? 0.5 : 1.0
+                Rectangle {
+                    id: btPairedDelegate
+                    property var dev: index < btDeviceModel.count ? btDeviceModel.get(index) : null
+                    width: root.width; height: 28; radius: 4
+                    color: btPairedMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                     Row {
                         anchors.left: parent.left; anchors.leftMargin: 6
                         anchors.verticalCenter: parent.verticalCenter; spacing: 8
                         Text {
-                            text: model.icon || "󰂱"
-                            color: Theme.fgAlpha(Config.alphaSecondary)
+                            text: btPairedDelegate.dev ? (btPairedDelegate.dev.icon || "󰂱") : "󰂱"
+                            color: Theme.fgAlpha(Config.alphaMuted)
                             font.family: Theme.fontFamily; font.pixelSize: 12
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
-                            text: model.label
-                            color: discMa.containsMouse ? Theme.accent : Theme.fg
+                            text: btPairedDelegate.dev ? btPairedDelegate.dev.label : ""
+                            color: btPairedMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
                             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                            width: root.width - 90; elide: Text.ElideRight
+                            width: root.width - 60; elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
 
-                    Text {
-                        text: model.pairing ? "Pairing…" : "Pair"
-                        color: Theme.fgAlpha(Config.alphaMuted)
-                        font.family: Theme.fontFamily; font.pixelSize: 10
-                        anchors.right: parent.right; anchors.rightMargin: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-
                     MouseArea {
-                        id: discMa
+                        id: btPairedMa
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (model.pairing) return
-                            btDiscoveredModel.setProperty(index, "pairing", true)
-                            btPairProcess.command = ["bash", Config.scriptsDir + "/bt-pair.sh", model.mac]
-                            btPairProcess.running = true
-                            btPairRefresh.restart()
+                            if (!btPairedDelegate.dev) return
+                            btAction.command = ["bluetoothctl", "connect", btPairedDelegate.dev.mac]
+                            btAction.running = true; btRefreshTimer.restart()
                         }
                     }
                 }
             }
         }
-    }
 
-    // Scan button
-    Text {
-        visible: SystemState.btPowered
-        text: root.btScanning ? "Scanning…" : "Scan for devices"
-        color: btScanMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-        font.family: Theme.fontFamily; font.pixelSize: 11; topPadding: 4
-        Behavior on color { ColorAnimation { duration: 150 } }
+        // Discovered (unpaired) — scrollable, capped height. Click = pair/trust/connect.
+        Column {
+            width: parent.width; spacing: 2
+            visible: root.btScanning || btDiscoveredModel.count > 0
 
-        MouseArea {
-            id: btScanMa
-            anchors.fill: parent; anchors.margins: -4
-            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                root.btScanning = true
-                btDiscoveredModel.clear()
-                btScan.running = true
-                btScanStopTimer.restart()
+            Text {
+                text: "Discovered"
+                color: Theme.fgAlpha(Config.alphaMeta)
+                font.family: Theme.fontFamily; font.pixelSize: 11; topPadding: 4
+            }
+
+            Item {
+                width: parent.width
+                height: Math.min(discoveredList.contentHeight, 150)
+                clip: true
+
+                ListView {
+                    id: discoveredList
+                    anchors.fill: parent
+                    model: btDiscoveredModel
+                    spacing: 1; clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Rectangle {
+                        width: ListView.view.width; height: 30; radius: 4
+                        color: discMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                        opacity: model.pairing ? 0.5 : 1.0
+
+                        Row {
+                            anchors.left: parent.left; anchors.leftMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                            Text {
+                                text: model.icon || "󰂱"
+                                color: Theme.fgAlpha(Config.alphaSecondary)
+                                font.family: Theme.fontFamily; font.pixelSize: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: model.label
+                                color: discMa.containsMouse ? Theme.accent : Theme.fg
+                                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                                width: root.width - 90; elide: Text.ElideRight
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+
+                        Text {
+                            text: model.pairing ? "Pairing…" : "Pair"
+                            color: Theme.fgAlpha(Config.alphaMuted)
+                            font.family: Theme.fontFamily; font.pixelSize: 10
+                            anchors.right: parent.right; anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+
+                        MouseArea {
+                            id: discMa
+                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (model.pairing) return
+                                btDiscoveredModel.setProperty(index, "pairing", true)
+                                btPairProcess.command = ["bash", Config.scriptsDir + "/bt-pair.sh", model.mac]
+                                btPairProcess.running = true
+                                btPairRefresh.restart()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Show / hide nameless (MAC-only) devices
+        Text {
+            text: (root.showNameless ? "󰛐  Hide unnamed devices" : "󰛐  Show unnamed devices")
+            color: namelessMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
+            font.family: Theme.fontFamily; font.pixelSize: 11; topPadding: 4
+            Behavior on color { ColorAnimation { duration: 150 } }
+
+            MouseArea {
+                id: namelessMa
+                anchors.fill: parent; anchors.margins: -4
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: { root.showNameless = !root.showNameless; btFetchDiscovered.running = true }
+            }
+        }
+
+        // Scan button
+        Text {
+            text: root.btScanning ? "Scanning…" : "Scan for devices"
+            color: btScanMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
+            font.family: Theme.fontFamily; font.pixelSize: 11; topPadding: 2
+            Behavior on color { ColorAnimation { duration: 150 } }
+
+            MouseArea {
+                id: btScanMa
+                anchors.fill: parent; anchors.margins: -4
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    root.btScanning = true
+                    btDiscoveredModel.clear()
+                    btScan.running = true
+                    btScanStopTimer.restart()
+                }
             }
         }
     }
@@ -282,6 +337,15 @@ Column {
 
     ListModel { id: btDeviceModel }      // paired, not connected
     ListModel { id: btDiscoveredModel }  // discovered, not paired
+
+    // True when a device's advertised name is absent or just its MAC
+    // (dash- or colon-formatted), i.e. it broadcast no friendly name.
+    function _isNameless(name, mac) {
+        if (!name) return true
+        let n = name.replace(/[-:]/g, "").toLowerCase()
+        let m = mac.replace(/[-:]/g, "").toLowerCase()
+        return n === m
+    }
 
     Process {
         id: btFetchDevices
@@ -297,7 +361,8 @@ Column {
                 for (let i = 0; i < lines.length; i++) {
                     let parts = lines[i].split('|')
                     if (parts.length < 2 || !parts[0]) continue
-                    let mac = parts[0]; let name = parts.slice(1).join('|')
+                    let mac = parts[0]
+                    let name = parts.slice(1).join('|').replace(/\x1b\[[0-9;]*[mGK]/g, '').trim()
                     if (connMacs[mac]) continue
                     btDeviceModel.append({ label: name || mac, mac: mac, icon: root.iconForName(name) })
                 }
@@ -324,8 +389,12 @@ Column {
                 for (let i = 0; i < lines.length; i++) {
                     let parts = lines[i].split('|')
                     if (parts.length < 2 || !parts[0]) continue
-                    let mac = parts[0]; let name = parts.slice(1).join('|')
-                    let label = (name && name !== mac) ? name : mac
+                    let mac = parts[0]
+                    // Strip any embedded ANSI escape (some BLE names carry it) + trim.
+                    let name = parts.slice(1).join('|').replace(/\x1b\[[0-9;]*[mGK]/g, '').trim()
+                    let nameless = root._isNameless(name, mac)
+                    if (nameless && !root.showNameless) continue
+                    let label = nameless ? mac : name
                     btDiscoveredModel.append({
                         label: label, mac: mac, icon: root.iconForName(name),
                         pairing: pairingMacs[mac] === true
@@ -350,7 +419,8 @@ Column {
                 for (let i = 0; i < lines.length; i++) {
                     let parts = lines[i].split('|')
                     if (parts.length < 2 || !parts[0]) continue
-                    let mac = parts[0]; let name = parts[1] || mac
+                    let mac = parts[0]
+                    let name = (parts[1] || mac).replace(/\x1b\[[0-9;]*[mGK]/g, '').trim()
                     let battery = parseInt(parts[2]) || -1
                     devices.push({ mac: mac, name: name, battery: battery, icon: root.iconForName(name) })
                 }

@@ -21,6 +21,10 @@ PanelWindow {
     property string currentPage: "all"
     property string requestedPage: ""
 
+    // Set by shell IPC (openTrayItem). When the tray page finishes loading,
+    // its menu is opened straight to this item, then the id is cleared.
+    property string pendingItemId: ""
+
     // Battery page is dropped from the nav order on machines with no battery
     // (desktop). Left/Right arrow nav and getPageSource both key off this, so a
     // missing battery page is simply unreachable rather than blank.
@@ -34,6 +38,27 @@ PanelWindow {
         if (root.currentPage === page) return;
         root.requestedPage = page;
         fadeAnim.start();
+    }
+
+    // Open the tray page directly to a specific SNI item's menu (by id).
+    function openTrayItemMenu(itemId) {
+        root.pendingItemId = itemId;
+        if (root.currentPage === "tray") {
+            // Already on the tray page — drive it directly.
+            if (pageLoader.item && pageLoader.item.showMenuById) {
+                pageLoader.item.showMenuById(itemId);
+                root.pendingItemId = "";
+            }
+        } else {
+            root.currentPage = "tray";   // onLoaded will consume pendingItemId
+        }
+    }
+
+    // Reset the tray page back to its icon grid (used when the chevron opens
+    // the tray page, so it never reappears mid-menu from a prior bar-icon use).
+    function resetTrayPage() {
+        if (pendingItemId === "" && pageLoader.item && pageLoader.item.backToList)
+            pageLoader.item.backToList();
     }
 
     onVisibleChanged: {
@@ -121,6 +146,15 @@ PanelWindow {
                 width: parent.width
                 asynchronous: false
                 source: getPageSource(root.currentPage)
+
+                // When a page finishes loading and a tray item is pending,
+                // drive the freshly-loaded TrayPage straight to that item's menu.
+                onLoaded: {
+                    if (root.pendingItemId !== "" && item && item.showMenuById) {
+                        item.showMenuById(root.pendingItemId);
+                        root.pendingItemId = "";
+                    }
+                }
             }
         }
 

@@ -35,3 +35,4 @@ Downloads/
 .local/share/Trash/
 __pycache__/
 *.pyc
+.local/state/quickshell/resolved-colors.json

@@ -340,7 +340,7 @@ Item {
             }
         }
     }
-    Timer { id: pcInfoTimer; interval: 3000; running: true; repeat: true; onTriggered: fetchPcInfo.running = true }
+    Timer { id: pcInfoTimer; interval: root.menuActive ? 3000 : 30000; running: true; repeat: true; onTriggered: fetchPcInfo.running = true }
 
     // =========================================================================
     // Media (Mopidy via mpc + mopidy-helper.py)
@@ -452,9 +452,11 @@ Item {
     }
 
     function reloadTheme(themeId) {
+        // Reads the resolved-colors sidecar (written by theme-switch AFTER any
+        // --accent override is applied) so live IPC reloads honor overrides.
+        // themeId kept in the signature for caller compatibility; unused here.
         reloadThemeProcess.command = ["python3", "-c",
-            "import json,os,sys;d=json.load(open(os.path.expanduser('~/.config/themes/'+sys.argv[1]+'.json')));c=d['colors'];print('themeName='+d['name']);print('themeId='+d['id']);[print(k+'='+v) for k,v in c.items()]",
-            themeId
+            "import json,os;d=json.load(open(os.path.expanduser('~/.local/state/quickshell/resolved-colors.json')));[print(k+'='+v) for k,v in d.items()]"
         ];
         reloadThemeProcess.running = true;
     }

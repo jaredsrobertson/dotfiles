@@ -123,12 +123,28 @@ ShellRoot {
         function openMenu(page: string): void {
             if (menuVisible && menu.currentPage === page) menuVisible = false;
             else if (menuVisible) { menu.setPage(page); menuPage = page; }
-            else { menu.currentPage = page; menuPage = page; menuVisible = true; }
+            else {
+                menu.currentPage = page;
+                menuPage = page;
+                if (page === "tray") menu.resetTrayPage();
+                menuVisible = true;
+            }
         }
         function closeMenu(): void { menuVisible = false; }
         function toggleMenu(): void {
             if (menuVisible) menuVisible = false;
             else { menu.currentPage = "all"; menuPage = "all"; menuVisible = true; }
+        }
+
+        // Open the unified menu's tray page directly to a specific SNI item's
+        // menu (used by the bar-pinned Arch-Update icon).
+        function openTrayItem(itemId: string): void {
+            menuPage = "tray";
+            if (!menuVisible) {
+                menu.currentPage = "tray";
+                menuVisible = true;
+            }
+            menu.openTrayItemMenu(itemId);
         }
 
         function toggleLauncher(): void { if (launcherVisible) launcherVisible = false; else { launcherQuery = ""; launcherVisible = true; } }
