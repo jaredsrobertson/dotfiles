@@ -13,11 +13,15 @@ Column {
     property bool dnsExpanded: false
     property string _connName: ""
 
+    // Online over either medium (eth primary or wifi connected).
+    readonly property bool online: (SystemState.primaryNet === "eth" && SystemState.ethState === "connected")
+                                   || SystemState.wifiState === "connected"
+
     readonly property var dnsProviders: [
         { label: "Auto (DHCP)",  value: "default",    dns: "" },
+        { label: "AdGuard",      value: "adguard",    dns: "94.140.14.14,94.140.15.15" },
         { label: "Cloudflare",   value: "cloudflare", dns: "1.1.1.1,1.0.0.1" },
         { label: "Google",       value: "google",     dns: "8.8.8.8,8.8.4.4" },
-        { label: "AdGuard",      value: "adguard",    dns: "94.140.14.14,94.140.15.15" },
         { label: "Quad9",        value: "quad9",      dns: "9.9.9.9,149.112.112.112" }
     ]
 
@@ -30,15 +34,15 @@ Column {
     function detectDnsProvider(dnsStr) {
         if (!dnsStr) return "default"
         let first = dnsStr.split(",")[0].trim()
+        if (first === "94.140.14.14") return "adguard"
         if (first === "1.1.1.1") return "cloudflare"
         if (first === "8.8.8.8") return "google"
-        if (first === "94.140.14.14") return "adguard"
         if (first === "9.9.9.9") return "quad9"
         return "default"
     }
 
     function setDns(provider, dnsServers) {
-        if (!_connName || dnsChanging || SystemState.wifiState !== "connected") return
+        if (!_connName || dnsChanging || !root.online) return
         dnsChanging = true
         activeDns = provider
         if (provider === "default") {
@@ -172,7 +176,7 @@ Column {
     Process {
         id: fetchDns
         command: ["bash", "-c",
-            "CONN=$(nmcli -t -f GENERAL.CONNECTION device show " + SystemState.wifiDevice +
+            "CONN=$(nmcli -t -f GENERAL.CONNECTION device show " + SystemState.netDevice +
             " 2>/dev/null | cut -d: -f2-); [ -z \"$CONN\" ] || [ \"$CONN\" = \"--\" ] && exit 0; " +
             "echo conn=$CONN; DNS=$(nmcli -g ipv4.dns connection show \"$CONN\" 2>/dev/null); " +
             "IGNORE=$(nmcli -g ipv4.ignore-auto-dns connection show \"$CONN\" 2>/dev/null); " +

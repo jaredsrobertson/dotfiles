@@ -307,3 +307,15 @@ else
     say "Pulled + setup re-applied. If glyphs/theme changed, the QS restart above"
     say "should reflect it. Check:  dotfiles status   (expect clean)"
 fi
+
+section "AdGuard default DNS"
+if [[ -x "$HOME/.config/scripts/set-adguard-dns.sh" ]]; then
+    if resolvectl status 2>/dev/null | grep -q '94.140.14.14'; then
+        say "AdGuard already set as global DNS"
+    else
+        "$HOME/.config/scripts/set-adguard-dns.sh" && say "AdGuard DNS configured" \
+            || warn "AdGuard DNS setup failed — run set-adguard-dns.sh manually"
+    fi
+else
+    warn "set-adguard-dns.sh missing"
+fi
