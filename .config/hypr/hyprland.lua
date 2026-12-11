@@ -1,8 +1,7 @@
 -- =============================================================================
 -- Hyprland Configuration — Lua
 --
--- Entry point. Hyprland resolves hyprland.lua BEFORE hyprland.conf, so this
--- file taking over is automatic. Rollback = rename this to hyprland.lua.bak.
+-- Entry point. Hyprland >= 0.57 is Lua-only (hyprlang support removed).
 --
 -- package.path is set by Hyprland to:
 --     <configdir>/?.lua ; <configdir>/?/init.lua ; <system paths>
@@ -10,8 +9,7 @@
 -- so editing any module below triggers a reload. reload() also clears
 -- package.loaded for non-stdlib modules, so requires re-execute each time.
 --
--- Host detection is now RUNTIME (see below). hosts/*.lua are plain data
--- modules. The old host.conf symlink and host-detect.sh are obsolete.
+-- Host detection is RUNTIME (see below). hosts/*.lua are plain data modules.
 -- =============================================================================
 
 local function readLine(path)

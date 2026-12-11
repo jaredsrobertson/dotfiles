@@ -14,9 +14,7 @@ import dbus.service
 import dbus.mainloop.glib
 from gi.repository import GLib
 import json
-import os
 import signal
-import sys
 from pathlib import Path
 
 OUTPUT_FILE = Path("/tmp/systray-items.json")
@@ -36,7 +34,9 @@ class StatusNotifierWatcher(dbus.service.Object):
         self._items = {}       # key -> item dict
         self._hosts = []
         self._write_timer = None
-        self._signal_matches = {}  # key -> list of SignalMatch objects
+        self._signal_matches = {}  # key -> list of SignalMatch objects (item props)
+        self._menu_matches = {}    # key -> SignalMatch (DBusMenu LayoutUpdated)
+        self._prop_timers = {}     # key -> GLib source id (debounced re-read)
         self._retry_counts = {}    # key -> int (failed read attempts)
 
         bus_name = dbus.service.BusName(
@@ -180,7 +180,11 @@ class StatusNotifierWatcher(dbus.service.Object):
             self._schedule_write()
 
     def _disconnect_signals(self, key):
-        for match in self._signal_matches.pop(key, []):
+        matches = self._signal_matches.pop(key, [])
+        menu_match = self._menu_matches.pop(key, None)
+        if menu_match is not None:
+            matches.append(menu_match)
+        for match in matches:
             try:
                 match.remove()
             except Exception:
@@ -228,7 +232,10 @@ class StatusNotifierWatcher(dbus.service.Object):
             else:
                 item["menu_path"] = ""
 
-            # Connect change signals
+            # Connect change signals. Drop the previous set first: every
+            # re-read used to stack another set of handlers, so each signal
+            # fanned out into more re-reads (runaway CPU + memory).
+            self._disconnect_signals(key)
             matches = []
             for sig in ("NewIcon", "NewTitle", "NewToolTip", "NewAttentionIcon"):
                 try:
@@ -271,8 +278,15 @@ class StatusNotifierWatcher(dbus.service.Object):
         return False
 
     def _on_prop_changed(self, key):
-        """Re-read properties on change signal (debounced)."""
-        GLib.timeout_add(50, self._read_item, key)
+        """Re-read properties on change signal (debounced: one pending per key)."""
+        pending = self._prop_timers.pop(key, None)
+        if pending:
+            GLib.source_remove(pending)
+        self._prop_timers[key] = GLib.timeout_add(50, self._prop_timer_fired, key)
+
+    def _prop_timer_fired(self, key):
+        self._prop_timers.pop(key, None)
+        return self._read_item(key)
 
     def _on_status_changed(self, key, status):
         if key in self._items:
@@ -303,7 +317,13 @@ class StatusNotifierWatcher(dbus.service.Object):
             _revision, layout = menu_iface.GetLayout(0, -1, [])
             item["menu"] = self._parse_layout(layout)
 
-            # Watch for menu structure changes
+            # Watch for menu structure changes (one handler per item)
+            old = self._menu_matches.pop(key, None)
+            if old is not None:
+                try:
+                    old.remove()
+                except Exception:
+                    pass
             try:
                 m = proxy.connect_to_signal(
                     "LayoutUpdated",
@@ -312,7 +332,7 @@ class StatusNotifierWatcher(dbus.service.Object):
                     ),
                     dbus_interface=DBUSMENU_IFACE,
                 )
-                self._signal_matches.setdefault(key, []).append(m)
+                self._menu_matches[key] = m
             except Exception:
                 pass
 

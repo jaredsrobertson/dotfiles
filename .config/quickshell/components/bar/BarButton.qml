@@ -38,9 +38,8 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: function(mouse) {
             if (mouse.button === Qt.RightButton) root.rightClicked();
-            else openProcess.running = true;
+            else ShellBus.call("openMenu", root.menuPage);
         }
     }
 
-    Process { id: openProcess; command: ["quickshell", "ipc", "call", "shell", "openMenu", root.menuPage] }
 }

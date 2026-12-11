@@ -2,9 +2,6 @@
 #   dotfiles config core.excludesFile ~/.config/git/ignore
 # (the `dotfiles` bare-repo alias, NOT plain git)
 
-# Per-machine host symlink (set by host-detect.sh — must never be committed)
-.config/hypr/host.conf
-
 # Secrets — never commit
 .config/mopidy/credentials.conf
 
@@ -37,3 +34,6 @@ __pycache__/
 *.pyc
 .local/state/quickshell/resolved-colors.json
 .config/hypr/theme/
+
+# All systemd user .wants symlinks (per-machine; recreated by `systemctl --user enable`)
+.config/systemd/user/*.wants/

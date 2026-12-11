@@ -2,11 +2,9 @@
 # =============================================================================
 # cpu-temp.sh — single hwmon CPU-temp read for the bar glyph color.
 #
-# ~1ms. Replaces the full sysinfo.sh idle poll (which spawned CPU/RAM/disk/net/
-# uptime work every 30s just to keep one glyph's color current). The full
-# sysinfo.sh now runs only while a menu is open.
+# ~1ms. Polled alone at idle (30s); sysinfo.sh calls it too while a menu is open.
 #
-# Source priority (mirrors sysinfo.sh): k10temp Tccd1 -> coretemp -> thermal_zone0
+# Source priority: k10temp Tccd1 (else Tctl) -> coretemp Package -> thermal_zone0
 # Output: a single integer (degrees C), or nothing if no sensor found.
 # =============================================================================
 cpu_temp=""

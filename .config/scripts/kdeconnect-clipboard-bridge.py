@@ -15,7 +15,6 @@ Started via systemd user service or Hyprland autostart.
 
 import subprocess
 import signal
-import sys
 import time
 import threading
 

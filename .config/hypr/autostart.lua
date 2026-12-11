@@ -56,8 +56,9 @@ hl.on("hyprland.start", function()
     -- fully initialized before the hyprctl eval calls land.
     hl.exec_cmd("bash -c 'sleep 2 && " .. S .. "transparency-toggle.sh apply' &>/dev/null")
 
-    -- Idle management
-    hl.exec_cmd("hypridle &>/dev/null")
+    -- Idle management. systemd-cat sends hypridle + hyprlock output to the
+    -- journal (journalctl --user -t hypridle) instead of /dev/null.
+    hl.exec_cmd("systemd-cat -t hypridle hypridle")
 
     -- Clipboard history
     hl.exec_cmd("wl-paste --type text --watch cliphist store &>/dev/null")
@@ -74,4 +75,10 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("qs -c overview")
 
     hl.exec_cmd("solaar --window=hide &>/dev/null")
+
+    -- Update tray applet (bar's pinned update icon). It exits for good if no
+    -- StatusNotifierWatcher is on the bus yet — which is why the stock XDG
+    -- autostart entry fails at login — so wait (max 10s) for systray-monitor
+    -- to claim the name first.
+    hl.exec_cmd([==[sh -c 'for i in $(seq 100); do busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && break; sleep 0.1; done; for c in cachy-update arch-update; do command -v "$c" >/dev/null 2>&1 && exec "$c" --tray; done' >/dev/null 2>&1]==])
 end)

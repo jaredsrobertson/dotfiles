@@ -65,11 +65,10 @@ PanelWindow {
         if (visible) {
             // If we somehow land on the battery page without a battery, fall back
             if (currentPage === "battery" && !SystemState.hasBattery) currentPage = "all";
-            refreshIpc.running = true;
+            ShellBus.call("refreshAll", "");
             backdrop.forceActiveFocus();
         }
     }
-    Process { id: refreshIpc; command: ["quickshell", "ipc", "call", "shell", "refreshAll"] }
 
     onCurrentPageChanged: {
         pageLoader.source = getPageSource(currentPage);
@@ -92,11 +91,11 @@ PanelWindow {
         anchors.fill: parent
         focus: true
 
-        onClicked: closeMenuIpc.running = true
+        onClicked: ShellBus.call("closeMenu", "")
 
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
-                closeMenuIpc.running = true;
+                ShellBus.call("closeMenu", "");
                 event.accepted = true;
             } else if (event.key === Qt.Key_Left) {
                 let idx = root.pageOrder.indexOf(root.currentPage);
@@ -109,7 +108,6 @@ PanelWindow {
             }
         }
     }
-    Process { id: closeMenuIpc; command: ["quickshell", "ipc", "call", "shell", "closeMenu"] }
 
     Rectangle {
         id: menuRect
@@ -145,6 +143,10 @@ PanelWindow {
                 id: pageLoader
                 width: parent.width
                 asynchronous: false
+                // Unload the page while the menu is hidden: page-level polls
+                // (wifi scan 10s, bluetooth 5s) otherwise run forever in the
+                // background after the menu closes on that page.
+                active: root.visible
                 source: getPageSource(root.currentPage)
 
                 // When a page finishes loading and a tray item is pending,

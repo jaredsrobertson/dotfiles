@@ -239,7 +239,8 @@ place_sddm() {
     sudo install -dm755 "$THEME_DST"
     sudo install -m644  "$SRC/Main.qml"              "$THEME_DST/Main.qml"
     sudo install -m644  "$SRC/metadata.desktop"      "$THEME_DST/metadata.desktop"
-    sudo install -Dm644 "$SRC/greeter-hyprland.conf" /var/lib/sddm/.config/hypr/hyprland.conf
+    sudo install -Dm644 "$SRC/greeter-hyprland.lua"  /var/lib/sddm/.config/hypr/hyprland.lua
+    sudo rm -f /var/lib/sddm/.config/hypr/hyprland.conf   # dead hyprlang leftover
     sudo chown -R sddm:sddm /var/lib/sddm/.config 2>/dev/null || true
     say "SDDM theme + drop-in + greeter config placed"
 

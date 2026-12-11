@@ -4,17 +4,18 @@ import Quickshell.Io
 import Quickshell.Widgets
 import "../../globals"
 
-// Pins the real Arch-Update (cachy-update) SNI item to the bar.
+// Pins the update applet's SNI item to the bar. CachyOS registers it as
+// "Cachy-Update"; upstream Arch-Update uses "Arch-Update" — accept either.
 // Left-click: run cachy-update in a floating terminal.
 // Right-click: open its DBusMenu (Run / Check / Exit).
 Item {
     id: root
 
-    readonly property string targetId: "arch-update"   // matches id 'Arch-Update' lowered
+    readonly property var targetIds: ["cachy-update", "arch-update"]   // lowercased SNI ids
     property var item: {
         let items = SystemState.trayItems;
         for (let i = 0; i < items.length; i++)
-            if ((items[i].id || "").toLowerCase() === targetId) return items[i];
+            if (targetIds.indexOf((items[i].id || "").toLowerCase()) >= 0) return items[i];
         return null;
     }
 
@@ -36,7 +37,7 @@ Item {
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: function(mouse) {
-            if (mouse.button === Qt.RightButton) openMenuProc.running = true;
+            if (mouse.button === Qt.RightButton) ShellBus.call("openTrayItem", root.item ? root.item.id : "");
             else runProc.running = true;
         }
     }
@@ -46,9 +47,5 @@ Item {
         id: runProc
         command: ["kitty", "--title", "cachy-update", "-e", "bash", "-c",
                   "cachy-update; echo; read -n1 -r -p 'Done — press any key…'"]
-    }
-    Process {
-        id: openMenuProc
-        command: ["quickshell", "ipc", "call", "shell", "openTrayItem", root.targetId]
     }
 }

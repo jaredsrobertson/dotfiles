@@ -3,7 +3,6 @@
 import os
 import json
 import subprocess
-import re
 import time
 
 LIKED_SONGS_CACHE = os.path.expanduser("~/.cache/mopidy-rmpc/liked_songs.json")

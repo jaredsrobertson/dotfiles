@@ -77,6 +77,9 @@ hl.config({
     misc = {
         disable_hyprland_logo      = true,
         disable_splash_rendering   = true,
+        -- Shown before the wallpaper daemon paints (login -> desktop). Theme
+        -- bg instead of the default near-black shortens the visible blackout.
+        background_color           = C.bg,
         vrr                        = 1,
         mouse_move_enables_dpms    = true,
         key_press_enables_dpms     = true,

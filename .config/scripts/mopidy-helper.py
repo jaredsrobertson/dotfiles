@@ -14,7 +14,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 
 # Add script directory to path for package import
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

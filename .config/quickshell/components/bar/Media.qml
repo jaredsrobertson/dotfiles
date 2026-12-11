@@ -111,7 +111,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton
-        onClicked: openMusicMenu.running = true
+        onClicked: ShellBus.call("toggleMusic", "")
     }
 
     Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
@@ -120,5 +120,4 @@ Item {
     Process { id: toggleProcess; command: ["mpc", "toggle"] }
     Process { id: nextProcess;   command: ["mpc", "next"] }
     Process { id: prevProcess;   command: ["mpc", "prev"] }
-    Process { id: openMusicMenu; command: ["quickshell", "ipc", "call", "shell", "toggleMusic"] }
 }

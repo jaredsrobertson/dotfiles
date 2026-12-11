@@ -1,6 +1,6 @@
 [Unit]
 Description=awww wallpaper daemon
-Documentation=https://github.com/LGFae/swww
+Documentation=https://codeberg.org/LGFae/awww
 PartOf=graphical-session.target
 After=graphical-session.target
 
@@ -8,7 +8,8 @@ After=graphical-session.target
 Type=simple
 ExecStart=/usr/bin/awww-daemon
 Restart=on-failure
-ExecStartPost=/bin/bash -c 'sleep 0.3 && WP="%h/.local/state/quickshell/theme-wallpaper.png" && [ -f "$WP" ] && awww img "$WP" --transition-type none'
+# Paint as soon as the daemon answers (poll up to 1s) instead of a fixed sleep.
+ExecStartPost=/bin/bash -c 'WP="%h/.local/state/quickshell/theme-wallpaper.png"; [ -f "$WP" ] || exit 0; for i in {1..20}; do awww query >/dev/null 2>&1 && break; sleep 0.05; done; awww img "$WP" --transition-type none'
 RestartSec=5
 TimeoutStopSec=5
 

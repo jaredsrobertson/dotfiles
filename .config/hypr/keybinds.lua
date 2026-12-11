@@ -1,19 +1,22 @@
 -- =============================================================================
 -- keybinds.lua — Keybindings
 --
--- Key strings are '+'-separated and whitespace-trimmed: "SUPER + SHIFT + left".
--- hyprlang bind flags become an options table (third arg):
---     bind   -> {}
---     binde  -> { repeating = true }
---     bindl  -> { locked = true }
---     bindel -> { locked = true, repeating = true }
---     bindm  -> { mouse = true }
--- The source enforces: mouse is exclusive with repeating/release/locked, and
--- release/long_press are incompatible with repeating.
+-- Key strings are '+'-separated: "SUPER + SHIFT + left".
+-- hyprlang bind flags map to the options table:
+--     binde  -> { repeating = true }      bindl -> { locked = true }
+--     bindel -> { locked = true, repeating = true }      bindm -> { mouse = true }
 --
--- Every bind carries a `desc`, stored in bind metadata and exposed through
--- `hyprctl binds -j`. That is a real data source — KeybindsOverlay can read it
--- instead of regex-scraping this file via parse-keybinds.py.
+-- This file is also the data source for the SUPER+/ overlay
+-- (parse-keybinds.py reads `hyprctl binds -j`). Use the local bind() helper:
+--
+--     section("Windows")
+--     bind(keys, dispatcher, "Label")                 -- listed under Windows
+--     bind(keys, dispatcher, "Label", opts)           -- with bind flags
+--     bind(keys, dispatcher, "Label", opts, "Shown")  -- override displayed combo
+--     bind(keys, dispatcher)                          -- bound, not listed
+--
+-- Overlay order = order in this file. Loops (arrows, 1-0) list one row for the
+-- whole group via the "Shown" override and leave the rest unlisted.
 -- =============================================================================
 
 local MOD  = "SUPER"
@@ -21,174 +24,152 @@ local HOME = os.getenv("HOME")
 local S    = HOME .. "/.config/scripts/"
 local BIN  = HOME .. "/.local/bin/"
 
--- Shorthand: quickshell IPC toggles, of which there are seven.
-local function qsToggle(method)
-    return hl.dsp.exec_cmd("quickshell ipc call shell " .. method)
+local SECTION = "Other"
+local function section(name) SECTION = name end
+
+local function bind(keys, dispatcher, label, opts, shown)
+    local o = {}
+    for k, v in pairs(opts or {}) do o[k] = v end
+    if label then
+        o.desc = SECTION .. "|" .. label .. (shown and ("|" .. shown) or "")
+    end
+    return hl.bind(keys, dispatcher, o)
 end
 
--- =========================
--- Launch
--- =========================
-hl.bind(MOD .. " + Q",         hl.dsp.exec_cmd("kitty"),                              { desc = "Terminal" })
-hl.bind(MOD .. " + C",         hl.dsp.window.close(),                                 { desc = "Close window" })
-hl.bind(MOD .. " + E",         hl.dsp.exec_cmd("dolphin"),                            { desc = "File manager" })
-hl.bind(MOD .. " + SHIFT + E", hl.dsp.exec_cmd("kitty -e yazi"),                      { desc = "File manager (yazi)" })
-hl.bind(MOD .. " + B",         hl.dsp.exec_cmd("MOZ_APP_REMOTINGNAME=zen-default zen-browser"), { desc = "Browser" })
-hl.bind(MOD .. " + M",         qsToggle("toggleMusic"),                               { desc = "Music panel" })
-hl.bind(MOD .. " + SPACE",     qsToggle("toggleLauncher"),                            { desc = "Launcher" })
-hl.bind(MOD .. " + V",         hl.dsp.window.float({ action = "toggle" }),            { desc = "Toggle floating" })
-hl.bind(MOD .. " + F",         hl.dsp.window.fullscreen(),                            { desc = "Fullscreen" })
-hl.bind(MOD .. " + P",         hl.dsp.window.pseudo(),                                { desc = "Pseudotile" })
-hl.bind(MOD .. " + J",         hl.dsp.layout("togglesplit"),                          { desc = "Toggle split" })
+local function exec(cmd) return hl.dsp.exec_cmd(cmd) end
+local function qs(method) return exec("quickshell ipc call shell " .. method) end
 
--- =========================
--- Focus / move (arrow keys)
--- =========================
-local DIRECTIONS = {
-    { key = "left",  dir = "left" },
-    { key = "right", dir = "right" },
-    { key = "up",    dir = "up" },
-    { key = "down",  dir = "down" },
-}
+local DIRECTIONS = { "left", "right", "up", "down" }
 
-for _, d in ipairs(DIRECTIONS) do
-    hl.bind(MOD .. " + " .. d.key,
-        hl.dsp.focus({ direction = d.dir }),
-        { desc = "Focus " .. d.dir })
+-- =============================================================================
+section("Apps")
+-- =============================================================================
+bind(MOD .. " + Q",         exec("kitty"),                                        "Terminal")
+bind(MOD .. " + B",         exec("MOZ_APP_REMOTINGNAME=zen-default zen-browser"), "Browser")
+bind(MOD .. " + E",         exec("dolphin"),                                      "File manager")
+bind(MOD .. " + SHIFT + E", exec("kitty -e yazi"),                                "File manager (yazi)")
+bind(MOD .. " + SPACE",     qs("toggleLauncher"),                                 "Launcher")
+bind(MOD .. " + Escape",    qs("openLauncherCommands"),                           "Command palette")
+bind(MOD .. " + A",         exec(S .. "ai-panel.sh"),                             "AI browser panel")
+bind(MOD .. " + grave",     exec(S .. "dropdown-term.sh"),                        "Dropdown terminal")
+bind(MOD .. " + M",         qs("toggleMusic"),                                    "Music panel")
 
-    hl.bind(MOD .. " + SHIFT + " .. d.key,
-        hl.dsp.window.swap({ direction = d.dir }),
-        { desc = "Swap window " .. d.dir })
+-- =============================================================================
+section("Windows")
+-- =============================================================================
+bind(MOD .. " + C", hl.dsp.window.close(),                      "Close window")
+bind(MOD .. " + V", hl.dsp.window.float({ action = "toggle" }), "Toggle floating")
+bind(MOD .. " + F", hl.dsp.window.fullscreen(),                 "Fullscreen")
+bind(MOD .. " + P", hl.dsp.window.pseudo(),                     "Pseudotile")
+bind(MOD .. " + J", hl.dsp.layout("togglesplit"),               "Toggle split")
 
-    hl.bind(MOD .. " + SHIFT + CTRL + " .. d.key,
-        hl.dsp.window.move({ into_group = d.dir }),
-        { desc = "Move into group " .. d.dir })
+for i, dir in ipairs(DIRECTIONS) do
+    bind(MOD .. " + " .. dir, hl.dsp.focus({ direction = dir }),
+        i == 1 and "Focus window" or nil, nil, "Super + Arrows")
+    bind(MOD .. " + SHIFT + " .. dir, hl.dsp.window.swap({ direction = dir }),
+        i == 1 and "Swap window" or nil, nil, "Super + Shift + Arrows")
 end
 
--- =========================
--- Resize submap
---
--- NOTE: hl.define_submap accepts an optional reset-submap string as the second
--- argument, which auto-exits after ANY bind in the submap fires. That is wrong
--- here — resize binds repeat — so escape/Return are bound explicitly instead.
--- =========================
-hl.bind(MOD .. " + R", hl.dsp.submap("resize"), { desc = "Resize mode" })
+-- Resize submap. hl.define_submap's optional auto-reset would exit after the
+-- first resize step (binds repeat), so Escape/Return exit explicitly.
+bind(MOD .. " + R", hl.dsp.submap("resize"), "Resize mode (Arrows, Esc exits)")
 
 hl.define_submap("resize", function()
     hl.bind("left",  hl.dsp.window.resize({ x = -40, y = 0,   relative = true }), { repeating = true })
     hl.bind("right", hl.dsp.window.resize({ x = 40,  y = 0,   relative = true }), { repeating = true })
     hl.bind("up",    hl.dsp.window.resize({ x = 0,   y = -40, relative = true }), { repeating = true })
     hl.bind("down",  hl.dsp.window.resize({ x = 0,   y = 40,  relative = true }), { repeating = true })
-
-    hl.bind("escape", hl.dsp.submap("reset"), { desc = "Exit resize mode" })
-    hl.bind("Return", hl.dsp.submap("reset"), { desc = "Exit resize mode" })
+    hl.bind("escape", hl.dsp.submap("reset"))
+    hl.bind("Return", hl.dsp.submap("reset"))
 end)
 
--- =========================
--- Workspaces
---
--- 20 hyprlang lines collapse to one loop. i % 10 maps workspace 10 to key 0.
--- =========================
-for i = 1, 10 do
-    local key = i % 10
+bind(MOD .. " + mouse:272", hl.dsp.window.drag(),   "Drag window",   { mouse = true })
+bind(MOD .. " + mouse:273", hl.dsp.window.resize(), "Resize window", { mouse = true })
 
-    hl.bind(MOD .. " + " .. key,
-        hl.dsp.focus({ workspace = i }),
-        { desc = "Workspace " .. i })
+-- =============================================================================
+section("Groups")
+-- =============================================================================
+bind(MOD .. " + I",            hl.dsp.group.toggle(),                       "Toggle group")
+bind(MOD .. " + SHIFT + I",    hl.dsp.window.move({ out_of_group = true }), "Move out of group")
+bind(MOD .. " + bracketright", hl.dsp.group.next(),                         "Next in group")
+bind(MOD .. " + bracketleft",  hl.dsp.group.prev(),                         "Previous in group")
 
-    hl.bind(MOD .. " + SHIFT + " .. key,
-        hl.dsp.window.move({ workspace = i }),
-        { desc = "Move to workspace " .. i })
+for i, dir in ipairs(DIRECTIONS) do
+    bind(MOD .. " + SHIFT + CTRL + " .. dir, hl.dsp.window.move({ into_group = dir }),
+        i == 1 and "Move into group" or nil, nil, "Super + Ctrl + Shift + Arrows")
 end
 
--- Scroll through workspaces
-hl.bind(MOD .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }), { desc = "Next workspace" })
-hl.bind(MOD .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }), { desc = "Previous workspace" })
+-- =============================================================================
+section("Workspaces")
+-- =============================================================================
+-- i % 10 maps workspace 10 to key 0.
+for i = 1, 10 do
+    local key = i % 10
+    bind(MOD .. " + " .. key, hl.dsp.focus({ workspace = i }),
+        i == 1 and "Switch to workspace" or nil, nil, "Super + 1-0")
+    bind(MOD .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }),
+        i == 1 and "Move window to workspace" or nil, nil, "Super + Shift + 1-0")
+end
 
--- Scratchpad
-hl.bind(MOD .. " + S",         hl.dsp.workspace.toggle_special("magic"),          { desc = "Scratchpad" })
-hl.bind(MOD .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:magic" }), { desc = "Move to scratchpad" })
-hl.bind(MOD .. " + D",         hl.dsp.exec_cmd(S .. "empty-workspace.sh"),        { desc = "Next empty workspace" })
+bind(MOD .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }), "Next / previous workspace", nil, "Super + Scroll")
+bind(MOD .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
+bind(MOD .. " + D",          exec(S .. "empty-workspace.sh"),                    "Next empty workspace")
+bind(MOD .. " + TAB",        exec("qs ipc -c overview call overview toggle"),    "Overview")
+bind(MOD .. " + S",          hl.dsp.workspace.toggle_special("magic"),           "Scratchpad")
+bind(MOD .. " + SHIFT + S",  hl.dsp.window.move({ workspace = "special:magic" }), "Move to scratchpad")
 
--- =========================
--- Mouse
--- =========================
-hl.bind(MOD .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true, desc = "Drag window" })
-hl.bind(MOD .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, desc = "Resize window" })
+-- =============================================================================
+section("Shell")
+-- =============================================================================
+bind(MOD .. " + O",         qs("toggleMenu"),        "Control center")
+bind(MOD .. " + SHIFT + O", qs("toggleBarPosition"), "Flip bar position")
+bind(MOD .. " + SHIFT + V", qs("toggleClipboard"),   "Clipboard history")
+bind(MOD .. " + slash",     qs("toggleKeybinds"),    "Keybind help")
 
--- =========================
--- Media / Hardware (OSD via QuickShell)
--- =========================
+-- =============================================================================
+section("Appearance")
+-- =============================================================================
+bind(MOD .. " + T",         exec(BIN .. "theme-switch next"),            "Next theme")
+bind(MOD .. " + SHIFT + T", qs("toggleThemes"),                          "Theme picker")
+bind(MOD .. " + W",         exec(S .. "wallpaper-toggle.sh"),            "Toggle wallpaper mode")
+bind(MOD .. " + G",         exec(S .. "transparency-toggle.sh global"),  "Cycle transparency (all)")
+bind(MOD .. " + SHIFT + G", exec(S .. "transparency-toggle.sh window"),  "Cycle transparency (window)")
+
+-- =============================================================================
+section("Capture")
+-- =============================================================================
+bind("Print",               exec(S .. "screenshot.sh region"),    "Screenshot region")
+bind(MOD .. " + Print",     exec(S .. "screenshot.sh screen"),    "Screenshot screen")
+bind(MOD .. " + SHIFT + R", exec(S .. "screen-record.sh region"), "Record region (toggle)")
+bind(MOD .. " + CTRL + R",  exec(S .. "screen-record.sh screen"), "Record screen (toggle)")
+
+-- =============================================================================
+section("Session")
+-- =============================================================================
+bind(MOD .. " + backspace", exec("loginctl lock-session"), "Lock")
+-- Under uwsm the session must be stopped through uwsm (a bare compositor exit
+-- leaves the session units behind); otherwise fall back to the dispatcher.
+bind(MOD .. " + SHIFT + Q",
+    exec([[sh -c 'uwsm check is-active >/dev/null 2>&1 && exec uwsm stop; hyprctl dispatch "hl.dsp.exit()"']]),
+    "Exit Hyprland")
+
+-- =============================================================================
+section("Media keys")
+-- =============================================================================
 local OSD_REPEAT = { locked = true, repeating = true }
 local OSD_ONCE   = { locked = true }
 
-hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd(S .. "media_osd.sh vol_up"),      OSD_REPEAT)
-hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd(S .. "media_osd.sh vol_down"),    OSD_REPEAT)
-hl.bind("XF86AudioMute",         hl.dsp.exec_cmd(S .. "media_osd.sh vol_mute"),    OSD_REPEAT)
-hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd(S .. "media_osd.sh bright_up"),   OSD_REPEAT)
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(S .. "media_osd.sh bright_down"), OSD_REPEAT)
-hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd(S .. "media_osd.sh mic_mute"),    OSD_ONCE)
+bind("XF86AudioRaiseVolume",  exec(S .. "media_osd.sh vol_up"),      "Volume", OSD_REPEAT, "Vol- / Vol+")
+bind("XF86AudioLowerVolume",  exec(S .. "media_osd.sh vol_down"),    nil,      OSD_REPEAT)
+bind("XF86AudioMute",         exec(S .. "media_osd.sh vol_mute"),    "Mute",   OSD_ONCE,   "Mute")
+bind("XF86AudioMicMute",      exec(S .. "media_osd.sh mic_mute"),    "Mic mute", OSD_ONCE, "Mic")
+bind("XF86MonBrightnessUp",   exec(S .. "media_osd.sh bright_up"),   "Brightness", OSD_REPEAT, "Bri- / Bri+")
+bind("XF86MonBrightnessDown", exec(S .. "media_osd.sh bright_down"), nil,      OSD_REPEAT)
 
--- Media playback — direct mpc for instant response (Spotify-focused)
-hl.bind("XF86AudioNext",  hl.dsp.exec_cmd("mpc next"),   OSD_ONCE)
-hl.bind("XF86AudioPause", hl.dsp.exec_cmd("mpc toggle"), OSD_ONCE)
-hl.bind("XF86AudioPlay",  hl.dsp.exec_cmd("mpc toggle"), OSD_ONCE)
-hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("mpc prev"),   OSD_ONCE)
+-- Direct mpc for instant response
+bind("XF86AudioPlay",  exec("mpc toggle"), "Play / pause", OSD_ONCE, "Play")
+bind("XF86AudioPause", exec("mpc toggle"), nil,            OSD_ONCE)
+bind("XF86AudioNext",  exec("mpc next"),   "Previous / next track", OSD_ONCE, "Prev / Next")
+bind("XF86AudioPrev",  exec("mpc prev"),   nil,            OSD_ONCE)
 
--- Caps Lock OSD
-hl.bind("Caps_Lock", hl.dsp.exec_cmd(S .. "caps_osd.sh"), OSD_ONCE)
-
--- =========================
--- Screenshots (copy to clipboard + notification)
--- =========================
-hl.bind("Print",             hl.dsp.exec_cmd(S .. "screenshot.sh region"), { desc = "Screenshot region" })
-hl.bind(MOD .. " + Print",   hl.dsp.exec_cmd(S .. "screenshot.sh screen"), { desc = "Screenshot screen" })
-
--- =========================
--- Overlays / QuickShell controls
--- =========================
-hl.bind(MOD .. " + SHIFT + V", qsToggle("toggleClipboard"),   { desc = "Clipboard history" })
-hl.bind(MOD .. " + slash",     qsToggle("toggleKeybinds"),    { desc = "Keybind help" })
-hl.bind(MOD .. " + SHIFT + T", qsToggle("toggleThemes"),      { desc = "Theme picker" })
-hl.bind(MOD .. " + O",         qsToggle("toggleMenu"),        { desc = "Control center" })
-hl.bind(MOD .. " + SHIFT + O", qsToggle("toggleBarPosition"), { desc = "Flip bar position" })
-hl.bind(MOD .. " + Escape",    qsToggle("openLauncherCommands"), { desc = "Command palette" })
-
--- =========================
--- Theme + Wallpaper
--- =========================
-hl.bind(MOD .. " + T", hl.dsp.exec_cmd(BIN .. "theme-switch next"),   { desc = "Next theme" })
-hl.bind(MOD .. " + W", hl.dsp.exec_cmd(S .. "wallpaper-toggle.sh"),   { desc = "Toggle wallpaper mode" })
-
--- =========================
--- Transparency (window opacity + blur)
--- =========================
-hl.bind(MOD .. " + G",         hl.dsp.exec_cmd(S .. "transparency-toggle.sh global"), { desc = "Cycle global transparency" })
-hl.bind(MOD .. " + SHIFT + G", hl.dsp.exec_cmd(S .. "transparency-toggle.sh window"), { desc = "Cycle window transparency" })
-
--- =========================
--- Session
--- =========================
-hl.bind(MOD .. " + backspace",  hl.dsp.exec_cmd("loginctl lock-session"), { desc = "Lock" })
-hl.bind(MOD .. " + SHIFT + Q",  hl.dsp.exit(),               { desc = "Exit Hyprland" })
-
--- =========================
--- Screen recording (toggle)
--- =========================
-hl.bind(MOD .. " + SHIFT + R", hl.dsp.exec_cmd(S .. "screen-record.sh region"), { desc = "Record region" })
-hl.bind(MOD .. " + CTRL + R",  hl.dsp.exec_cmd(S .. "screen-record.sh screen"), { desc = "Record screen" })
-
--- =========================
--- Misc launchers
--- =========================
-hl.bind(MOD .. " + TAB",   hl.dsp.exec_cmd("qs ipc -c overview call overview toggle"), { desc = "Overview" })
-hl.bind(MOD .. " + grave", hl.dsp.exec_cmd(S .. "dropdown-term.sh"),                   { desc = "Dropdown terminal" })
-hl.bind(MOD .. " + A",     hl.dsp.exec_cmd(S .. "ai-panel.sh"),                        { desc = "AI browser panel" })
-
--- =========================
--- Window grouping (tabbed containers)
--- =========================
-hl.bind(MOD .. " + I",            hl.dsp.group.toggle(),                        { desc = "Toggle group" })
-hl.bind(MOD .. " + SHIFT + I",    hl.dsp.window.move({ out_of_group = true }),  { desc = "Move out of group" })
-hl.bind(MOD .. " + bracketright", hl.dsp.group.next(),                          { desc = "Next in group" })
-hl.bind(MOD .. " + bracketleft",  hl.dsp.group.prev(),                          { desc = "Previous in group" })
+bind("Caps_Lock", exec(S .. "caps_osd.sh"), nil, OSD_ONCE)

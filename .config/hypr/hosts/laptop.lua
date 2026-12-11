@@ -24,9 +24,25 @@ hl.monitor({
 })
 
 hl.config({
-    input    = {
+    input = {
         touchpad = {
             disable_while_typing = false,
+            natural_scroll       = true,   -- content follows fingers
+            clickfinger_behavior = true,   -- 2-finger click = right, 3 = middle
+            -- scroll_factor     = 0.7,    -- uncomment for slower scrolling
         },
     },
-})	
+
+    -- Workspace swipe feel (values carried over from the hyprlang config)
+    gestures = {
+        workspace_swipe_distance                 = 700,
+        workspace_swipe_cancel_ratio             = 0.2,
+        workspace_swipe_min_speed_to_force       = 5,
+        workspace_swipe_direction_lock           = true,
+        workspace_swipe_direction_lock_threshold = 10,
+        workspace_swipe_create_new               = true,
+    },
+})
+
+-- Three-finger horizontal swipe: previous / next workspace
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })

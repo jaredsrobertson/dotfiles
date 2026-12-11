@@ -88,7 +88,7 @@ PanelWindow {
         let item = clipModel.get(index);
         pasteProcess.command = ["" + Config.scriptsDir + "/cliphist-action.sh", "paste", item.fullLine];
         pasteProcess.running = true;
-        closeProcess.running = true;
+        ShellBus.call("closeClipboard", "");
     }
 
     function deleteTextItem(index) {
@@ -115,7 +115,7 @@ PanelWindow {
 
     Process {
         id: loadImages
-        command: ["bash", "-c", "python3 ~/.config/scripts/cliphist-images.py"]
+        command: ["python3", Config.scriptsDir + "/cliphist-images.py"]
         stdout: StdioCollector {
             onStreamFinished: {
                 imageModel.clear();
@@ -147,7 +147,7 @@ PanelWindow {
         let item = imageModel.get(index);
         pasteProcess.command = ["" + Config.scriptsDir + "/cliphist-action.sh", "paste", item.fullLine];
         pasteProcess.running = true;
-        closeProcess.running = true;
+        ShellBus.call("closeClipboard", "");
     }
 
     function deleteImageItem(index) {
@@ -167,7 +167,7 @@ PanelWindow {
 
     MouseArea {
         anchors.fill: parent
-        onClicked: closeProcess.running = true
+        onClicked: ShellBus.call("closeClipboard", "")
     }
 
     // =========================================================================
@@ -282,7 +282,7 @@ PanelWindow {
                     }
                     Keys.onReturnPressed: function(event) { root.pasteTextItem(root.selectedIndex); event.accepted = true; }
                     Keys.onEnterPressed: function(event) { root.pasteTextItem(root.selectedIndex); event.accepted = true; }
-                    Keys.onEscapePressed: function(event) { closeProcess.running = true; event.accepted = true; }
+                    Keys.onEscapePressed: function(event) { ShellBus.call("closeClipboard", ""); event.accepted = true; }
                 }
             }
         }
@@ -635,7 +635,6 @@ PanelWindow {
     // Processes
     // =========================================================================
 
-    Process { id: closeProcess; command: ["quickshell", "ipc", "call", "shell", "closeClipboard"] }
     Process { id: pasteProcess }
     Process { id: deleteProcess }
     Process { id: clearAllProcess; command: ["cliphist", "wipe"] }

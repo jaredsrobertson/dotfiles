@@ -2,3 +2,4 @@ module globals
 singleton Theme 1.0 Theme.qml
 singleton Config 1.0 Config.qml
 singleton SystemState 1.0 SystemState.qml
+singleton ShellBus 1.0 ShellBus.qml

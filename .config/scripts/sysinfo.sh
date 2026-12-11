@@ -11,10 +11,7 @@
 #   gpu:        when "gpu", also emit GPU temp/usage/VRAM (nvidia-smi). QML passes
 #               it only while a menu is open — nvidia-smi is the one costly call.
 #
-# CPU temp source, in priority order:
-#   1. k10temp  (AMD)   — prefer Tccd1 die label, fall back to Tctl (temp1)
-#   2. coretemp (Intel) — Package id 0 (temp1)
-#   3. thermal_zone0    — last-resort generic
+# CPU temp comes from cpu-temp.sh (k10temp -> coretemp -> thermal_zone0).
 # =============================================================================
 
 PREV_STAT="/tmp/sysinfo-cpu-prev"
@@ -37,37 +34,8 @@ else
 fi
 echo "$busy $total" > "$PREV_STAT"
 
-# --- CPU temp (auto-detect hwmon: k10temp -> coretemp -> thermal_zone0) ---
-cpu_temp=""
-for _hwmon in /sys/class/hwmon/hwmon*/; do
-    [[ -f "${_hwmon}name" ]] || continue
-    hwname="$(cat "${_hwmon}name" 2>/dev/null)"
-
-    if [[ "$hwname" == "k10temp" ]]; then
-        # AMD: find Tccd1 by label, else fall back to temp1 (Tctl)
-        tccd_input=""
-        for _lbl in "${_hwmon}"temp*_label; do
-            [[ -f "$_lbl" ]] || continue
-            if [[ "$(cat "$_lbl" 2>/dev/null)" == "Tccd1" ]]; then
-                tccd_input="${_lbl%_label}_input"
-                break
-            fi
-        done
-        if [[ -n "$tccd_input" && -f "$tccd_input" ]]; then
-            cpu_temp=$(( $(cat "$tccd_input") / 1000 ))
-        elif [[ -f "${_hwmon}temp1_input" ]]; then
-            cpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))
-        fi
-        break
-    elif [[ "$hwname" == "coretemp" && -f "${_hwmon}temp1_input" ]]; then
-        cpu_temp=$(( $(cat "${_hwmon}temp1_input") / 1000 ))
-        break
-    fi
-done
-# Generic fallback if no recognized hwmon sensor was found
-if [[ -z "$cpu_temp" && -f /sys/class/thermal/thermal_zone0/temp ]]; then
-    cpu_temp=$(( $(cat /sys/class/thermal/thermal_zone0/temp) / 1000 ))
-fi
+# --- CPU temp (single source of truth: cpu-temp.sh) ---
+cpu_temp="$("${BASH_SOURCE[0]%/*}/cpu-temp.sh" 2>/dev/null)"
 [[ -n "$cpu_temp" ]] && echo "cpu_temp=$cpu_temp"
 
 # --- GPU (menu-only — nvidia-smi is the single costly call, ~100-200ms) ---

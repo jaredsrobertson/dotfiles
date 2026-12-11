@@ -147,11 +147,11 @@ PanelWindow {
 
     // --- Commands (: prefix) ---
     readonly property var commandList: [
-        { label: "Lock",     glyph: "󰌾", cmd: "hyprlock" },
+        { label: "Lock",     glyph: "󰌾", cmd: "loginctl lock-session" },
         { label: "Suspend",  glyph: "󰤄", cmd: "systemctl suspend" },
-        { label: "Logout",   glyph: "󰍃", cmd: "hyprctl dispatch 'hl.dsp.exit()'" },
-        { label: "Reboot",   glyph: "󰜉", cmd: "systemctl reboot" },
-        { label: "Shutdown", glyph: "⏻",  cmd: "systemctl poweroff" }
+        { label: "Logout",   glyph: "󰍃", cmd: "uwsm check is-active >/dev/null 2>&1 && exec uwsm stop; hyprctl dispatch 'hl.dsp.exit()'" },
+        { label: "Reboot",   glyph: "󰜉", cmd: "systemctl reboot --no-wall" },
+        { label: "Shutdown", glyph: "⏻",  cmd: "systemctl poweroff --no-wall" }
     ]
 
     function filterCommands() {
@@ -230,16 +230,16 @@ PanelWindow {
 
         if (item.kind === "app") {
             recordLaunch(item.label);
-            closeLauncherIpc.running = true;
+            ShellBus.call("closeLauncher", "");
             if (item.flag) { launchProcess.command = ["kitty", "-e", "bash", "-c", item.actionData]; }
             else { launchProcess.command = ["bash", "-c", "exec $1 &", "bash", item.actionData]; }
             launchProcess.running = true;
         } else if (item.kind === "command") {
-            closeLauncherIpc.running = true;
+            ShellBus.call("closeLauncher", "");
             launchProcess.command = ["bash", "-c", item.actionData];
             launchProcess.running = true;
         } else if (item.kind === "file") {
-            closeLauncherIpc.running = true;
+            ShellBus.call("closeLauncher", "");
             launchProcess.command = ["xdg-open", item.actionData];
             launchProcess.running = true;
         }
@@ -251,7 +251,7 @@ PanelWindow {
 
     MouseArea {
         anchors.fill: parent
-        onClicked: closeLauncherIpc.running = true
+        onClicked: ShellBus.call("closeLauncher", "")
     }
 
     // =========================================================================
@@ -341,7 +341,7 @@ PanelWindow {
                         }
                         Keys.onReturnPressed: function(event) { root.activateItem(root.selectedIndex); event.accepted = true; }
                         Keys.onEnterPressed: function(event) { root.activateItem(root.selectedIndex); event.accepted = true; }
-                        Keys.onEscapePressed: function(event) { closeLauncherIpc.running = true; event.accepted = true; }
+                        Keys.onEscapePressed: function(event) { ShellBus.call("closeLauncher", ""); event.accepted = true; }
                     }
                 }
             }
@@ -482,6 +482,5 @@ PanelWindow {
     // Processes
     // =========================================================================
 
-    Process { id: closeLauncherIpc; command: ["quickshell", "ipc", "call", "shell", "closeLauncher"] }
     Process { id: launchProcess }
 }

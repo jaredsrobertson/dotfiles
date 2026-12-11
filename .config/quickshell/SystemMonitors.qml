@@ -67,8 +67,6 @@ Item {
         fetchBrightness.running = true;
         fetchWifiInfo.running = true;
         fetchPowerProfile.running = true;
-        fetchNotifications.running = true;
-        fetchTrayItems.running = true;
         fetchPcInfo.running = true;
         fetchBtState.running = true;
         fetchBattDetail.running = true;
@@ -159,8 +157,8 @@ Item {
     function refreshBrightness()   { fetchBrightness.running = true }
     function refreshWifi()         { fetchWifiInfo.running = true }
     function refreshPowerProfile() { fetchPowerProfile.running = true }
-    function refreshNotifications(){ fetchNotifications.running = true }
-    function refreshTray()         { fetchTrayItems.running = true }
+    function refreshNotifications(){ notificationsFile.reload() }
+    function refreshTray()         { trayFile.reload() }
     function refreshPcInfo()       { fetchPcInfo.running = true }
     function refreshBluetooth()    { fetchBtState.running = true }
     function refreshMedia()        { fetchMediaStatus.running = true }
@@ -215,7 +213,7 @@ Item {
     // =========================================================================
 
     Process {
-        id: fetchBrightness; command: ["bash", "-c", "~/.config/scripts/brightness.sh get"]
+        id: fetchBrightness; command: [Config.scriptsDir + "/brightness.sh", "get"]
         stdout: SplitParser { onRead: message => { let v = parseInt(message.trim()); if (!isNaN(v)) SystemState.brightness = v; } }
     }
     // Backlight sysfs watcher — only meaningful when a brightnessctl-style
@@ -281,23 +279,29 @@ Item {
     // Notifications + Tray
     // =========================================================================
 
-    Process {
-        id: fetchNotifications; command: ["cat", "/tmp/notification-history.json"]
-        stdout: StdioCollector { onStreamFinished: { try { SystemState.notifications = JSON.parse(text).slice(-25).reverse(); } catch (e) { SystemState.notifications = []; } } }
-        onExited: function(ec) { if (ec !== 0) SystemState.notifications = []; }
+    // Both daemons (notification-logger.py, systray-monitor.py) write their JSON
+    // atomically (tmp + rename). FileView watches the file and its directory,
+    // so a rename-replace or first creation fires fileChanged -> reload.
+    // A failed parse keeps the previous value rather than blanking the UI.
+    FileView {
+        id: notificationsFile
+        path: "/tmp/notification-history.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { SystemState.notifications = JSON.parse(text()).slice(-25).reverse(); } catch (e) {} }
+        onLoadFailed: SystemState.notifications = []
     }
 
-    Process {
-        id: fetchTrayItems; command: ["cat", "/tmp/systray-items.json"]
-        stdout: StdioCollector { onStreamFinished: { try { SystemState.trayItems = JSON.parse(text); } catch (e) { SystemState.trayItems = []; } } }
-        onExited: function(ec) { if (ec !== 0) SystemState.trayItems = []; }
+    FileView {
+        id: trayFile
+        path: "/tmp/systray-items.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { SystemState.trayItems = JSON.parse(text()); } catch (e) {} }
+        onLoadFailed: SystemState.trayItems = []
     }
-    Process {
-        id: trayMonitor; running: true
-        command: ["bash", "-c", "inotifywait -m -e moved_to --format '%f' /tmp/ 2>/dev/null | while IFS= read -r f; do [ \"$f\" = 'systray-items.json' ] && echo update; done"]
-        stdout: SplitParser { onRead: message => { fetchTrayItems.running = true } }
-    }
-    Timer { id: trayStartupPoll; interval: 3000; repeat: true; running: true; property int _polls: 0; onTriggered: { fetchTrayItems.running = true; _polls++; if (_polls >= 5) running = false; } }
 
     // =========================================================================
     // PC Info + Network Stats (3s poll)
@@ -344,7 +348,7 @@ Item {
     // (~1ms vs the full sysinfo.sh). Fires immediately so the bar has a temp
     // at boot.
     Process {
-        id: fetchCpuTemp; command: ["bash", "-c", "~/.config/scripts/cpu-temp.sh"]
+        id: fetchCpuTemp; command: [Config.scriptsDir + "/cpu-temp.sh"]
         stdout: SplitParser { onRead: message => { let v = parseInt(message.trim()); if (!isNaN(v)) SystemState.cpuTemp = v; } }
     }
     Timer { id: cpuTempTimer; interval: 30000; running: true; repeat: true; triggeredOnStart: true; onTriggered: fetchCpuTemp.running = true }
@@ -355,7 +359,7 @@ Item {
 
     Process {
         id: fetchMediaStatus
-        command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py status"]
+        command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "status"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -396,7 +400,7 @@ Item {
     // =========================================================================
 
     Process {
-        id: fetchBattDetail; command: ["bash", "-c", "~/.config/scripts/battery-detail.sh"]
+        id: fetchBattDetail; command: [Config.scriptsDir + "/battery-detail.sh"]
         stdout: StdioCollector {
             onStreamFinished: {
                 let tte = "", ttf = "", rate = "", efull = "", edesign = "";
@@ -462,9 +466,8 @@ Item {
         // Reads the resolved-colors sidecar (written by theme-switch AFTER any
         // --accent override is applied) so live IPC reloads honor overrides.
         // themeId kept in the signature for caller compatibility; unused here.
-        reloadThemeProcess.command = ["python3", "-c",
-            "import json,os;d=json.load(open(os.path.expanduser('~/.local/state/quickshell/resolved-colors.json')));[print(k+'='+v) for k,v in d.items()]"
-        ];
+        reloadThemeProcess.command = ["jq", "-r", "to_entries[] | \"\\(.key)=\\(.value)\"",
+            Config.stateDir + "/resolved-colors.json"];
         reloadThemeProcess.running = true;
     }
 }

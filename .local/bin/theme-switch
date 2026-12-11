@@ -404,10 +404,14 @@ reload_applications() {
     pkill -SIGUSR1 -x kitty 2>/dev/null || true
     makoctl reload 2>/dev/null || true
 
-    gsettings set org.gnome.desktop.interface gtk-theme "$gtk_theme" 2>/dev/null || true
-    gsettings set org.gnome.desktop.interface icon-theme "$icon_theme" 2>/dev/null || true
-    gsettings set org.gnome.desktop.interface cursor-theme "$cursor_theme" 2>/dev/null || true
-    gsettings set org.gnome.desktop.interface color-scheme "prefer-dark" 2>/dev/null || true
+    # Four dconf round-trips; nothing downstream depends on them, so run them
+    # off the critical path (the script's final `wait` reaps this).
+    {
+        gsettings set org.gnome.desktop.interface gtk-theme "$gtk_theme"
+        gsettings set org.gnome.desktop.interface icon-theme "$icon_theme"
+        gsettings set org.gnome.desktop.interface cursor-theme "$cursor_theme"
+        gsettings set org.gnome.desktop.interface color-scheme "prefer-dark"
+    } &>/dev/null &
 
     local codium_settings="$HOME/.config/VSCodium/User/settings.json"
     if [[ -f "$codium_settings" ]]; then

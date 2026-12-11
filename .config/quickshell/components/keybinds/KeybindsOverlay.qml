@@ -32,29 +32,47 @@ PanelWindow {
 
     function applyFilter() {
         let q = query.toLowerCase();
-        let filtered = [];
 
-        if (q === "") {
-            filtered = _entries.slice();
-        } else {
+        // Filtering: flat list of matches, split evenly.
+        if (q !== "") {
+            let hits = [];
             for (let i = 0; i < _entries.length; i++) {
                 let e = _entries[i];
-                if (e.kind === "section") continue;
-                if (e.action.toLowerCase().includes(q) || e.combo.toLowerCase().includes(q)) {
-                    filtered.push(e);
-                }
+                if (e.kind !== "keybind") continue;
+                if (e.action.toLowerCase().includes(q) || e.combo.toLowerCase().includes(q))
+                    hits.push(e);
             }
+            let mid = Math.ceil(hits.length / 2);
+            _leftColumn = hits.slice(0, mid);
+            _rightColumn = hits.slice(mid);
+            return;
         }
 
-        let mid = Math.ceil(filtered.length / 2);
-        _leftColumn = filtered.slice(0, mid);
-        _rightColumn = filtered.slice(mid);
+        // Unfiltered: never split a section across columns. Break at the
+        // section boundary that best balances column height (header 36px,
+        // row 30px — keep in sync with KeybindColumn).
+        let total = 0;
+        let starts = [];
+        for (let i = 0; i < _entries.length; i++) {
+            let isSection = _entries[i].kind === "section";
+            if (isSection) starts.push({ index: i, before: total });
+            total += isSection ? 36 : 30;
+        }
+        let split = Math.ceil(_entries.length / 2);
+        let best = Infinity;
+        for (let k = 0; k < starts.length; k++) {
+            if (starts[k].index === 0) continue;
+            let d = Math.abs(starts[k].before - total / 2);
+            if (d < best) { best = d; split = starts[k].index; }
+        }
+        _leftColumn = _entries.slice(0, split);
+        _rightColumn = _entries.slice(split);
     }
 
-    // --- Parse keybinds.conf via external script ---
+    // --- Live binds via parse-keybinds.py (hyprctl binds -j) ---
     Process {
         id: loadProcess
-        command: ["bash", "-c", "python3 ~/.config/scripts/parse-keybinds.py"]
+        command: ["python3", Config.scriptsDir + "/parse-keybinds.py"]
         stdout: StdioCollector {
             onStreamFinished: {
                 let lines = text.trim().split('\n');
@@ -81,11 +99,11 @@ PanelWindow {
         id: backdrop
         anchors.fill: parent
         focus: true
-        onClicked: closeProcess.running = true
+        onClicked: ShellBus.call("closeKeybinds", "")
 
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
-                closeProcess.running = true;
+                ShellBus.call("closeKeybinds", "");
                 event.accepted = true;
             }
         }
@@ -167,7 +185,7 @@ PanelWindow {
 
                         onTextChanged: root.query = text
                         Keys.onEscapePressed: function(event) {
-                            closeProcess.running = true;
+                            ShellBus.call("closeKeybinds", "");
                             event.accepted = true;
                         }
                     }
@@ -254,5 +272,4 @@ PanelWindow {
     // Process
     // =========================================================================
 
-    Process { id: closeProcess; command: ["quickshell", "ipc", "call", "shell", "closeKeybinds"] }
 }

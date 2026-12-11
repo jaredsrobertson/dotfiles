@@ -37,16 +37,12 @@ QtObject {
     // Animation durations (ms)
     readonly property int animFast: 120
     readonly property int animNormal: 200
-    readonly property int animSlow: 350
 
     // OSD display duration (ms)
     readonly property int osdTimeout: 2000
 
-    // Home directory — resolved synchronously from $HOME at component init via
-    // Quickshell.env(). This eliminates the async-detect race entirely (no
-    // hardcoded /home/<user>; scriptsDir/configDir/stateDir are correct from the
-    // first frame). shell.qml's detectHome still runs as a belt-and-suspenders
-    // fallback in case env() ever returns null.
+    // Home directory — resolved synchronously from $HOME via Quickshell.env(),
+    // so scriptsDir/configDir/stateDir are correct from the first frame.
     property string homeDir: {
         let h = Quickshell.env("HOME");
         return (h && h.length > 0) ? h : "/tmp";

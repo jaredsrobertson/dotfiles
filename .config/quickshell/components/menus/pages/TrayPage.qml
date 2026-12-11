@@ -14,7 +14,7 @@ Column {
     property var selectedItem: null
 
     // Items pinned to the bar (rendered there, hidden from this grid).
-    readonly property var pinnedIds: ["arch-update"]
+    readonly property var pinnedIds: ["cachy-update", "arch-update"]
 
     // Grid model = all tray items minus the pinned ones.
     readonly property var gridItems: {
@@ -331,7 +331,7 @@ Column {
                     menuClickProcess.running = true;
 
                     trayRoot.backToList();
-                    closeMenuProcess.running = true;
+                    ShellBus.call("closeMenu", "");
                 }
             }
         }
@@ -343,5 +343,4 @@ Column {
 
     Process { id: activateProcess }
     Process { id: menuClickProcess }
-    Process { id: closeMenuProcess; command: ["quickshell", "ipc", "call", "shell", "closeMenu"] }
 }

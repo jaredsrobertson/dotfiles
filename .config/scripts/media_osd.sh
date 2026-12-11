@@ -1,45 +1,34 @@
 #!/usr/bin/env bash
-# Hardware action -> read new value -> pipe to QuickShell IPC
-# IPC handlers in shell.qml update both OSD and SystemState
+# Hardware key -> apply -> read back -> QuickShell IPC (updates OSD + SystemState).
 #
-# Brightness routes through brightness.sh (backend-agnostic). On machines with
-# no controllable backlight, brightness.sh `has` fails and we skip the OSD
-# entirely so the hardware keys are silent no-ops instead of showing a fake bar.
+# Brightness routes through brightness.sh (backend-agnostic). With no
+# controllable backlight the keys are silent no-ops (no fake OSD bar).
 
 BRIGHTNESS="$HOME/.config/scripts/brightness.sh"
+SINK="@DEFAULT_AUDIO_SINK@"
+
+# One wpctl read: "Volume: 0.45 [MUTED]" -> setOsdVolume 45 true
+volume_osd() {
+    local out vol muted=false
+    out=$(wpctl get-volume "$SINK")
+    vol=$(awk '{print int($2 * 100 + 0.5)}' <<< "$out")
+    [[ "$out" == *MUTED* ]] && muted=true
+    quickshell ipc call shell setOsdVolume "$vol" "$muted"
+}
+
+brightness_osd() {
+    "$BRIGHTNESS" has || exit 0
+    "$BRIGHTNESS" "$1" 5
+    quickshell ipc call shell setOsdBrightness "$("$BRIGHTNESS" get)"
+}
 
 case "$1" in
-    vol_up)
-        wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+
-        VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2 * 100)}')
-        quickshell ipc call shell setOsdVolume "$VOL" false
-        ;;
-    vol_down)
-        wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
-        VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2 * 100)}')
-        quickshell ipc call shell setOsdVolume "$VOL" false
-        ;;
-    vol_mute)
-        wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
-        VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2 * 100)}')
-        IS_MUTED=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -q MUTED && echo true || echo false)
-        quickshell ipc call shell setOsdVolume "$VOL" "$IS_MUTED"
-        ;;
-    mic_mute)
-        wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
-        ;;
-    bright_up)
-        "$BRIGHTNESS" has || exit 0
-        "$BRIGHTNESS" up 5
-        BRIGHT=$("$BRIGHTNESS" get)
-        quickshell ipc call shell setOsdBrightness "$BRIGHT"
-        ;;
-    bright_down)
-        "$BRIGHTNESS" has || exit 0
-        "$BRIGHTNESS" down 5
-        BRIGHT=$("$BRIGHTNESS" get)
-        quickshell ipc call shell setOsdBrightness "$BRIGHT"
-        ;;
+    vol_up)      wpctl set-volume -l 1.0 "$SINK" 5%+; volume_osd ;;
+    vol_down)    wpctl set-volume "$SINK" 5%-;        volume_osd ;;
+    vol_mute)    wpctl set-mute "$SINK" toggle;       volume_osd ;;
+    mic_mute)    wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
+    bright_up)   brightness_osd up ;;
+    bright_down) brightness_osd down ;;
     *)
         echo "Usage: media_osd.sh {vol_up|vol_down|vol_mute|mic_mute|bright_up|bright_down}" >&2
         exit 1

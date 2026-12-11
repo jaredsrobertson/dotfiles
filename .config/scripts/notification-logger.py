@@ -8,10 +8,8 @@ writes a rolling JSON history file read by QuickShell's notification panel.
 Started by Hyprland autostart. Runs as a long-lived daemon.
 """
 import json
-import os
 import re
 import subprocess
-import sys
 import time
 from pathlib import Path
 

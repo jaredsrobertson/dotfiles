@@ -45,12 +45,10 @@ PanelWindow {
     // =========================================================================
 
     function applyTheme(themeId) {
-        switchThemeIpc.command = ["quickshell", "ipc", "call", "shell", "switchTheme", themeId];
-        switchThemeIpc.running = true;
+        ShellBus.call("switchTheme", themeId);
         refreshTimer.restart();
     }
 
-    Process { id: switchThemeIpc }
     Timer { id: refreshTimer; interval: 1500; repeat: false; onTriggered: loadThemes.running = true }
 
     // =========================================================================
@@ -61,11 +59,11 @@ PanelWindow {
         id: backdrop
         anchors.fill: parent
         focus: true
-        onClicked: closeProcess.running = true
+        onClicked: ShellBus.call("closeThemes", "")
 
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
-                closeProcess.running = true;
+                ShellBus.call("closeThemes", "");
                 event.accepted = true;
             }
         }
@@ -312,5 +310,4 @@ PanelWindow {
     // Process
     // =========================================================================
 
-    Process { id: closeProcess; command: ["quickshell", "ipc", "call", "shell", "closeThemes"] }
 }

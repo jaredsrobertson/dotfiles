@@ -288,7 +288,7 @@ Column {
         stdout: SplitParser { onRead: message => { allRoot.caffeineEnabled = message.trim() === "stopped"; } }
     }
     Process { id: disableIdleProcess; command: ["pkill", "-x", "hypridle"]; onExited: { allRoot.caffeineEnabled = true } }
-    Process { id: enableIdleProcess; command: ["bash", "-c", "hypridle &>/dev/null &"]; onExited: { allRoot.caffeineEnabled = false } }
+    Process { id: enableIdleProcess; command: ["bash", "-c", "systemd-cat -t hypridle hypridle &"]; onExited: { allRoot.caffeineEnabled = false } }
 
     Process {
         id: fetchTransparency

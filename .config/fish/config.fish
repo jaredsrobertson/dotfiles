@@ -28,12 +28,16 @@ alias top='btop'
 alias dotfiles='git --git-dir=$HOME/.dotfiles --work-tree=$HOME'
 
 # Quick config access
-alias hyprconf='micro ~/.config/hypr/hyprland.conf'
+alias hyprconf='micro ~/.config/hypr/hyprland.lua'
 alias kittyconf='micro ~/.config/kitty/kitty.conf'
 alias fishconf='micro ~/.config/fish/config.fish'
 
 # Theme
 alias theme='~/.local/bin/theme-switch'
+
+# Power — no wall broadcast on the console during shutdown
+alias reboot='systemctl reboot --no-wall'
+alias poweroff='systemctl poweroff --no-wall'
 
 # --- Yazi wrapper (cd into directory on exit) ---
 function y

@@ -98,10 +98,27 @@ ShellRoot {
     Process { id: themeProcess }
 
     // =========================================================================
+    // In-process calls from components (see globals/ShellBus.qml). Deferred one
+    // event-loop turn so e.g. closeMenu never unloads the page mid-handler.
+    // =========================================================================
+
+    Connections {
+        target: ShellBus
+        function onCall(fn, arg) {
+            Qt.callLater(function() {
+                let f = ipc[fn];
+                if (typeof f === "function") f(arg);
+                else console.warn("ShellBus: unknown call", fn);
+            });
+        }
+    }
+
+    // =========================================================================
     // IPC Handler
     // =========================================================================
 
     IpcHandler {
+        id: ipc
         target: "shell"
 
         function toggleBar(): void { barVisible = !barVisible }
@@ -112,8 +129,8 @@ ShellRoot {
             writeBarPosition.running = true;
             barRepositionTimer.start();
         }
-        function cycleTheme(): void { themeProcess.command = ["bash", "-c", "~/.local/bin/theme-switch next"]; themeProcess.running = true; }
-        function switchTheme(themeId: string): void { themeProcess.command = ["bash", "-c", "~/.local/bin/theme-switch " + themeId]; themeProcess.running = true; }
+        function cycleTheme(): void { themeProcess.command = [Config.homeDir + "/.local/bin/theme-switch", "next"]; themeProcess.running = true; }
+        function switchTheme(themeId: string): void { themeProcess.command = [Config.homeDir + "/.local/bin/theme-switch", themeId]; themeProcess.running = true; }
 
         function openMenu(page: string): void {
             if (menuVisible && menu.currentPage === page) menuVisible = false;

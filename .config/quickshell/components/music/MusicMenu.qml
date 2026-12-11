@@ -121,9 +121,9 @@ PanelWindow {
 
     MouseArea {
         id: backdrop; anchors.fill: parent; focus: true
-        onClicked: closeProcess.running = true
+        onClicked: ShellBus.call("closeMusic", "")
         Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Escape) { closeProcess.running = true; event.accepted = true }
+            if (event.key === Qt.Key_Escape) { ShellBus.call("closeMusic", ""); event.accepted = true }
         }
     }
 
@@ -275,7 +275,7 @@ PanelWindow {
                                     else ytSearchDebounce.restart();
                                 }
                             }
-                            Keys.onEscapePressed: function(event) { closeProcess.running = true; event.accepted = true }
+                            Keys.onEscapePressed: function(event) { ShellBus.call("closeMusic", ""); event.accepted = true }
                         }
                     }
                 }
@@ -363,10 +363,9 @@ PanelWindow {
     // Processes
     // =========================================================================
 
-    Process { id: closeProcess; command: ["quickshell", "ipc", "call", "shell", "closeMusic"] }
-    Process { id: toggleCmd; command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py toggle"] }
-    Process { id: nextCmd;   command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py next"] }
-    Process { id: prevCmd;   command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py prev"] }
+    Process { id: toggleCmd; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "toggle"] }
+    Process { id: nextCmd;   command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "next"] }
+    Process { id: prevCmd;   command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "prev"] }
     Process { id: seekProcess }
     Process { id: shuffleProcess; command: ["mpc", "random"] }
     Process { id: enableShuffle; command: ["mpc", "random", "on"] }
@@ -389,7 +388,7 @@ PanelWindow {
     // --- Data loading ---
     Process {
         id: loadPlaylists
-        command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py playlists"]
+        command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "playlists"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try { let data = JSON.parse(text); playlistModel.clear(); for (let i = 0; i < data.length; i++) playlistModel.append({ name: data[i].name, uri: data[i].uri }); } catch (e) {}
@@ -466,7 +465,7 @@ PanelWindow {
 
     Process {
         id: loadYtHistory
-        command: ["bash", "-c", "python3 $HOME/.config/scripts/mopidy-helper.py yt-history"]
+        command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "yt-history"]
         stdout: StdioCollector {
             onStreamFinished: { try { let data = JSON.parse(text); ytHistoryModel.clear(); for (let i = 0; i < data.length; i++) ytHistoryModel.append(data[i]); } catch (e) {} }
         }
