@@ -184,7 +184,6 @@ ShellRoot {
         function refreshWifi(): void         { monitors.refreshWifi() }
         function refreshPowerProfile(): void { monitors.refreshPowerProfile() }
         function refreshNotifications(): void{ monitors.refreshNotifications() }
-        function refreshTray(): void         { monitors.refreshTray() }
         function refreshPcInfo(): void       { monitors.refreshPcInfo() }
         function refreshBluetooth(): void    { monitors.refreshBluetooth() }
         function refreshAll(): void          { monitors.refreshAll() }

@@ -97,9 +97,6 @@ QtObject {
     // --- Notification History (populated by SystemMonitors from notification-logger.py output) ---
     property var notifications: []
 
-    // --- System Tray (populated by SystemMonitors from systray-monitor.py output) ---
-    property var trayItems: []
-
     // --- Media (populated by SystemMonitors via mopidy-helper.py + mpc idleloop) ---
     property string mediaState: "stopped"    // "playing" / "paused" / "stopped"
     property bool mediaActive: mediaState === "playing" || mediaState === "paused"

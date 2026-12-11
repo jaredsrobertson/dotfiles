@@ -1,113 +1,131 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Widgets
+import Quickshell.Services.SystemTray
 import "../../../globals"
 
+// System tray page — native (Quickshell.Services.SystemTray).
+// Quickshell is the StatusNotifierWatcher/host; item menus come from DBusMenu
+// through QsMenuOpener and render inside this panel. No external daemon.
 Column {
     id: trayRoot
     width: parent ? parent.width : Config.menuWidth - 2 * Config.menuPadding
     spacing: 6
 
-    // --- State: icon grid vs context-menu view ---
-    property int selectedIndex: -1
-    property var selectedItem: null
+    // --- State: icon grid vs in-panel menu view ---
+    property int selectedIndex: -1        // -1 = grid
+    property var selectedItem: null       // SystemTrayItem
+    property var menuStack: []            // submenu chain (QsMenuEntry), innermost last
+
+    readonly property var currentMenu: menuStack.length > 0
+        ? menuStack[menuStack.length - 1]
+        : (selectedItem && selectedItem.hasMenu ? selectedItem.menu : null)
 
     // Items pinned to the bar (rendered there, hidden from this grid).
     readonly property var pinnedIds: ["cachy-update", "arch-update"]
 
-    // Grid model = all tray items minus the pinned ones.
+    // Grid model = visible tray items minus the pinned ones.
     readonly property var gridItems: {
         let out = [];
-        let items = SystemState.trayItems;
-        for (let i = 0; i < items.length; i++)
-            if (pinnedIds.indexOf((items[i].id || "").toLowerCase()) < 0)
-                out.push(items[i]);
+        let items = SystemTray.items.values;
+        for (let i = 0; i < items.length; i++) {
+            let it = items[i];
+            if (it.status === Status.Passive) continue;
+            if (pinnedIds.indexOf((it.id || "").toLowerCase()) >= 0) continue;
+            out.push(it);
+        }
         return out;
     }
 
-    Component.onCompleted: {
-            // Fresh mount → show grid, unless we were loaded to jump straight to a
-            // pinned item's menu (UnifiedMenu sets pendingItemId, consumed in onLoaded).
-            backToList();
-        }
+    // DBusMenu labels arrive with mnemonic markup (<u>x</u>) — plain text here.
+    function cleanLabel(s) { return (s || "").replace(/<\/?u>/g, ""); }
 
-    function showMenu(index) {
-        let items = trayRoot.gridItems;
-        if (index < 0 || index >= items.length) return;
-        selectedItem = items[index];
-        selectedIndex = index;
+    function showItem(item) {
+        menuStack = [];
+        selectedItem = item;
+        selectedIndex = 0;
     }
 
     // Open a specific item's menu by id, regardless of grid filtering.
-    // Used by the bar-pinned Arch-Update icon via shell IPC.
+    // Used by the bar-pinned update icon (shell openTrayItem).
     function showMenuById(itemId) {
-        let items = SystemState.trayItems;
+        let want = (itemId || "").toLowerCase();
+        let items = SystemTray.items.values;
         for (let i = 0; i < items.length; i++) {
-            if ((items[i].id || "").toLowerCase() === itemId.toLowerCase()) {
-                selectedItem = items[i];
-                selectedIndex = 0;   // non-(-1) so the menu view shows
-                return;
-            }
+            if ((items[i].id || "").toLowerCase() === want) { showItem(items[i]); return; }
         }
     }
 
     function backToList() {
+        menuStack = [];
         selectedIndex = -1;
         selectedItem = null;
     }
+
+    // Back arrow: up one submenu level, or out to the grid.
+    function back() {
+        if (menuStack.length > 0) menuStack = menuStack.slice(0, -1);
+        else backToList();
+    }
+
+    // The selected item's app may quit while its menu is open.
+    Connections {
+        target: SystemTray.items
+        function onValuesChanged() {
+            if (!trayRoot.selectedItem) return;
+            let items = SystemTray.items.values;
+            for (let i = 0; i < items.length; i++)
+                if (items[i] === trayRoot.selectedItem) return;
+            trayRoot.backToList();
+        }
+    }
+
+    QsMenuOpener { id: opener; menu: trayRoot.currentMenu }
 
     // =======================================================================
     // ICON GRID VIEW
     // =======================================================================
 
     Column {
-        id: gridView
         width: parent.width
         spacing: 8
         visible: trayRoot.selectedIndex === -1
 
-        // Header
         Text {
             text: "System Tray"; color: Theme.accent
             font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
         }
         Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
 
-        // Icon row
         Flow {
             width: parent.width
             spacing: 6
             visible: trayRoot.gridItems.length > 0
 
             Repeater {
-                model: trayRoot.gridItems.length
+                model: trayRoot.gridItems
 
                 Rectangle {
                     id: trayIcon
-                    property var itemData: trayRoot.gridItems[index]
+                    required property var modelData
                     width: 36; height: 36; radius: 8
                     color: trayIconMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                     IconImage {
                         anchors.centerIn: parent
-                        source: {
-                            let name = trayIcon.itemData.icon_name || "";
-                            return name !== "" ? "image://icon/" + name : "";
-                        }
+                        source: trayIcon.modelData.icon
                         implicitSize: 20
-                        visible: (trayIcon.itemData.icon_name || "") !== ""
+                        visible: trayIcon.modelData.icon !== ""
                     }
                     Text {
                         anchors.centerIn: parent
-                        visible: (trayIcon.itemData.icon_name || "") === ""
+                        visible: trayIcon.modelData.icon === ""
                         text: ""; color: Theme.fgAlpha(Config.alphaMuted)
                         font.family: Theme.fontFamily; font.pixelSize: 18
                     }
 
                     // Hover tooltip
                     Rectangle {
-                        id: tooltip
                         visible: trayIconMa.containsMouse
                         color: Theme.bgAlpha(0.92)
                         border.color: Theme.fgAlpha(Config.alphaBorder); border.width: 1
@@ -121,7 +139,7 @@ Column {
                         Text {
                             id: tooltipText
                             anchors.centerIn: parent
-                            text: trayIcon.itemData.title || trayIcon.itemData.id || ""
+                            text: trayIcon.modelData.tooltipTitle || trayIcon.modelData.title || trayIcon.modelData.id || ""
                             color: Theme.fg; font.family: Theme.fontFamily
                             font.pixelSize: 12
                         }
@@ -130,27 +148,19 @@ Column {
                     MouseArea {
                         id: trayIconMa; anchors.fill: parent; hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
 
                         onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton) {
-                                trayRoot.showMenu(index);
-                            } else if (trayIcon.itemData.only_menu) {
-                                trayRoot.showMenu(index);
-                            } else {
-                                activateProcess.command = [
-                                    "" + Config.scriptsDir + "/systray-action.sh", "activate",
-                                    trayIcon.itemData.bus_name, trayIcon.itemData.obj_path
-                                ];
-                                activateProcess.running = true;
-                            }
+                            let item = trayIcon.modelData;
+                            if (mouse.button === Qt.MiddleButton) item.secondaryActivate();
+                            else if (mouse.button === Qt.RightButton || item.onlyMenu) trayRoot.showItem(item);
+                            else item.activate();
                         }
                     }
                 }
             }
         }
 
-        // Empty state
         Text {
             visible: trayRoot.gridItems.length === 0
             text: "No tray items"; color: Theme.fgAlpha(Config.alphaMeta)
@@ -159,7 +169,7 @@ Column {
     }
 
     // =======================================================================
-    // CONTEXT MENU VIEW — DBusMenu tree for selected item
+    // MENU VIEW — selected item's DBusMenu (submenus drill down in place)
     // =======================================================================
 
     Column {
@@ -168,7 +178,6 @@ Column {
         spacing: 4
         visible: trayRoot.selectedIndex !== -1 && trayRoot.selectedItem !== null
 
-        // Back header
         Row {
             width: parent.width; spacing: 8
 
@@ -177,24 +186,26 @@ Column {
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
                 anchors.verticalCenter: parent.verticalCenter
                 MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: trayRoot.backToList()
+                    anchors.fill: parent; anchors.margins: -6
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: trayRoot.back()
                 }
             }
 
             IconImage {
-                source: {
-                    if (!trayRoot.selectedItem) return "";
-                    let name = trayRoot.selectedItem.icon_name || "";
-                    return name !== "" ? "image://icon/" + name : "";
-                }
+                source: trayRoot.selectedItem ? trayRoot.selectedItem.icon : ""
                 implicitSize: 16
                 anchors.verticalCenter: parent.verticalCenter
-                visible: trayRoot.selectedItem && (trayRoot.selectedItem.icon_name || "") !== ""
+                visible: source != ""
             }
 
             Text {
-                text: trayRoot.selectedItem ? (trayRoot.selectedItem.title || trayRoot.selectedItem.id || "Menu") : ""
+                text: {
+                    if (!trayRoot.selectedItem) return "";
+                    if (trayRoot.menuStack.length > 0)
+                        return trayRoot.cleanLabel(trayRoot.menuStack[trayRoot.menuStack.length - 1].text);
+                    return trayRoot.selectedItem.title || trayRoot.selectedItem.id || "Menu";
+                }
                 color: Theme.accent; font.family: Theme.fontFamily
                 font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
                 anchors.verticalCenter: parent.verticalCenter
@@ -204,143 +215,100 @@ Column {
 
         Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
 
-        // Menu items
         Column {
             width: parent.width; spacing: 0
 
             Repeater {
-                model: trayRoot.selectedItem ? (trayRoot.selectedItem.menu || []).length : 0
+                model: opener.children.values
 
-                Loader {
+                Item {
+                    id: entryItem
+                    required property var modelData     // QsMenuEntry
                     width: menuView.width
-                    property var menuEntry: trayRoot.selectedItem ? trayRoot.selectedItem.menu[index] : null
-                    sourceComponent: {
-                        if (!menuEntry) return null;
-                        if (menuEntry.type === "separator") return separatorComponent;
-                        return menuItemComponent;
+                    height: modelData.isSeparator ? 9 : 32
+
+                    // Separator
+                    Rectangle {
+                        visible: entryItem.modelData.isSeparator
+                        anchors.centerIn: parent
+                        width: parent.width; height: 1
+                        color: Theme.fgAlpha(Config.alphaSeparator)
+                    }
+
+                    // Entry row
+                    Rectangle {
+                        visible: !entryItem.modelData.isSeparator
+                        anchors.fill: parent; radius: 4
+                        color: entryMa.containsMouse && entryItem.modelData.enabled
+                            ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                        opacity: entryItem.modelData.enabled ? 1.0 : 0.45
+
+                        Row {
+                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                            spacing: 8
+
+                            // Check / radio indicator
+                            Text {
+                                readonly property int kind: entryItem.modelData.buttonType
+                                readonly property bool on: entryItem.modelData.checkState === Qt.Checked
+                                visible: kind !== QsMenuButtonType.None
+                                text: kind === QsMenuButtonType.RadioButton ? (on ? "󰄯" : "󰄰") : (on ? "󰄬" : "  ")
+                                color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 14
+                                width: visible ? implicitWidth : 0
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+
+                            IconImage {
+                                source: entryItem.modelData.icon
+                                implicitSize: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: entryItem.modelData.icon !== ""
+                            }
+
+                            Text {
+                                text: trayRoot.cleanLabel(entryItem.modelData.text)
+                                textFormat: Text.PlainText
+                                color: Theme.fg; font.family: Theme.fontFamily
+                                font.pixelSize: Config.menuTextSize
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 40; elide: Text.ElideRight
+                            }
+
+                            Text {
+                                visible: entryItem.modelData.hasChildren
+                                text: "󰅂"; color: Theme.fgAlpha(Config.alphaMuted)
+                                font.family: Theme.fontFamily; font.pixelSize: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+
+                        MouseArea {
+                            id: entryMa; anchors.fill: parent; hoverEnabled: true
+                            cursorShape: entryItem.modelData.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+                            onClicked: {
+                                let entry = entryItem.modelData;
+                                if (!entry.enabled) return;
+
+                                if (entry.hasChildren) {
+                                    trayRoot.menuStack = trayRoot.menuStack.concat([entry]);
+                                    return;
+                                }
+
+                                entry.triggered();
+                                trayRoot.backToList();
+                                ShellBus.call("closeMenu", "");
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Empty menu
         Text {
-            visible: trayRoot.selectedItem && (trayRoot.selectedItem.menu || []).length === 0
+            visible: opener.children.values.length === 0
             text: "No menu entries"; color: Theme.fgAlpha(Config.alphaMeta)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
         }
     }
-
-    // =======================================================================
-    // Menu item components
-    // =======================================================================
-
-    Component {
-        id: separatorComponent
-        Item {
-            width: parent ? parent.width : 100; height: 9
-            Rectangle {
-                anchors.centerIn: parent
-                width: parent.width; height: 1
-                color: Theme.fgAlpha(Config.alphaSeparator)
-            }
-        }
-    }
-
-    Component {
-        id: menuItemComponent
-        Rectangle {
-            id: menuItemRect
-            property var entry: menuEntry
-            width: parent ? parent.width : 100; height: 32; radius: 4
-            color: menuItemMa.containsMouse && entry && entry.enabled
-                ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-            opacity: entry && entry.enabled ? 1.0 : 0.45
-
-            Row {
-                anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                spacing: 8
-
-                // Toggle indicator
-                Text {
-                    visible: entry && entry.toggle_type === "checkmark"
-                    text: entry && entry.toggle_state === 1 ? "󰄬" : "  "
-                    color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 14
-                    width: visible ? implicitWidth : 0
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Text {
-                    visible: entry && entry.toggle_type === "radio"
-                    text: entry && entry.toggle_state === 1 ? "󰄯" : "󰄰"
-                    color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 14
-                    width: visible ? implicitWidth : 0
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                // Icon
-                IconImage {
-                    source: entry && entry.icon_name ? "image://icon/" + entry.icon_name : ""
-                    implicitSize: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: entry && (entry.icon_name || "") !== ""
-                }
-
-                // Label
-                Text {
-                    text: entry ? entry.label : ""
-                    color: Theme.fg; font.family: Theme.fontFamily
-                    font.pixelSize: Config.menuTextSize
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 40; elide: Text.ElideRight
-                }
-
-                // Submenu arrow
-                Text {
-                    visible: entry && entry.children && entry.children.length > 0
-                    text: "󰅂"; color: Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-
-            MouseArea {
-                id: menuItemMa; anchors.fill: parent; hoverEnabled: true
-                cursorShape: entry && entry.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-
-                onClicked: {
-                    if (!entry || !entry.enabled) return;
-
-                    if (entry.children && entry.children.length > 0) {
-                        trayRoot.selectedItem = {
-                            "title": entry.label,
-                            "id": trayRoot.selectedItem.id,
-                            "icon_name": trayRoot.selectedItem.icon_name,
-                            "bus_name": trayRoot.selectedItem.bus_name,
-                            "obj_path": trayRoot.selectedItem.obj_path,
-                            "menu_path": trayRoot.selectedItem.menu_path,
-                            "menu": entry.children,
-                        };
-                        return;
-                    }
-
-                    let item = trayRoot.selectedItem;
-                    menuClickProcess.command = [
-                        "" + Config.scriptsDir + "/systray-action.sh", "menu-click",
-                        item.bus_name, item.menu_path, entry.id.toString()
-                    ];
-                    menuClickProcess.running = true;
-
-                    trayRoot.backToList();
-                    ShellBus.call("closeMenu", "");
-                }
-            }
-        }
-    }
-
-    // =======================================================================
-    // Action processes
-    // =======================================================================
-
-    Process { id: activateProcess }
-    Process { id: menuClickProcess }
 }

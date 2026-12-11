@@ -21,6 +21,10 @@ local S    = HOME .. "/.config/scripts/"
 local BIN  = HOME .. "/.local/bin/"
 
 hl.on("hyprland.start", function()
+    -- Login lock (autologin setups): FIRST, before anything else is on screen.
+    -- No-op unless scripts/setup-autologin.sh enabled it on this machine.
+    hl.exec_cmd(S .. "login-lock.sh")
+
     -- Session / portal setup (must run first — services need WAYLAND_DISPLAY).
     -- XDG_CURRENT_DESKTOP is already exported by env.lua's hl.env(..., true);
     -- WAYLAND_DISPLAY is set by Hyprland itself, so it still needs this.
@@ -29,10 +33,6 @@ hl.on("hyprland.start", function()
 
     -- Ensure persistent state directory exists
     hl.exec_cmd("mkdir -p " .. HOME .. "/.local/state/quickshell")
-
-    -- System tray monitor — must claim org.kde.StatusNotifierWatcher before
-    -- QuickShell starts.
-    hl.exec_cmd("systemctl --user start systray-monitor")
 
     -- Wallpaper daemon (systemd handles restart)
     hl.exec_cmd("systemctl --user start awww-daemon")
@@ -78,7 +78,7 @@ hl.on("hyprland.start", function()
 
     -- Update tray applet (bar's pinned update icon). It exits for good if no
     -- StatusNotifierWatcher is on the bus yet — which is why the stock XDG
-    -- autostart entry fails at login — so wait (max 10s) for systray-monitor
-    -- to claim the name first.
+    -- autostart entry fails at login — so wait (max 10s) for QuickShell (the
+    -- tray host/watcher) to claim the name first.
     hl.exec_cmd([==[sh -c 'for i in $(seq 100); do busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && break; sleep 0.1; done; for c in cachy-update arch-update; do command -v "$c" >/dev/null 2>&1 && exec "$c" --tray; done' >/dev/null 2>&1]==])
 end)

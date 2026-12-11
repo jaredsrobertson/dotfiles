@@ -217,7 +217,7 @@ fi
 # =============================================================================
 section "User services"
 USER_SERVICES=(
-    awww-daemon systray-monitor mako mopidy
+    awww-daemon mako mopidy
     notification-logger kdeconnect-clipboard-bridge
 )
 systemctl --user daemon-reload 2>/dev/null || true

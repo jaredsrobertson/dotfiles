@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
+import Quickshell.Services.SystemTray
 import "../../globals"
 
 // Pins the update applet's SNI item to the bar. CachyOS registers it as
@@ -13,7 +14,7 @@ Item {
 
     readonly property var targetIds: ["cachy-update", "arch-update"]   // lowercased SNI ids
     property var item: {
-        let items = SystemState.trayItems;
+        let items = SystemTray.items.values;
         for (let i = 0; i < items.length; i++)
             if (targetIds.indexOf((items[i].id || "").toLowerCase()) >= 0) return items[i];
         return null;
@@ -25,8 +26,7 @@ Item {
 
     IconImage {
         anchors.centerIn: parent
-        source: root.item && (root.item.icon_name || "") !== ""
-            ? "image://icon/" + root.item.icon_name : ""
+        source: root.item ? root.item.icon : ""
         implicitSize: 18
         visible: source != ""
     }

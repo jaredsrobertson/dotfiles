@@ -158,7 +158,6 @@ Item {
     function refreshWifi()         { fetchWifiInfo.running = true }
     function refreshPowerProfile() { fetchPowerProfile.running = true }
     function refreshNotifications(){ notificationsFile.reload() }
-    function refreshTray()         { trayFile.reload() }
     function refreshPcInfo()       { fetchPcInfo.running = true }
     function refreshBluetooth()    { fetchBtState.running = true }
     function refreshMedia()        { fetchMediaStatus.running = true }
@@ -276,12 +275,12 @@ Item {
     }
 
     // =========================================================================
-    // Notifications + Tray
+    // Notifications
     // =========================================================================
 
-    // Both daemons (notification-logger.py, systray-monitor.py) write their JSON
-    // atomically (tmp + rename). FileView watches the file and its directory,
-    // so a rename-replace or first creation fires fileChanged -> reload.
+    // notification-logger.py writes its JSON atomically (tmp + rename). FileView
+    // watches the file and its directory, so a rename-replace or first creation
+    // fires fileChanged -> reload. (System tray is native: SystemTray service.)
     // A failed parse keeps the previous value rather than blanking the UI.
     FileView {
         id: notificationsFile
@@ -291,16 +290,6 @@ Item {
         onFileChanged: reload()
         onLoaded: { try { SystemState.notifications = JSON.parse(text()).slice(-25).reverse(); } catch (e) {} }
         onLoadFailed: SystemState.notifications = []
-    }
-
-    FileView {
-        id: trayFile
-        path: "/tmp/systray-items.json"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: { try { SystemState.trayItems = JSON.parse(text()); } catch (e) {} }
-        onLoadFailed: SystemState.trayItems = []
     }
 
     // =========================================================================

@@ -203,6 +203,11 @@ generate_hyprlock_colors() {
 \$lock_fg = rgb(${fg:1})
 \$lock_accent = rgb(${accent:1})
 \$lock_surface = rgb(${surface2:1})
+\$lock_red = rgb(${red:1})
+\$lock_green = rgb(${green:1})
+\$lock_yellow = rgb(${yellow:1})
+\$lock_panel = rgba(${bg:1}cc)
+\$lock_border = rgba(${fg:1}26)
 LOCKEOF
     log "Generated hyprlock-colors.conf"
 }
