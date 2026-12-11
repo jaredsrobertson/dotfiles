@@ -125,7 +125,7 @@ PKGS=(
     kitty fish micro fastfetch eza bat ripgrep btop zoxide jq yazi fd dust
     wireplumber pipewire pipewire-pulse pavucontrol
     mpv mpc playerctl spotify-launcher
-    mopidy mopidy-mpd mopidy-spotify mopidy-youtube
+    mopidy mopidy-mpd mopidy-spotify
     mako cliphist wl-clipboard grim slurp satty gpu-screen-recorder
     networkmanager nm-connection-editor bluez bluez-utils blueman kdeconnect
     power-profiles-daemon brightnessctl ddcutil i2c-tools upower
