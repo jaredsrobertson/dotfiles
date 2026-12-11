@@ -70,6 +70,10 @@ hl.on("hyprland.start", function()
     -- Music server (systemd handles restart + credentials merge)
     hl.exec_cmd("systemctl --user start mopidy")
 
+    -- Speaker DSP in the background, no window. Presets and per-device
+    -- autoload live in ~/.local/share/easyeffects.
+    hl.exec_cmd("easyeffects --service-mode --hide-window &>/dev/null")
+
     -- Session windows
     hl.exec_cmd("kitty --title boot-terminal")
     hl.exec_cmd("qs -c overview")
