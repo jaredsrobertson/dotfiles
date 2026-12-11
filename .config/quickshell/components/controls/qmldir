@@ -3,3 +3,5 @@ BrightnessControl 1.0 BrightnessControl.qml
 PowerProfileChips 1.0 PowerProfileChips.qml
 ToggleChip 1.0 ToggleChip.qml
 KineticScrollOverlay 1.0 KineticScrollOverlay.qml
+Slider 1.0 Slider.qml
+CollapsibleHeader 1.0 CollapsibleHeader.qml

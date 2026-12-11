@@ -36,3 +36,4 @@ Downloads/
 __pycache__/
 *.pyc
 .local/state/quickshell/resolved-colors.json
+.config/hypr/theme/

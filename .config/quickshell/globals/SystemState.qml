@@ -42,11 +42,6 @@ QtObject {
     // --- Network details (polled via sysinfo.sh) ---
     property real netDownSpeed: 0     // bytes/sec (calculated from delta)
     property real netUpSpeed: 0       // bytes/sec (calculated from delta)
-    property string netGateway: ""
-    property string netDns: ""
-    property string netBand: ""       // "2.4 GHz" / "5 GHz" / "6 GHz"
-    property int netFreq: 0           // MHz
-    property string netLinkSpeed: ""  // e.g. "866.7 MBit/s"
 
     // --- Bluetooth ---
     property bool btPowered: false
@@ -78,8 +73,6 @@ QtObject {
     property int gpuMemTotal: 0   // MiB
     property int ramUsed: 0       // MiB
     property int ramTotal: 0      // MiB
-    property int swapUsed: 0      // MiB
-    property int swapTotal: 0     // MiB
     property int diskUsed: 0      // GiB
     property int diskTotal: 0     // GiB
     property string uptime: ""
@@ -120,7 +113,6 @@ QtObject {
     property bool mediaShuffle: false
     property bool mediaRepeat: false
     property bool mediaSingle: false
-    property bool mediaHovered: false        // bar hover state for tooltip
 
     // --- Helper: format bytes/sec to human-readable speed ---
     function formatSpeed(bytesPerSec) {

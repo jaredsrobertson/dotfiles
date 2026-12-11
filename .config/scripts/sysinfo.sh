@@ -109,7 +109,6 @@ fi
 # --- RAM + Swap (MiB via free) ---
 free -m | awk '
     /^Mem:/  { printf "ram_used=%d\nram_total=%d\n",  $3, $2 }
-    /^Swap:/ { printf "swap_used=%d\nswap_total=%d\n", $3, $2 }
 '
 
 # --- Disk (root partition, GiB) ---
@@ -124,47 +123,9 @@ if [[ -n "$NET_DEV" ]]; then
     [[ -f "$RX_FILE" ]] && echo "net_rx_bytes=$(cat "$RX_FILE")"
     [[ -f "$TX_FILE" ]] && echo "net_tx_bytes=$(cat "$TX_FILE")"
 
-    # Gateway
-    GW=$(ip route show default dev "$NET_DEV" 2>/dev/null | awk '{print $3; exit}')
-    [[ -n "$GW" ]] && echo "net_gateway=$GW"
-
-    # DNS servers (from resolvectl, fall back to resolv.conf)
-    DNS=""
-    if command -v resolvectl &>/dev/null; then
-        DNS=$(resolvectl dns "$NET_DEV" 2>/dev/null | sed 's/.*: //' | tr ' ' ', ' | sed 's/,$//')
-    fi
-    if [[ -z "$DNS" ]]; then
-        DNS=$(awk '/^nameserver/ {printf "%s, ", $2}' /etc/resolv.conf 2>/dev/null | sed 's/, $//')
-    fi
-    [[ -n "$DNS" ]] && echo "net_dns=$DNS"
-
-    # Detect link type. Wireless interfaces have /sys/class/net/<dev>/wireless
-    if [[ -d "/sys/class/net/$NET_DEV/wireless" ]]; then
-        # WiFi frequency + band + link speed via iw
-        IW_OUT=$(iw dev "$NET_DEV" link 2>/dev/null)
-        if [[ -n "$IW_OUT" ]]; then
-            FREQ=$(echo "$IW_OUT" | awk '/freq:/ {print $2; exit}')
-            if [[ -n "$FREQ" ]]; then
-                echo "net_freq=$FREQ"
-                if (( FREQ >= 5925 )); then
-                    echo "net_band=6 GHz"
-                elif (( FREQ >= 5000 )); then
-                    echo "net_band=5 GHz"
-                elif (( FREQ >= 2400 )); then
-                    echo "net_band=2.4 GHz"
-                fi
-            fi
-            LINK_SPEED=$(echo "$IW_OUT" | awk '/tx bitrate:/ {print $3 " " $4; exit}')
-            [[ -n "$LINK_SPEED" ]] && echo "net_link_speed=$LINK_SPEED"
-        fi
-    else
-        # Wired: link speed from sysfs (Mbit/s), no band/freq
-        SPEED_FILE="/sys/class/net/$NET_DEV/speed"
-        if [[ -f "$SPEED_FILE" ]]; then
-            SP=$(cat "$SPEED_FILE" 2>/dev/null)
-            [[ -n "$SP" && "$SP" -gt 0 ]] 2>/dev/null && echo "net_link_speed=$SP MBit/s"
-        fi
-    fi
+    # (net detail — gateway/dns/band/freq/linkspeed — removed: collected but
+    #  never rendered by any QuickShell page. rx/tx bytes above feed the
+    #  bar's live speed and are kept.)
 fi
 
 # --- Uptime (calculated from /proc/uptime — no process spawn) ---

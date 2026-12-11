@@ -21,7 +21,6 @@ Column {
     visible: SystemState.hasBacklight
     height: visible ? implicitHeight : 0
 
-    property int _pendingBright: -1
 
     Item {
         width: parent.width; height: brightIcon.implicitHeight
@@ -42,39 +41,16 @@ Column {
         }
     }
 
-    Item {
-        width: parent.width; height: 18
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3
-            color: Theme.fgAlpha(Config.alphaTrack)
-            Rectangle {
-                width: parent.width * (SystemState.brightness / 100); height: parent.height; radius: 3
-                color: Theme.yellow
-                Behavior on width { NumberAnimation { duration: 100 } }
-            }
-        }
-        MouseArea {
-            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-            function setBright(mx) {
-                let b = Math.max(5, Math.min(100, Math.round(mx / width * 100)));
-                SystemState.brightness = b;     // instant visual
-                root._pendingBright = b;         // commit after debounce
-                commitTimer.restart();
-            }
-            onClicked: function(mouse) { setBright(mouse.x) }
-            onPositionChanged: function(mouse) { if (pressed) setBright(mouse.x) }
-        }
-    }
-
-    // Debounced commit — fires once the drag settles
-    Timer {
-        id: commitTimer; interval: 80; repeat: false
-        onTriggered: {
-            if (root._pendingBright < 0) return;
-            setBrightProcess.command = ["bash", "-c",
-                "~/.config/scripts/brightness.sh set " + root._pendingBright];
+    Slider {
+        width: parent.width
+        value: SystemState.brightness
+        fillColor: Theme.yellow
+        minPct: 5
+        commitMs: 80
+        onMoved: function(v) { SystemState.brightness = v }
+        onCommitted: function(v) {
+            setBrightProcess.command = ["bash", "-c", "~/.config/scripts/brightness.sh set " + v];
             setBrightProcess.running = true;
-            root._pendingBright = -1;
         }
     }
 

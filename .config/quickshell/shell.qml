@@ -37,8 +37,8 @@ ShellRoot {
         property bool pMusicVisible: false
     }
 
-    onMenuVisibleChanged:      { if (_initialized) persist.pMenuVisible = menuVisible; monitors.menuActive = menuVisible }
-    onMenuPageChanged:         { if (_initialized) persist.pMenuPage = menuPage }
+    onMenuVisibleChanged:      { if (_initialized) persist.pMenuVisible = menuVisible; monitors.menuActive = menuVisible; monitors.gpuActive = menuVisible && menuPage === "pcinfo" }
+    onMenuPageChanged:         { if (_initialized) persist.pMenuPage = menuPage; monitors.gpuActive = menuVisible && menuPage === "pcinfo" }
     onLauncherVisibleChanged:  { if (_initialized) persist.pLauncherVisible = launcherVisible }
     onLauncherQueryChanged:    { if (_initialized) persist.pLauncherQuery = launcherQuery }
     onKeybindsVisibleChanged:  { if (_initialized) persist.pKeybindsVisible = keybindsVisible }
@@ -58,7 +58,6 @@ ShellRoot {
         themesVisible = persist.pThemesVisible;
         musicVisible = persist.pMusicVisible;
         readBarPosition.running = true;
-        detectHome.running = true;
         monitors.start();
         _initialized = true;
     }
@@ -94,10 +93,6 @@ ShellRoot {
     Process {
         id: writeBarPosition; property string pos: "top"
         command: ["bash", "-c", "mkdir -p $HOME/.local/state/quickshell && echo " + pos + " > $HOME/.local/state/quickshell/bar-position"]
-    }
-    Process {
-        id: detectHome; command: ["bash", "-c", "echo $HOME"]
-        stdout: SplitParser { onRead: message => { let h = message.trim(); if (h) Config.homeDir = h; } }
     }
 
     Process { id: themeProcess }

@@ -10,9 +10,7 @@ QtObject {
     property string barPosition: "top"
 
     // Panel opacity (fixed — window transparency handled by Hyprland)
-    readonly property real barOpacity: 1.0
     readonly property real menuOpacity: 1.0
-    readonly property real osdOpacity: 1.0
 
     // Bar dimensions
     readonly property int barHeight: 22

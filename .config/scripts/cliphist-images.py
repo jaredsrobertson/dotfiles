@@ -6,22 +6,39 @@ Outputs tab-separated lines:
   fullLine\tfilepath\tsize_label
 
 Used by ClipboardOverlay for image preview thumbnails.
+
+Thumbnails are content-addressed: each entry is keyed by a hash of its cliphist
+line, so repeated opens reuse already-decoded files instead of wiping the dir
+and re-spawning `cliphist decode` for every entry. Stale previews (older than
+PRUNE_AGE) are removed lazily.
 """
+import hashlib
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 PREVIEW_DIR = Path("/tmp/cliphist-preview")
 PREVIEW_DIR.mkdir(exist_ok=True)
 
-# Clean old previews
+PRUNE_AGE = 3600  # seconds — drop previews not touched within the last hour
+MAX_ENTRIES = 20
+
+# Lazy prune: only remove genuinely stale files, keep the warm cache.
+_now = time.time()
 for f in PREVIEW_DIR.iterdir():
     try:
-        f.unlink()
+        if _now - f.stat().st_mtime > PRUNE_AGE:
+            f.unlink()
     except Exception:
         pass
+
+
+def _key(full_line: str, ext: str) -> Path:
+    h = hashlib.sha1(full_line.encode()).hexdigest()[:12]
+    return PREVIEW_DIR / f"{h}{ext}"
 
 
 def main():
@@ -42,7 +59,11 @@ def main():
         display = line[tab + 1:]
 
         # Match binary data entries: [[ binary data 314 KiB png 809x600 ]]
-        m = re.match(r"\[\[\s*binary data\s+(\d+\s*\S+)\s+(png|jpg|jpeg|gif|webp|bmp|svg)\s+(\d+x\d+)\s*\]\]", display)
+        m = re.match(
+            r"\[\[\s*binary data\s+(\d+\s*\S+)\s+"
+            r"(png|jpg|jpeg|gif|webp|bmp|svg)\s+(\d+x\d+)\s*\]\]",
+            display,
+        )
         if not m:
             continue
 
@@ -50,16 +71,24 @@ def main():
         fmt = m.group(2).lower()
         dimensions = m.group(3)
 
-        # Determine extension
         ext_map = {"png": ".png", "jpg": ".jpg", "jpeg": ".jpg", "gif": ".gif",
                    "webp": ".webp", "bmp": ".bmp", "svg": ".svg"}
         ext = ext_map.get(fmt, ".png")
 
-        entries.append((line, size_label + " · " + dimensions, ext))
+        entries.append((line, size_label + " \u00b7 " + dimensions, ext))
 
-    # Decode each image (limit to 20 most recent)
-    for i, (full_line, size_label, ext) in enumerate(entries[:20]):
-        out_path = PREVIEW_DIR / f"{i}{ext}"
+    for full_line, size_label, ext in entries[:MAX_ENTRIES]:
+        out_path = _key(full_line, ext)
+
+        if out_path.exists():
+            # Warm cache hit — refresh mtime so it survives the next prune.
+            try:
+                os.utime(out_path, None)
+            except Exception:
+                pass
+            print(f"{full_line}\t{out_path}\t{size_label}")
+            continue
+
         try:
             proc = subprocess.run(
                 ["cliphist", "decode"],

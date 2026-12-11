@@ -28,45 +28,21 @@ Column {
     // Output Device (collapsible)
     // =========================================================================
 
-    Item {
-        width: parent.width; height: 24
-
-        MouseArea {
-            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                volRoot.outputExpanded = !volRoot.outputExpanded;
-                if (volRoot.outputExpanded) fetchSinks.running = true;
+    CollapsibleHeader {
+        label: "Output"
+        trailingSmall: false
+        trailingColor: Theme.fg
+        trailingMaxWidth: width * 0.55
+        trailing: {
+            for (let i = 0; i < volRoot._sinks.length; i++) {
+                if (volRoot._sinks[i].isDefault) return volRoot._sinks[i].description;
             }
+            return "—";
         }
-
-        Text {
-            text: "Output"
-            color: Theme.fgAlpha(Config.alphaSecondary)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-        }
-
-        Text {
-            text: {
-                for (let i = 0; i < volRoot._sinks.length; i++) {
-                    if (volRoot._sinks[i].isDefault) return volRoot._sinks[i].description;
-                }
-                return "—";
-            }
-            color: Theme.fg
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.right: outputChevron.left; anchors.rightMargin: 6
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width * 0.55; horizontalAlignment: Text.AlignRight
-            elide: Text.ElideRight
-        }
-
-        Text {
-            id: outputChevron
-            text: volRoot.outputExpanded ? "󰅃" : "󰅀"
-            color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 14
-            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+        expanded: volRoot.outputExpanded
+        onToggled: {
+            volRoot.outputExpanded = !volRoot.outputExpanded;
+            if (volRoot.outputExpanded) fetchSinks.running = true;
         }
     }
 
@@ -151,27 +127,12 @@ Column {
             }
         }
 
-        Item {
-            width: parent.width; height: 18
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3
-                color: Theme.fgAlpha(Config.alphaTrack)
-                Rectangle {
-                    width: parent.width * (Math.min(SystemState.micVolume, 100) / 100); height: parent.height; radius: 3
-                    color: SystemState.isMicMuted ? Theme.red : Theme.green
-                    Behavior on width { NumberAnimation { duration: 100 } }
-                }
-            }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                function setMic(mx) {
-                    let v = Math.max(0, Math.min(100, Math.round(mx / width * 100)));
-                    SystemState.micVolume = v;
-                    setMicProcess.targetVol = v; setMicProcess.running = true;
-                }
-                onClicked: function(mouse) { setMic(mouse.x) }
-                onPositionChanged: function(mouse) { if (pressed) setMic(mouse.x) }
-            }
+        Slider {
+            width: parent.width
+            value: SystemState.micVolume
+            fillColor: SystemState.isMicMuted ? Theme.red : Theme.green
+            onMoved: function(v) { SystemState.micVolume = v }
+            onCommitted: function(v) { setMicProcess.targetVol = v; setMicProcess.running = true }
         }
     }
 

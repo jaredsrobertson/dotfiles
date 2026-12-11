@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../../../globals"
+import "../../../controls"
 
 Column {
     id: root
@@ -80,13 +81,11 @@ Column {
 
     Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
 
-    Item {
-        width: parent.width; height: 24
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.scanListExpanded = !root.scanListExpanded }
-
-        Text { text: "Networks"; color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
-        Text { text: networkModel.count.toString(); color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11; anchors.right: expandChevron.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter }
-        Text { id: expandChevron; text: root.scanListExpanded ? "󰅃" : "󰅀"; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 14; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter }
+    CollapsibleHeader {
+        label: "Networks"
+        trailing: networkModel.count.toString()
+        expanded: root.scanListExpanded
+        onToggled: root.scanListExpanded = !root.scanListExpanded
     }
 
     Item {

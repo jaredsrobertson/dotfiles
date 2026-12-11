@@ -10,7 +10,7 @@
 #                                  full setup.
 #   * ~/.dotfiles present       -> UPDATE: pull --ff-only, skip packages, setup.
 #
-# In both cases the idempotent setup steps run (host-detect, greeter sudoers
+# In both cases the idempotent setup steps run (greeter sudoers
 # rule, theme seed, user services, QS reload) — they check-then-act, so re-runs
 # are safe and no-op what's already correct.
 #
@@ -170,12 +170,7 @@ say "ok"
 # 4. Host detection + per-user generated bits (idempotent)
 # =============================================================================
 section "Host detection"
-if [[ -x "$HOME/.config/scripts/host-detect.sh" ]]; then
-    HOST="$("$HOME/.config/scripts/host-detect.sh")"
-    say "detected: $HOST  (host.conf -> hosts/$HOST.conf)"
-else
-    warn "host-detect.sh missing — host.conf symlink NOT set (Hyprland will error)"
-fi
+say "runtime — hyprland.lua reads DMI chassis / battery at parse time, no symlink"
 
 section "hyprlock background path"
 [[ -x "$HOME/.config/scripts/hyprlock-bg.sh" ]] && "$HOME/.config/scripts/hyprlock-bg.sh" >/dev/null \
@@ -300,8 +295,7 @@ section "$([[ "$MODE" == fresh ]] && echo 'Bootstrap complete' || echo 'Update c
 if [[ "$MODE" == "fresh" ]]; then
     say "Drop Spotify creds:  ~/.config/mopidy/credentials.conf  (gitignored)"
     say "Verify before first Hyprland login:"
-    say "  ~/.config/scripts/host-detect.sh        # prints host"
-    say "  ls -l ~/.config/hypr/host.conf          # -> hosts/<host>.conf"
+    say "  hyprctl configerrors                    # expect clean"
     say "Then log in via SDDM. After login:  hyprctl configerrors  (expect clean)"
 else
     say "Pulled + setup re-applied. If glyphs/theme changed, the QS restart above"

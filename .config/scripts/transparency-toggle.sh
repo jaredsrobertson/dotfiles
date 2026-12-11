@@ -5,10 +5,24 @@
 # Usage:
 #   transparency-toggle.sh global    # Cycle all windows: solid → blur → glass → solid
 #   transparency-toggle.sh window    # Cycle focused window: solid → blur → glass → solid
-#   transparency-toggle.sh apply     # Re-apply current global mode (used after hyprctl reload)
+#   transparency-toggle.sh apply     # Re-apply current global mode (used after reload)
 #
 # Global mode persists across reboots via ~/.local/state/quickshell/
 # Per-window overrides are session-scoped (/tmp, cleared on reboot)
+#
+# LUA MIGRATION NOTE
+# ------------------
+# `hyprctl keyword` DOES NOT EXIST under the Lua config manager — the command
+# is not registered at all, so every call silently did nothing. The replacement
+# is `hyprctl eval '<lua>'`, which runs against the live config state.
+#
+# Each mode is now ONE eval call instead of up to five keyword calls: hl.config
+# takes the whole nested table at once. Note eval has a 250 ms execution budget,
+# which these trivially fit inside.
+#
+# `hyprctl dispatch` is now a wrapper for hl.dispatch(...), so setprop becomes
+# hl.dsp.window.set_prop({ prop = ..., value = ... }). Omitting the `window`
+# field targets the active window, matching the old `setprop active ...`.
 # =============================================================================
 
 STATE_DIR="$HOME/.local/state/quickshell"
@@ -43,23 +57,25 @@ apply_global() {
     local mode="$1"
     case "$mode" in
         solid)
-            hyprctl keyword decoration:active_opacity 1.0
-            hyprctl keyword decoration:inactive_opacity 1.0
-            hyprctl keyword decoration:blur:enabled false
+            hyprctl eval 'hl.config({ decoration = {
+                active_opacity = 1.0,
+                inactive_opacity = 1.0,
+                blur = { enabled = false },
+            } })' >/dev/null
             ;;
         blur)
-            hyprctl keyword decoration:active_opacity 0.97
-            hyprctl keyword decoration:inactive_opacity 0.90
-            hyprctl keyword decoration:blur:enabled true
-            hyprctl keyword decoration:blur:xray true
-            hyprctl keyword decoration:blur:passes 2
+            hyprctl eval 'hl.config({ decoration = {
+                active_opacity = 0.97,
+                inactive_opacity = 0.90,
+                blur = { enabled = true, xray = true, passes = 2 },
+            } })' >/dev/null
             ;;
         glass)
-            hyprctl keyword decoration:active_opacity 0.95
-            hyprctl keyword decoration:inactive_opacity 0.85
-            hyprctl keyword decoration:blur:enabled false
-            hyprctl keyword decoration:blur:xray false
-            hyprctl keyword decoration:blur:passes 1
+            hyprctl eval 'hl.config({ decoration = {
+                active_opacity = 0.95,
+                inactive_opacity = 0.85,
+                blur = { enabled = false, xray = false, passes = 1 },
+            } })' >/dev/null
             ;;
     esac
 }
@@ -68,15 +84,15 @@ apply_window() {
     local mode="$1"
     case "$mode" in
         solid)
-            hyprctl dispatch setprop active opaque 1
+            hyprctl dispatch 'hl.dsp.window.set_prop({ prop = "opaque", value = "1" })' >/dev/null
             ;;
         blur)
-            hyprctl dispatch setprop active opaque 0
-            hyprctl dispatch setprop active opacity 0.90 override 0.80 override 1.0 override
+            hyprctl dispatch 'hl.dsp.window.set_prop({ prop = "opaque", value = "0" })' >/dev/null
+            hyprctl dispatch 'hl.dsp.window.set_prop({ prop = "opacity", value = "0.90 override 0.80 override 1.0 override" })' >/dev/null
             ;;
         glass)
-            hyprctl dispatch setprop active opaque 0
-            hyprctl dispatch setprop active opacity 0.94 override 0.86 override 1.0 override
+            hyprctl dispatch 'hl.dsp.window.set_prop({ prop = "opaque", value = "0" })' >/dev/null
+            hyprctl dispatch 'hl.dsp.window.set_prop({ prop = "opacity", value = "0.94 override 0.86 override 1.0 override" })' >/dev/null
             ;;
     esac
 }
@@ -118,7 +134,7 @@ case "${1:-global}" in
         ;;
     apply)
         # Silent re-apply of current global mode (no notification, no mode change)
-        # Used after hyprctl reload or on boot to restore transparency settings
+        # Used after a config reload or on boot to restore transparency settings
         CURRENT=$(cat "$GLOBAL_STATE" 2>/dev/null || echo "solid")
         if [[ "$CURRENT" != "solid" ]]; then
             apply_global "$CURRENT"

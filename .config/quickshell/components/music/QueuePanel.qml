@@ -1,5 +1,6 @@
 import QtQuick
 import "../../globals"
+import "../controls"
 
 Item {
     id: root
@@ -90,19 +91,9 @@ Item {
         }
     }
 
-    // Scroll wheel
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.NoButton; z: 5
-        onWheel: function(event) {
-            let delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y;
-            let impulse = -delta * 1.5;
-            if (queueListView.contentHeight > queueListView.height) {
-                queueListView.contentY = Math.max(0, Math.min(
-                    queueListView.contentHeight - queueListView.height,
-                    queueListView.contentY + impulse));
-            }
-            event.accepted = true;
-        }
+    // Scroll wheel (kinetic, shared component)
+    KineticScrollOverlay {
+        anchors.fill: parent; z: 5
+        target: queueListView
     }
 }

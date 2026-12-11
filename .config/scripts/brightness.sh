@@ -97,7 +97,7 @@ case "$CMD" in
         if [[ "$BACKEND" == "brightnessctl" ]]; then
             brightnessctl set "${STEP}%+" >/dev/null 2>&1 || true
         else
-            cur="$(get_pct)"; set_pct "$(( cur + STEP ))"
+            cur="$(get_pct)"; cur="${cur:-50}"; set_pct "$(( cur + STEP ))"
         fi
         ;;
     down)
@@ -105,7 +105,7 @@ case "$CMD" in
         if [[ "$BACKEND" == "brightnessctl" ]]; then
             brightnessctl set "${STEP}%-" >/dev/null 2>&1 || true
         else
-            cur="$(get_pct)"; set_pct "$(( cur - STEP ))"
+            cur="$(get_pct)"; cur="${cur:-50}"; set_pct "$(( cur - STEP ))"
         fi
         ;;
     dim)

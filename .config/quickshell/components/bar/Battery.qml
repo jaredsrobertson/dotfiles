@@ -1,26 +1,17 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import "../../globals"
 
-Item {
-    id: root
+// Bar percentage readout — BarButton with a text override instead of a glyph.
+// Opens the battery menu page on click; self-hides when there is no battery.
+BarButton {
+    text: SystemState.battPercent.toString()
+    bold: true
+    menuPage: "battery"
+    animateColor: true
     visible: SystemState.hasBattery
-    width: visible ? battText.implicitWidth + 8 : 0
-    height: parent.height
-
-    Text {
-        id: battText; anchors.centerIn: parent
-        font.family: Theme.fontFamily; font.pixelSize: 16; font.weight: Font.DemiBold
-        text: SystemState.battPercent.toString()
-        color: {
-            if (SystemState.isCharging) return Theme.green;
-            if (SystemState.isBattLow) return Theme.red;
-            return Theme.fg;
-        }
-        Behavior on color { ColorAnimation { duration: Config.animNormal } }
+    glyphColor: {
+        if (SystemState.isCharging) return Theme.green;
+        if (SystemState.isBattLow) return Theme.red;
+        return Theme.fg;
     }
-
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: openProcess.running = true }
-    Process { id: openProcess; command: ["quickshell", "ipc", "call", "shell", "openMenu", "battery"] }
 }

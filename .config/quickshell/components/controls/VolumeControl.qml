@@ -30,27 +30,12 @@ Column {
         }
     }
 
-    Item {
-        width: parent.width; height: 18
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 5; radius: 3
-            color: Theme.fgAlpha(Config.alphaTrack)
-            Rectangle {
-                width: parent.width * (Math.min(SystemState.volume, 100) / 100); height: parent.height; radius: 3
-                color: SystemState.isMuted ? Theme.red : Theme.accent
-                Behavior on width { NumberAnimation { duration: 100 } }
-            }
-        }
-        MouseArea {
-            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-            function setVol(mx) {
-                let v = Math.max(0, Math.min(100, Math.round(mx / width * 100)));
-                SystemState.volume = v;
-                setVolProcess.targetVol = v; setVolProcess.running = true;
-            }
-            onClicked: function(mouse) { setVol(mouse.x) }
-            onPositionChanged: function(mouse) { if (pressed) setVol(mouse.x) }
-        }
+    Slider {
+        width: parent.width
+        value: SystemState.volume
+        fillColor: SystemState.isMuted ? Theme.red : Theme.accent
+        onMoved: function(v) { SystemState.volume = v }
+        onCommitted: function(v) { setVolProcess.targetVol = v; setVolProcess.running = true }
     }
 
     Process { id: toggleMuteProcess; command: ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"] }

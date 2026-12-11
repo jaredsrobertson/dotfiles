@@ -149,7 +149,7 @@ PanelWindow {
     readonly property var commandList: [
         { label: "Lock",     glyph: "󰌾", cmd: "hyprlock" },
         { label: "Suspend",  glyph: "󰤄", cmd: "systemctl suspend" },
-        { label: "Logout",   glyph: "󰍃", cmd: "hyprctl dispatch exit" },
+        { label: "Logout",   glyph: "󰍃", cmd: "hyprctl dispatch 'hl.dsp.exit()'" },
         { label: "Reboot",   glyph: "󰜉", cmd: "systemctl reboot" },
         { label: "Shutdown", glyph: "⏻",  cmd: "systemctl poweroff" }
     ]

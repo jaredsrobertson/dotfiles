@@ -10,6 +10,8 @@ Item {
     id: root
 
     property string glyph: ""
+    property string text: ""            // if set, shown instead of the glyph
+    property bool bold: false           // DemiBold for text readouts (Battery/Clock)
     property string menuPage: ""
     property color glyphColor: Theme.fgAlpha(Config.alphaBarIcon)
     property bool animateColor: false   // only PcInfo needs the smooth fade
@@ -24,8 +26,9 @@ Item {
         anchors.centerIn: parent
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSizeIcon
+        font.weight: root.bold ? Font.DemiBold : Font.Normal
         color: root.glyphColor
-        text: root.glyph
+        text: root.text !== "" ? root.text : root.glyph
         Behavior on color { enabled: root.animateColor; ColorAnimation { duration: Config.animNormal } }
     }
 

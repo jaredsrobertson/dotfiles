@@ -199,36 +199,11 @@ Column {
     // Notification History (collapsible, last 5)
     // =========================================================================
 
-    Item {
-        width: parent.width; height: 24
-
-        MouseArea {
-            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-            onClicked: allRoot.notifsExpanded = !allRoot.notifsExpanded
-        }
-
-        Text {
-            text: "󰂚  Notifications"
-            color: Theme.fgAlpha(Config.alphaSecondary)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-        }
-
-        Text {
-            text: SystemState.notifications.length.toString()
-            color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 11
-            anchors.right: notifChevron.left; anchors.rightMargin: 6
-            anchors.verticalCenter: parent.verticalCenter
-        }
-
-        Text {
-            id: notifChevron
-            text: allRoot.notifsExpanded ? "󰅃" : "󰅀"
-            color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 14
-            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-        }
+    CollapsibleHeader {
+        label: "󰂚  Notifications"
+        trailing: SystemState.notifications.length.toString()
+        expanded: allRoot.notifsExpanded
+        onToggled: allRoot.notifsExpanded = !allRoot.notifsExpanded
     }
 
     Column {

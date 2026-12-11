@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../globals"
+import "../controls"
 
 PanelWindow {
     id: root
@@ -328,40 +329,10 @@ PanelWindow {
                     onAddHistory: function(name, uri, artist) { root.doAddYtHistory(name, uri, artist) }
                 }
 
-                // Kinetic scroll — inline instead of KineticScrollOverlay because
-                // target ListView changes dynamically between tabs/views
-                // and KineticScrollOverlay binds target statically
-                property real _scrollVelocity: 0
-                property real _lastScrollTime: 0
-
-                Timer {
-                    id: scrollTimer; interval: 16; repeat: true
-                    running: Math.abs(browserArea._scrollVelocity) > 0.3
-                    onTriggered: {
-                        let now = Date.now();
-                        if (now - browserArea._lastScrollTime > 30) {
-                            let lv = root.activeTab === "spotify" ? spotifyBrowser.activeListView() : ytBrowser.activeListView();
-                            if (lv && lv.visible && lv.contentHeight > lv.height) {
-                                lv.contentY = Math.max(0, Math.min(lv.contentHeight - lv.height, lv.contentY + browserArea._scrollVelocity));
-                            }
-                            browserArea._scrollVelocity *= 0.975;
-                        }
-                        if (Math.abs(browserArea._scrollVelocity) < 0.3) browserArea._scrollVelocity = 0;
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent; acceptedButtons: Qt.NoButton; z: 5
-                    onWheel: function(event) {
-                        let delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y;
-                        let impulse = -delta * 2.5;
-                        let lv = root.activeTab === "spotify" ? spotifyBrowser.activeListView() : ytBrowser.activeListView();
-                        if (lv && lv.visible && lv.contentHeight > lv.height)
-                            lv.contentY = Math.max(0, Math.min(lv.contentHeight - lv.height, lv.contentY + impulse));
-                        browserArea._scrollVelocity = browserArea._scrollVelocity * 0.6 + impulse * 0.8;
-                        browserArea._scrollVelocity = Math.max(-100, Math.min(100, browserArea._scrollVelocity));
-                        browserArea._lastScrollTime = Date.now();
-                        event.accepted = true;
+                KineticScrollOverlay {
+                    anchors.fill: parent; z: 5
+                    targetProvider: function() {
+                        return root.activeTab === "spotify" ? spotifyBrowser.activeListView() : ytBrowser.activeListView();
                     }
                 }
 

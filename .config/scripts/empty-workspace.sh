@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
-# Switch to the first empty workspace (1-10), filling gaps first
-WS=$(hyprctl workspaces -j | python3 -c "
-import json, sys
-used = {w['id'] for w in json.loads(sys.stdin.read()) if 1 <= w['id'] <= 10}
-for i in range(1, 11):
-    if i not in used:
-        print(i)
-        break
-")
-[ -n "$WS" ] && hyprctl dispatch workspace "$WS"
+# =============================================================================
+# empty-workspace.sh — Switch to the first empty workspace (1-10), gaps first
+#
+# LUA MIGRATION FIX
+#   hyprctl dispatch workspace N  ->  hl.dsp.focus({ workspace = N })
+#
+# The whole find-first-gap step is now one jq expression instead of a python3
+# interpreter spawn.
+# =============================================================================
+
+WS=$(hyprctl workspaces -j | jq -r '
+    [.[] | select(.id >= 1 and .id <= 10) | .id] as $used
+    | first(range(1; 11) | select(. as $i | $used | index($i) | not))
+    // empty
+')
+
+[ -n "$WS" ] && hyprctl dispatch 'hl.dsp.focus({ workspace = '"$WS"' })' >/dev/null
+exit 0

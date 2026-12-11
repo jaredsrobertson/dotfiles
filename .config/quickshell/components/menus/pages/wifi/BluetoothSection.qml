@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../../../globals"
+import "../../../controls"
 
 Column {
     id: root
@@ -151,26 +152,12 @@ Column {
 
     Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator); visible: SystemState.btPowered }
 
-    Item {
-        width: parent.width; height: 24
+    CollapsibleHeader {
         visible: SystemState.btPowered
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.devicesExpanded = !root.devicesExpanded }
-
-        Text {
-            text: "Devices"; color: Theme.fgAlpha(Config.alphaSecondary)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            text: (btDeviceModel.count + btDiscoveredModel.count).toString()
-            color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11
-            anchors.right: devChevron.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
-            id: devChevron; text: root.devicesExpanded ? "󰅃" : "󰅀"
-            color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 14
-            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-        }
+        label: "Devices"
+        trailing: (btDeviceModel.count + btDiscoveredModel.count).toString()
+        expanded: root.devicesExpanded
+        onToggled: root.devicesExpanded = !root.devicesExpanded
     }
 
     // Collapsible body — visibility toggle (no height-slide to avoid binding

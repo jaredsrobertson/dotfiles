@@ -17,7 +17,9 @@ Item {
     // Set true by shell.qml while a menu is open; gates the costly nvidia-smi
     // GPU poll (in sysinfo.sh) so it never runs when nothing displays it.
     property bool menuActive: false
+    property bool gpuActive: false   // true only while the PcInfo page is open
     onMenuActiveChanged: if (menuActive) fetchPcInfo.running = true
+    onGpuActiveChanged: if (gpuActive) fetchPcInfo.running = true
 
     // Network speed tracking
     property real _prevRxBytes: -1
@@ -203,8 +205,10 @@ Item {
     }
     Process {
         id: audioMonitor; command: ["pactl", "subscribe"]; running: true
-        stdout: SplitParser { onRead: message => { if (message.includes("sink")) fetchVolume.running = true; if (message.includes("source")) fetchMicVolume.running = true; } }
+        stdout: SplitParser { onRead: message => { if (message.includes("sink")) volDebounce.restart(); if (message.includes("source")) micDebounce.restart(); } }
     }
+    Timer { id: volDebounce; interval: 80; repeat: false; onTriggered: fetchVolume.running = true }
+    Timer { id: micDebounce; interval: 80; repeat: false; onTriggered: fetchMicVolume.running = true }
 
     // =========================================================================
     // Brightness (via brightness.sh — backend-agnostic)
@@ -301,7 +305,7 @@ Item {
 
     Process {
         id: fetchPcInfo
-        command: ["bash", "-c", "~/.config/scripts/sysinfo.sh '" + SystemState.netDevice + "'" + (root.menuActive ? " gpu" : "")]
+        command: ["bash", "-c", "~/.config/scripts/sysinfo.sh '" + SystemState.netDevice + "'" + (root.gpuActive ? " gpu" : "")]
         stdout: StdioCollector {
             onStreamFinished: {
                 let now = Date.now() / 1000; let newRx = -1; let newTx = -1;
@@ -318,18 +322,11 @@ Item {
                         case "gpu_mem_total": SystemState.gpuMemTotal = parseInt(v) || 0; break;
                         case "ram_used": SystemState.ramUsed = parseInt(v) || 0; break;
                         case "ram_total": SystemState.ramTotal = parseInt(v) || 0; break;
-                        case "swap_used": SystemState.swapUsed = parseInt(v) || 0; break;
-                        case "swap_total": SystemState.swapTotal = parseInt(v) || 0; break;
                         case "disk_used": SystemState.diskUsed = parseInt(v) || 0; break;
                         case "disk_total": SystemState.diskTotal = parseInt(v) || 0; break;
                         case "uptime": SystemState.uptime = v; break;
                         case "net_rx_bytes": newRx = parseFloat(v) || 0; break;
                         case "net_tx_bytes": newTx = parseFloat(v) || 0; break;
-                        case "net_gateway": SystemState.netGateway = v; break;
-                        case "net_dns": SystemState.netDns = v; break;
-                        case "net_band": SystemState.netBand = v; break;
-                        case "net_freq": SystemState.netFreq = parseInt(v) || 0; break;
-                        case "net_link_speed": SystemState.netLinkSpeed = v; break;
                     }
                 }
                 if (newRx >= 0 && newTx >= 0 && _prevRxBytes >= 0 && _prevNetTimestamp > 0) {
@@ -340,7 +337,17 @@ Item {
             }
         }
     }
-    Timer { id: pcInfoTimer; interval: root.menuActive ? 3000 : 30000; running: true; repeat: true; onTriggered: fetchPcInfo.running = true }
+    // Full PC info polls only while a menu is open (3s).
+    Timer { id: pcInfoTimer; interval: 3000; running: root.menuActive; repeat: true; onTriggered: fetchPcInfo.running = true }
+
+    // Cheap CPU-temp-only poll keeps the bar glyph color current at idle
+    // (~1ms vs the full sysinfo.sh). Fires immediately so the bar has a temp
+    // at boot.
+    Process {
+        id: fetchCpuTemp; command: ["bash", "-c", "~/.config/scripts/cpu-temp.sh"]
+        stdout: SplitParser { onRead: message => { let v = parseInt(message.trim()); if (!isNaN(v)) SystemState.cpuTemp = v; } }
+    }
+    Timer { id: cpuTempTimer; interval: 30000; running: true; repeat: true; triggeredOnStart: true; onTriggered: fetchCpuTemp.running = true }
 
     // =========================================================================
     // Media (Mopidy via mpc + mopidy-helper.py)
