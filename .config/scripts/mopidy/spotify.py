@@ -308,9 +308,13 @@ def device_id():
 # ── playback ─────────────────────────────────────────────────────────────
 
 def _play(body):
-    status_code, data = api("PUT", "me/player/play", body, device_id=device_id())
+    dev = device_id()
+    status_code, data = api("PUT", "me/player/play", body, device_id=dev)
     if not _ok(status_code):
         raise SpotifyError(f"Spotify play: {error_text(status_code, data)}")
+    # Spotify keeps its own per-device volume and it drifts (seen at 33%).
+    # Pin it to 100 so loudness is governed by the system volume, like mpv.
+    api("PUT", "me/player/volume", volume_percent=100, device_id=dev)
 
 
 def play_track(uri):

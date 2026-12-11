@@ -27,6 +27,7 @@ from mopidy.formatters import (
     LIKED_SONGS_URI,
     detect_source, format_liked_track, format_mopidy_track,
     load_liked_songs, get_all_uris, get_mpc_options,
+    liked_songs_stale, refresh_liked_songs,
 )
 
 
@@ -244,6 +245,17 @@ def cmd_playlists():
         if p.get("name"):
             result.append({"name": p["name"], "uri": p.get("uri", "")})
     print(json.dumps(result))
+    if liked_songs_stale():
+        # Detached, output discarded: the panel must not wait on (or inherit) it.
+        subprocess.Popen(
+            [sys.executable, os.path.abspath(__file__), "liked-refresh"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+
+
+def cmd_liked_refresh():
+    print(json.dumps({"ok": True, "tracks": refresh_liked_songs()}))
 
 
 def cmd_playlist_tracks(uri, offset=0, limit=50):
@@ -507,6 +519,7 @@ def main():
         "prev": lambda: cmd_prev(),
         "seek": lambda: cmd_seek(int(sys.argv[2])) if len(sys.argv) >= 3 else None,
         "stop": lambda: cmd_stop(),
+        "liked-refresh": lambda: cmd_liked_refresh(),
         "shuffle": lambda: cmd_shuffle(),
         "repeat": lambda: cmd_repeat(),
     }
