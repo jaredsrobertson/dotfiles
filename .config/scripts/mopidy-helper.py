@@ -5,6 +5,7 @@ mopidy-helper.py — Mopidy JSON-RPC helper for QuickShell music menu
 Thin dispatcher importing from mopidy/ package modules:
     client.py     — JSON-RPC communication
     mpv.py        — mpv IPC for YouTube playback
+    spotify.py    — Spotify playback through the official client
     cache.py      — Album art cache + YouTube history
     formatters.py — Track formatting + playlist helpers
 """
@@ -21,19 +22,41 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mopidy.client import rpc
 from mopidy import mpv
 from mopidy import cache
+from mopidy import spotify
 from mopidy.formatters import (
-    LIKED_SONGS_URI, BG_ADD_PID_FILE,
+    LIKED_SONGS_URI,
     detect_source, format_liked_track, format_mopidy_track,
     load_liked_songs, get_all_uris, get_mpc_options,
-    background_add_tracks,
 )
+
+
+def _is_yt(uri):
+    return uri.startswith("yt:") or uri.startswith("youtube:")
+
+
+def _spotify_active():
+    """The official Spotify client is the current player (YouTube/mpv wins if running)."""
+    return not mpv.is_active() and bool(spotify.app_state())
+
+
+def _fail(message):
+    """Report a playback error to the caller and to the user (the panel shows no errors)."""
+    print(json.dumps({"ok": False, "error": message}))
+    try:
+        subprocess.Popen(["notify-send", "-a", "Music", "Music", message],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
 
 
 def cmd_status():
     if mpv.is_active():
         if not mpv.is_ready():
+            meta = cache.yt_meta(mpv.pending_video_id())
             print(json.dumps({
-                "state": "playing", "title": "Loading...", "artist": "",
+                "state": "playing", "loading": True,
+                "title": meta.get("name") or "Loading\u2026",
+                "artist": meta.get("artist", ""),
                 "album": "", "art_url": "", "uri": "yt:active",
                 "position": 0, "duration": 0, "shuffle": False,
                 "repeat": False, "single": False, "source": "yt",
@@ -41,7 +64,6 @@ def cmd_status():
             return
 
         paused = mpv.get_property("pause")
-        title = mpv.get_property("media-title") or ""
         position = mpv.get_property("time-pos") or 0
         duration = mpv.get_property("duration") or 0
         idle = mpv.get_property("idle-active")
@@ -50,22 +72,29 @@ def cmd_status():
             mpv.kill()
         else:
             path = mpv.get_property("path") or ""
-            art_url = ""
-            vid_match = mpv.YT_URL_RE.search(path)
-            if vid_match:
-                art_url = f"https://img.youtube.com/vi/{vid_match.group(1)}/hqdefault.jpg"
+            video_id = mpv.video_id_from_path(path)
+            meta = cache.yt_meta(video_id)
+            # media-title is just "watch?v=..." until the stream has loaded
+            title = meta.get("name") or mpv.get_property("media-title") or ""
+            art_url = f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg" if video_id else ""
 
             shuffle, repeat, single = get_mpc_options()
 
             print(json.dumps({
                 "state": "paused" if paused else "playing",
-                "title": title, "artist": "", "album": "",
+                "loading": not duration,
+                "title": title, "artist": meta.get("artist", ""), "album": "",
                 "art_url": art_url, "uri": "yt:active",
                 "position": int(position), "duration": int(duration),
                 "shuffle": shuffle, "repeat": repeat, "single": single,
                 "source": "yt",
             }))
             return
+
+    sp = spotify.status()
+    if sp:
+        print(json.dumps(sp))
+        return
 
     result = {
         "state": "stopped", "position": 0, "duration": 0,
@@ -124,25 +153,60 @@ def cmd_toggle():
     if mpv.is_ready():
         mpv._mpv_command(["cycle", "pause"])
         mpv.trigger_qs_refresh()
+    elif _spotify_active():
+        spotify.toggle()
     else:
         subprocess.run(["mpc", "toggle"], capture_output=True, timeout=3)
 
 
+def _mpv_playlist_step(delta):
+    """Move within mpv's queue. False if mpv is not playing or is at the edge."""
+    if not mpv.is_ready():
+        return False
+    pos = mpv.get_property("playlist-pos")
+    count = mpv.get_property("playlist-count") or 0
+    if pos is None or not (0 <= pos + delta < count):
+        return False
+    mpv._mpv_command(["playlist-next" if delta > 0 else "playlist-prev"])
+    mpv.trigger_qs_refresh()
+    return True
+
+
 def cmd_next():
+    if _mpv_playlist_step(+1):
+        return
     if mpv.is_active():
-        mpv.kill()
-    subprocess.run(["mpc", "next"], capture_output=True, timeout=3)
+        mpv.kill()          # end of the YouTube queue
+        return
+    if _spotify_active():
+        spotify.next_track()
+    else:
+        subprocess.run(["mpc", "next"], capture_output=True, timeout=3)
 
 
 def cmd_prev():
+    if _mpv_playlist_step(-1):
+        return
+    if mpv.is_ready():
+        # first item of a YouTube queue: restart it rather than drop to mopidy
+        mpv._mpv_command(["seek", 0, "absolute"])
+        mpv.trigger_qs_refresh()
+        return
     if mpv.is_active():
         mpv.kill()
-    subprocess.run(["mpc", "prev"], capture_output=True, timeout=3)
+        return
+    if _spotify_active():
+        spotify.prev_track()
+    else:
+        subprocess.run(["mpc", "prev"], capture_output=True, timeout=3)
 
 
 def cmd_seek(seconds):
     if mpv.is_ready():
         mpv._mpv_command(["seek", seconds, "absolute"])
+        mpv.trigger_qs_refresh()
+    elif _spotify_active():
+        spotify.seek(seconds)
         mpv.trigger_qs_refresh()
     else:
         subprocess.run(["mpc", "seek", str(seconds)], capture_output=True, timeout=3)
@@ -151,7 +215,23 @@ def cmd_seek(seconds):
 def cmd_stop():
     if mpv.is_active():
         mpv.kill()
+    if spotify.app_state() == "playing":
+        spotify.pause()
     subprocess.run(["mpc", "stop"], capture_output=True, timeout=3)
+
+
+def cmd_shuffle():
+    if _spotify_active():
+        spotify.set_shuffle("Toggle")
+    else:
+        subprocess.run(["mpc", "random"], capture_output=True, timeout=3)
+
+
+def cmd_repeat():
+    if _spotify_active():
+        spotify.toggle_repeat()
+    else:
+        subprocess.run(["mpc", "repeat"], capture_output=True, timeout=3)
 
 
 def cmd_playlists():
@@ -196,35 +276,46 @@ def cmd_spotify_search(query):
     print(json.dumps(tracks))
 
 
+def _ytdlp_json(args, timeout=20):
+    """Run yt-dlp, return parsed JSON or None."""
+    try:
+        out = subprocess.run(
+            ["yt-dlp", "--no-warnings", "-J", *args],
+            capture_output=True, text=True, timeout=timeout,
+        ).stdout
+        return json.loads(out) if out.strip() else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _yt_entry(e):
+    return {
+        "name": e.get("title") or "",
+        "artist": e.get("channel") or e.get("uploader") or "",
+        "uri": f"yt:video:{e.get('id', '')}",
+        "duration": int(e.get("duration") or 0),
+        "source": "yt",
+    }
+
+
 def cmd_yt_search(query):
+    # Search goes straight to yt-dlp (the same tool mpv plays through). The
+    # Mopidy-YouTube backend is not involved: its search breaks on Mopidy 4.
     yt_match = mpv.YT_URL_RE.search(query)
     if yt_match:
         video_id = yt_match.group(1)
-        for uri in [f"yt:video:{video_id}", f"youtube:video/{video_id}"]:
-            tracks_map = rpc("core.library.lookup", timeout=20, uris=[uri])
-            if tracks_map and uri in tracks_map and tracks_map[uri]:
-                result = [format_mopidy_track(t) for t in tracks_map[uri]]
-                for r in result:
-                    r["source"] = "yt"
-                print(json.dumps(result))
-                return
-        print(json.dumps([]))
+        info = _ytdlp_json(["--no-playlist", "--skip-download",
+                            f"https://www.youtube.com/watch?v={video_id}"])
+        results = [_yt_entry(info)] if info and info.get("id") else []
+        cache.remember_yt_meta(results)
+        print(json.dumps(results))
         return
 
-    for uri_scheme in ["youtube:", "yt:"]:
-        results = rpc("core.library.search", timeout=20,
-                       query={"any": [query]}, uris=[uri_scheme])
-        tracks = []
-        if results:
-            for r in results:
-                for t in (r.get("tracks") or [])[:20]:
-                    entry = format_mopidy_track(t)
-                    entry["source"] = "yt"
-                    tracks.append(entry)
-        if tracks:
-            print(json.dumps(tracks))
-            return
-    print(json.dumps([]))
+    data = _ytdlp_json(["--flat-playlist", f"ytsearch20:{query}"])
+    entries = (data or {}).get("entries") or []
+    results = [_yt_entry(e) for e in entries if e and e.get("id")]
+    cache.remember_yt_meta(results)
+    print(json.dumps(results))
 
 
 def cmd_search(query):
@@ -235,7 +326,34 @@ def cmd_search(query):
     cmd_spotify_search(query)
 
 
+def _mpv_queue(limit):
+    """Queue view while YouTube (mpv) is the active player."""
+    items = mpv.playlist()
+    tracks, current = [], 0
+    for i, it in enumerate(items[:limit]):
+        vid = mpv.video_id_from_path(it.get("filename", ""))
+        meta = cache.yt_meta(vid)
+        is_current = bool(it.get("current") or it.get("playing"))
+        if is_current:
+            current = i + 1
+        tracks.append({
+            "name": meta.get("name") or it.get("title") or it.get("filename", ""),
+            "artist": meta.get("artist", ""),
+            "uri": f"yt:video:{vid}" if vid else "",
+            "position": i + 1,
+            "is_current": is_current,
+        })
+    return {"tracks": tracks, "current": current, "total": len(items),
+            "has_more": len(items) > limit}
+
+
 def cmd_queue(limit=50):
+    if mpv.is_ready():
+        print(json.dumps(_mpv_queue(limit)))
+        return
+    if _spotify_active() and spotify.linked():
+        print(json.dumps(spotify.queue(limit)))
+        return
     try:
         status = subprocess.run(
             ["mpc", "status"], capture_output=True, text=True, timeout=3
@@ -297,60 +415,62 @@ def cmd_yt_history_add(name, uri, artist=""):
 
 def cmd_play_track(uri):
     mpv.kill()
-    mpv.kill_pid_file(BG_ADD_PID_FILE)
-    if uri.startswith("yt:") or uri.startswith("youtube:"):
+    if _is_yt(uri):
+        if spotify.app_state() == "playing":
+            spotify.pause()
         ok = mpv.play_youtube(uri)
         print(json.dumps({"ok": ok, **({"error": "mpv failed"} if not ok else {})}))
         return
-    rpc("core.tracklist.clear")
-    rpc("core.tracklist.add", uris=[uri])
-    rpc("core.playback.play")
-    print(json.dumps({"ok": True}))
+    try:
+        spotify.play_track(uri)
+        print(json.dumps({"ok": True}))
+    except spotify.SpotifyError as e:
+        _fail(str(e))
 
 
-def cmd_play_playlist(uri, start_index=0):
+def cmd_play_playlist(uri, start_index=0, shuffle=False):
+    """Play a playlist in the Spotify client, starting at the clicked track.
+
+    The client gets the playlist itself as context, so the rest of the playlist
+    follows natively: nothing is queued track by track.
+    """
     mpv.kill()
-    mpv.kill_pid_file(BG_ADD_PID_FILE)
     all_uris = get_all_uris(uri)
-    if not all_uris:
-        print(json.dumps({"error": "Playlist empty or not found"}))
-        return
-    total = len(all_uris)
-    target_uri = all_uris[start_index] if start_index < total else all_uris[0]
-    rpc("core.tracklist.clear")
-    rpc("core.tracklist.add", uris=[target_uri])
-    rpc("core.playback.play")
-    print(json.dumps({"ok": True, "tracks": total, "loading": True}))
-    sys.stdout.flush()
-    if total > 1:
-        pid = os.fork()
-        if pid == 0:
-            try:
-                sys.stdout.close(); sys.stderr.close()
-            except Exception:
-                pass
-            devnull = os.open(os.devnull, os.O_RDWR)
-            os.dup2(devnull, 0); os.dup2(devnull, 1); os.dup2(devnull, 2)
-            os.close(devnull)
-            try:
-                with open(BG_ADD_PID_FILE, "w") as f:
-                    f.write(str(os.getpid()))
-            except OSError:
-                pass
-            try:
-                background_add_tracks(all_uris[start_index + 1:] + all_uris[:start_index])
-            except Exception:
-                pass
-            try:
-                os.remove(BG_ADD_PID_FILE)
-            except FileNotFoundError:
-                pass
-            os._exit(0)
+    # Start by track URI when known: the local Liked Songs list can lag Spotify's.
+    target_uri = all_uris[start_index] if start_index < len(all_uris) else None
+    try:
+        if uri == LIKED_SONGS_URI:
+            spotify.play_liked(target_uri, start_index)
+        else:
+            spotify.play_context(uri, target_uri, start_index)
+        if shuffle:
+            spotify.set_shuffle("On")
+        print(json.dumps({"ok": True, "tracks": len(all_uris)}))
+    except spotify.SpotifyError as e:
+        _fail(str(e))
 
 
 def cmd_queue_track(uri):
-    rpc("core.tracklist.add", uris=[uri])
-    print(json.dumps({"ok": True}))
+    # YouTube plays through mpv, so its queue lives in mpv's playlist.
+    if _is_yt(uri):
+        print(json.dumps({"ok": mpv.append_youtube(uri)}))
+        return
+    try:
+        spotify.queue_add(uri)
+        print(json.dumps({"ok": True}))
+    except spotify.SpotifyError as e:
+        _fail(str(e))
+
+
+def cmd_play_position(position):
+    """Jump to queue entry N (1-based) in whichever player is active."""
+    if mpv.is_ready():
+        mpv._mpv_command(["set_property", "playlist-pos", position - 1])
+        mpv.trigger_qs_refresh()
+    elif _spotify_active():
+        spotify.skip_to(position)
+    else:
+        subprocess.run(["mpc", "play", str(position)], capture_output=True, timeout=3)
 
 
 def main():
@@ -372,9 +492,11 @@ def main():
         "yt-search": lambda: cmd_yt_search(" ".join(sys.argv[2:])) if len(sys.argv) >= 3 else None,
         "play-track": lambda: cmd_play_track(sys.argv[2]) if len(sys.argv) >= 3 else None,
         "play-playlist": lambda: cmd_play_playlist(
-            sys.argv[2], int(sys.argv[3]) if len(sys.argv) >= 4 else 0
+            sys.argv[2], int(sys.argv[3]) if len(sys.argv) >= 4 else 0,
+            len(sys.argv) >= 5 and sys.argv[4] == "shuffle",
         ) if len(sys.argv) >= 3 else None,
         "queue-track": lambda: cmd_queue_track(sys.argv[2]) if len(sys.argv) >= 3 else None,
+        "play-position": lambda: cmd_play_position(int(sys.argv[2])) if len(sys.argv) >= 3 else None,
         "queue": lambda: cmd_queue(int(sys.argv[2]) if len(sys.argv) >= 3 else 50),
         "yt-history": lambda: cmd_yt_history(),
         "yt-history-add": lambda: cmd_yt_history_add(
@@ -385,6 +507,8 @@ def main():
         "prev": lambda: cmd_prev(),
         "seek": lambda: cmd_seek(int(sys.argv[2])) if len(sys.argv) >= 3 else None,
         "stop": lambda: cmd_stop(),
+        "shuffle": lambda: cmd_shuffle(),
+        "repeat": lambda: cmd_repeat(),
     }
 
     try:

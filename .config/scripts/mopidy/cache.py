@@ -94,3 +94,53 @@ def save_yt_history_entry(name, uri, artist=""):
             json.dump(history, f)
     except Exception:
         pass
+
+
+# =========================================================================
+# YouTube metadata (video id -> title/channel)
+#
+# mpv only knows a title once the stream has loaded, and never the channel.
+# Search results are remembered here so the player and queue can label a
+# video immediately.
+# =========================================================================
+
+YT_META_FILE = "/tmp/yt-meta-cache.json"
+YT_META_MAX = 300
+
+
+def remember_yt_meta(entries):
+    meta = {}
+    try:
+        with open(YT_META_FILE) as f:
+            meta = json.load(f)
+    except Exception:
+        pass
+    for e in entries:
+        vid = (e.get("uri") or "").rsplit(":", 1)[-1]
+        if vid and e.get("name"):
+            meta.pop(vid, None)
+            meta[vid] = {"name": e["name"], "artist": e.get("artist", "")}
+    for k in list(meta.keys())[: max(0, len(meta) - YT_META_MAX)]:
+        del meta[k]
+    try:
+        with open(YT_META_FILE, "w") as f:
+            json.dump(meta, f)
+    except Exception:
+        pass
+
+
+def yt_meta(video_id):
+    """{'name', 'artist'} for a video id, from search cache then history."""
+    if not video_id:
+        return {}
+    try:
+        with open(YT_META_FILE) as f:
+            hit = json.load(f).get(video_id)
+        if hit:
+            return hit
+    except Exception:
+        pass
+    for h in load_yt_history():
+        if (h.get("uri") or "").endswith(video_id):
+            return {"name": h.get("name", ""), "artist": h.get("artist", "")}
+    return {}

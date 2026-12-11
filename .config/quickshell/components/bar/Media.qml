@@ -117,7 +117,7 @@ Item {
     Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 
     // Direct mpc — instant response, no Python in the path
-    Process { id: toggleProcess; command: ["mpc", "toggle"] }
-    Process { id: nextProcess;   command: ["mpc", "next"] }
-    Process { id: prevProcess;   command: ["mpc", "prev"] }
+    Process { id: toggleProcess; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "toggle"]; onExited: ShellBus.call("refreshMedia", "") }
+    Process { id: nextProcess; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "next"]; onExited: ShellBus.call("refreshMedia", "") }
+    Process { id: prevProcess; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "prev"]; onExited: ShellBus.call("refreshMedia", "") }
 }

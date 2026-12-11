@@ -3,13 +3,9 @@
 import os
 import json
 import subprocess
-import time
 
 LIKED_SONGS_CACHE = os.path.expanduser("~/.cache/mopidy-rmpc/liked_songs.json")
 LIKED_SONGS_URI = "rmpc:liked-songs"
-BATCH_SIZE = 100
-BATCH_DELAY = 0.1
-BG_ADD_PID_FILE = "/tmp/mopidy-bg-add.pid"
 
 
 def detect_source(uri):
@@ -84,13 +80,3 @@ def get_mpc_options():
     except Exception:
         pass
     return False, False, False
-
-
-def background_add_tracks(track_uris):
-    from .client import rpc
-
-    for i in range(0, len(track_uris), BATCH_SIZE):
-        batch = track_uris[i : i + BATCH_SIZE]
-        rpc("core.tracklist.add", uris=batch)
-        if i + BATCH_SIZE < len(track_uris):
-            time.sleep(BATCH_DELAY)

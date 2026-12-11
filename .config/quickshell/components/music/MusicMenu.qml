@@ -73,6 +73,7 @@ PanelWindow {
     // =========================================================================
 
     function doPlayTrack(uri) {
+        SystemState.mediaLoading = true;   // instant feedback; cleared by status
         playTrackProcess.command = ["python3", Config.scriptsDir + "/mopidy-helper.py", "play-track", uri];
         playTrackProcess.running = true;
     }
@@ -85,8 +86,9 @@ PanelWindow {
     function doPlayFromPlaylist(index, shuffle) {
         root._loadingPlaylist = true;
         loadingTimeout.restart();
-        if (shuffle) enableShuffle.running = true;
-        playPlaylistProcess.command = ["python3", Config.scriptsDir + "/mopidy-helper.py", "play-playlist", root.selectedPlaylistUri, index.toString()];
+        let cmd = ["python3", Config.scriptsDir + "/mopidy-helper.py", "play-playlist", root.selectedPlaylistUri, index.toString()];
+        if (shuffle) cmd.push("shuffle");
+        playPlaylistProcess.command = cmd;
         playPlaylistProcess.running = true;
     }
 
@@ -184,7 +186,7 @@ PanelWindow {
                 model: queueModel
                 queueTotal: root._queueTotal
                 onPlayPosition: function(position) {
-                    playQueueTrack.command = ["mpc", "play", position.toString()];
+                    playQueueTrack.command = ["python3", Config.scriptsDir + "/mopidy-helper.py", "play-position", position.toString()];
                     playQueueTrack.running = true;
                 }
             }
@@ -313,7 +315,7 @@ PanelWindow {
                     onLoadMore: root.doLoadMoreTracks()
                     onPlayFromPlaylist: function(index, shuffle) { root.doPlayFromPlaylist(index, shuffle) }
                     onScrollToNowPlaying: spotifyBrowser.scrollTrackToUri(SystemState.mediaUri)
-                    onPlaylistViewChanged: root.playlistView = spotifyBrowser.playlistView
+                    onBackToList: root.playlistView = "list"
                 }
 
                 YouTubeBrowser {
@@ -367,10 +369,9 @@ PanelWindow {
     Process { id: nextCmd;   command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "next"] }
     Process { id: prevCmd;   command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "prev"] }
     Process { id: seekProcess }
-    Process { id: shuffleProcess; command: ["mpc", "random"] }
-    Process { id: enableShuffle; command: ["mpc", "random", "on"] }
-    Process { id: repeatProcess; command: ["mpc", "repeat"] }
-    Process { id: playTrackProcess }
+    Process { id: shuffleProcess; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "shuffle"]; onExited: ShellBus.call("refreshMedia", "") }
+    Process { id: repeatProcess; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "repeat"]; onExited: ShellBus.call("refreshMedia", "") }
+    Process { id: playTrackProcess; onExited: ShellBus.call("refreshMedia", "") }
     Process { id: queueTrackProcess; onExited: loadQueueProcess.running = true }
     Process { id: playQueueTrack }
     Process { id: ytHistoryAddProcess }
@@ -444,7 +445,7 @@ PanelWindow {
         }
     }
     Timer {
-        id: spotifySearchDebounce; interval: 300; repeat: false
+        id: spotifySearchDebounce; interval: 700; repeat: false   // one query per pause, not per keystroke (Spotify rate limits)
         onTriggered: { if (root.spotifySearch.length >= 2) { root._spotifySearchGen++; spotifySearchProcess.generation = root._spotifySearchGen; spotifySearchProcess.searchTerms = root.spotifySearch; spotifySearchProcess.running = true; } }
     }
 

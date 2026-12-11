@@ -22,6 +22,7 @@ Item {
     signal playTrack(string uri)
     signal queueTrack(string uri)
     signal openPlaylist(string uri, string name)
+    signal backToList()
     signal loadMore()
     signal playFromPlaylist(int index, bool shuffle)
     signal scrollToNowPlaying()
@@ -45,7 +46,10 @@ Item {
                 MouseArea {
                     anchors.fill: parent; anchors.margins: -4
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.playlistView = "list"
+                    // Signal, not assignment: writing playlistView here would
+                    // destroy the binding MusicMenu sets on it, after which a
+                    // playlist click could never switch this view to "tracks".
+                    onClicked: root.backToList()
                 }
             }
 

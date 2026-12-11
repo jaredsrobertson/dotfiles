@@ -28,6 +28,7 @@ Item {
 
     // Media art tracking
     property string _lastMediaUri: ""
+    property int _idleLoadingPolls: 0
 
     // One-time startup fan-out guard
     property bool _started: false
@@ -359,6 +360,16 @@ Item {
                     SystemState.mediaPosition = data.position || 0; SystemState.mediaDuration = data.duration || 0;
                     SystemState.mediaShuffle = data.shuffle || false; SystemState.mediaRepeat = data.repeat || false;
                     SystemState.mediaSingle = data.single || false;
+                    // Loading ends when the backend reports real playback; a
+                    // "stopped" answer right after a click is left to the guard
+                    // timer (the request may simply not have landed yet).
+                    if (data.loading === true) { SystemState.mediaLoading = true; root._idleLoadingPolls = 0; }
+                    else if (SystemState.mediaState === "playing") { SystemState.mediaLoading = false; root._idleLoadingPolls = 0; }
+                    else if (SystemState.mediaLoading && ++root._idleLoadingPolls >= 6) {
+                        // ~6s of "stopped" after a play request: it failed, stop spinning
+                        SystemState.mediaLoading = false; root._idleLoadingPolls = 0;
+                    }
+                    if (data.loading === true && !data.art_url) SystemState.mediaArtUrl = "";
                     let newUri = data.uri || ""; let artUrl = data.art_url || "";
                     if (artUrl) { SystemState.mediaArtUrl = artUrl; }
                     else if (newUri && newUri !== _lastMediaUri) {
@@ -381,7 +392,18 @@ Item {
         onExited: function() { mpcIdleRetry.start(); }
     }
     Timer { id: mpcIdleRetry; interval: 5000; repeat: false; onTriggered: mpcIdleloop.running = true }
+    // Official Spotify client (the Spotify audio engine): refresh on track / state change.
+    Process {
+        id: spotifyFollow; running: true
+        command: ["playerctl", "-p", "spotify", "-F", "metadata", "--format", "{{status}} {{mpris:trackid}} {{shuffle}} {{loop}}"]
+        stdout: SplitParser { onRead: message => { fetchMediaStatus.running = true } }
+        onExited: function() { spotifyFollowRetry.start(); }
+    }
+    Timer { id: spotifyFollowRetry; interval: 5000; repeat: false; onTriggered: spotifyFollow.running = true }
     Timer { id: mediaPositionTimer; interval: 1000; running: SystemState.mediaState === "playing"; repeat: true; onTriggered: { if (SystemState.mediaPosition < SystemState.mediaDuration) SystemState.mediaPosition++; } }
+    // While something is loading: poll every second, give up after 30s.
+    Timer { id: mediaLoadingPoll; interval: 1000; repeat: true; running: SystemState.mediaLoading; onTriggered: fetchMediaStatus.running = true }
+    Timer { id: mediaLoadingGuard; interval: 30000; repeat: false; running: SystemState.mediaLoading; onTriggered: SystemState.mediaLoading = false }
     Timer { id: mediaFullSync; interval: 10000; running: SystemState.mediaState === "playing"; repeat: true; onTriggered: fetchMediaStatus.running = true }
 
     // =========================================================================

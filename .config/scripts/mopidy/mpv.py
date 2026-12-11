@@ -7,6 +7,7 @@ import subprocess
 import re
 
 YT_PID_FILE = "/tmp/yt-audio-mpv.pid"
+YT_ID_FILE = "/tmp/yt-audio-current-id"   # video being started (mpv not ready yet)
 MPV_SOCKET = "/tmp/mpv-yt-socket"
 
 YT_URL_RE = re.compile(
@@ -78,8 +79,51 @@ def is_ready():
     return is_active() and get_property("pid") is not None
 
 
+def pending_video_id():
+    try:
+        with open(YT_ID_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def video_id_from_path(path):
+    m = YT_URL_RE.search(path or "")
+    return m.group(1) if m else ""
+
+
+def wait_ready(timeout=4.0):
+    import time
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if is_ready():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def playlist():
+    """mpv's own playlist: [{'filename', 'current'?...}]. Empty if not ready."""
+    return get_property("playlist") or []
+
+
+def append_youtube(uri):
+    """Queue a video behind the current one; starts playback if nothing is."""
+    if not is_active():
+        return play_youtube(uri)
+    video_id = extract_video_id(uri)
+    if not video_id or not wait_ready():
+        return False
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    return _mpv_command(["loadfile", url, "append-play"]) is not None
+
+
 def kill():
     kill_pid_file(YT_PID_FILE)
+    try:
+        os.remove(YT_ID_FILE)
+    except FileNotFoundError:
+        pass
     try:
         os.remove(MPV_SOCKET)
     except FileNotFoundError:
@@ -134,7 +178,13 @@ def play_youtube(uri):
         pass
     import time
     proc = subprocess.Popen(
+        # bestaudio: without it yt-dlp resolves the top video format too
+        # (4K), which is slower to start and pure waste with --no-video.
         ["mpv", "--no-video", "--really-quiet", "--no-terminal",
+         "--ytdl-format=bestaudio/best",
+         # visionos client: YouTube attaches no pre-roll ad to it, so yt-dlp
+         # reports no "available at" delay and mpv skips its 5 s wait.
+         "--ytdl-raw-options-append=extractor-args=youtube:player_client=visionos",
          f"--input-ipc-server={MPV_SOCKET}", yt_url],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         stdin=subprocess.DEVNULL, start_new_session=True,
@@ -142,6 +192,8 @@ def play_youtube(uri):
     try:
         with open(YT_PID_FILE, "w") as f:
             f.write(str(proc.pid))
+        with open(YT_ID_FILE, "w") as f:
+            f.write(video_id)
     except OSError:
         pass
     for _ in range(10):

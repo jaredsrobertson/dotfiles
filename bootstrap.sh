@@ -124,7 +124,7 @@ PKGS=(
     quickshell-git quickshell-overview-git
     kitty fish micro fastfetch eza bat ripgrep btop zoxide jq yazi fd dust
     wireplumber pipewire pipewire-pulse pavucontrol
-    mpv mpc
+    mpv mpc playerctl spotify-launcher
     mopidy mopidy-mpd mopidy-spotify mopidy-youtube
     mako cliphist wl-clipboard grim slurp satty gpu-screen-recorder
     networkmanager nm-connection-editor bluez bluez-utils blueman kdeconnect

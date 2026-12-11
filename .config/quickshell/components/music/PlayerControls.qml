@@ -30,9 +30,33 @@ Column {
         }
 
         Text {
-            anchors.centerIn: parent; visible: !albumArt.visible
+            anchors.centerIn: parent; visible: !albumArt.visible && !SystemState.mediaLoading
             text: "󰎈"; color: Theme.fgAlpha(Config.alphaMuted)
             font.family: Theme.fontFamily; font.pixelSize: 48
+        }
+
+        // Loading veil — dims the art and pulses a label while a track starts
+        Rectangle {
+            anchors.fill: parent; radius: parent.radius
+            visible: SystemState.mediaLoading
+            color: Theme.bgAlpha(0.55)
+
+            Text {
+                id: loadingLabel
+                anchors.centerIn: parent
+                text: "Loading…"
+                color: Theme.accent
+                font.family: Theme.fontFamily
+                font.pixelSize: Config.menuHeaderSize
+                font.weight: Font.DemiBold
+
+                SequentialAnimation on opacity {
+                    running: SystemState.mediaLoading
+                    loops: Animation.Infinite
+                    NumberAnimation { from: 1.0; to: 0.35; duration: 600; easing.type: Easing.InOutQuad }
+                    NumberAnimation { from: 0.35; to: 1.0; duration: 600; easing.type: Easing.InOutQuad }
+                }
+            }
         }
     }
 
@@ -91,7 +115,23 @@ Column {
             width: parent.width; height: 5; radius: 3
             color: Theme.fgAlpha(Config.alphaTrack)
 
+            // Indeterminate sweep while loading (no duration known yet)
             Rectangle {
+                id: sweep
+                visible: SystemState.mediaLoading
+                width: parent.width * 0.25; height: parent.height; radius: 3
+                color: Theme.accent
+
+                SequentialAnimation on x {
+                    running: SystemState.mediaLoading
+                    loops: Animation.Infinite
+                    NumberAnimation { from: 0; to: sweep.parent.width - sweep.width; duration: 900; easing.type: Easing.InOutQuad }
+                    NumberAnimation { from: sweep.parent.width - sweep.width; to: 0; duration: 900; easing.type: Easing.InOutQuad }
+                }
+            }
+
+            Rectangle {
+                visible: !SystemState.mediaLoading
                 width: SystemState.mediaDuration > 0
                     ? parent.width * (SystemState.mediaPosition / SystemState.mediaDuration) : 0
                 height: parent.height; radius: 3; color: Theme.accent
@@ -99,7 +139,7 @@ Column {
             }
 
             Rectangle {
-                visible: SystemState.mediaDuration > 0
+                visible: SystemState.mediaDuration > 0 && !SystemState.mediaLoading
                 x: SystemState.mediaDuration > 0
                     ? (parent.width - width) * (SystemState.mediaPosition / SystemState.mediaDuration) : 0
                 anchors.verticalCenter: parent.verticalCenter

@@ -53,6 +53,7 @@ bind(MOD .. " + Escape",    qs("openLauncherCommands"),                         
 bind(MOD .. " + A",         exec(S .. "ai-panel.sh"),                             "AI browser panel")
 bind(MOD .. " + grave",     exec(S .. "dropdown-term.sh"),                        "Dropdown terminal")
 bind(MOD .. " + M",         qs("toggleMusic"),                                    "Music panel")
+bind(MOD .. " + SHIFT + M", hl.dsp.workspace.toggle_special("music"),             "Spotify app")
 
 -- =============================================================================
 section("Windows")
@@ -166,10 +167,10 @@ bind("XF86AudioMicMute",      exec(S .. "media_osd.sh mic_mute"),    "Mic mute",
 bind("XF86MonBrightnessUp",   exec(S .. "media_osd.sh bright_up"),   "Brightness", OSD_REPEAT, "Bri- / Bri+")
 bind("XF86MonBrightnessDown", exec(S .. "media_osd.sh bright_down"), nil,      OSD_REPEAT)
 
--- Direct mpc for instant response
-bind("XF86AudioPlay",  exec("mpc toggle"), "Play / pause", OSD_ONCE, "Play")
-bind("XF86AudioPause", exec("mpc toggle"), nil,            OSD_ONCE)
-bind("XF86AudioNext",  exec("mpc next"),   "Previous / next track", OSD_ONCE, "Prev / Next")
-bind("XF86AudioPrev",  exec("mpc prev"),   nil,            OSD_ONCE)
+-- Through the helper: it knows which player is active (mpv, Spotify client, mopidy)
+bind("XF86AudioPlay",  exec(S .. "mopidy-helper.py toggle"), "Play / pause", OSD_ONCE, "Play")
+bind("XF86AudioPause", exec(S .. "mopidy-helper.py toggle"), nil,            OSD_ONCE)
+bind("XF86AudioNext",  exec(S .. "mopidy-helper.py next"),   "Previous / next track", OSD_ONCE, "Prev / Next")
+bind("XF86AudioPrev",  exec(S .. "mopidy-helper.py prev"),   nil,            OSD_ONCE)
 
 bind("Caps_Lock", exec(S .. "caps_osd.sh"), nil, OSD_ONCE)

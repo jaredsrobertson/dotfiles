@@ -106,6 +106,14 @@ hl.window_rule({
     size      = { 1900, 1170 },
 })
 
+-- Official Spotify client: audio engine for the music panel, kept out of sight.
+-- SUPER+SHIFT+M shows it (needed for login and its settings).
+hl.window_rule({
+    name      = "spotify-hidden",
+    match     = { class = "^(Spotify)$" },
+    workspace = "special:music silent",
+})
+
 hl.window_rule({
     name   = "cachy-update-term",
     match  = { title = "^(cachy-update)$" },
