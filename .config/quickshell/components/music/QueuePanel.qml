@@ -2,98 +2,134 @@ import QtQuick
 import "../../globals"
 import "../controls"
 
+// Up next. Click jumps to an entry. The YouTube queue (mpv's playlist) can be
+// reordered by dragging the grip; Spotify's API has no reorder, so its queue
+// shows no grip.
 Item {
     id: root
 
-    // Data from parent
-    property alias model: queueListView.model
-    property int queueTotal: 0
+    property var model                    // ListModel { name, artist, uri, image, position, is_current }
+    property bool reorderable: false
+    property bool loading: false
 
-    // Signal to parent
-    signal playPosition(int position)
+    signal playPosition(int position, string uri)
+    signal moveEntry(int from, int to)    // 1-based final positions
 
-    // --- Header ---
-    Item {
-        id: queueHeader
-        anchors.top: parent.top
-        anchors.left: parent.left; anchors.right: parent.right
-        height: 18
+    readonly property int rowHeight: 46
 
-        Text {
-            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-            text: "Queue"
-            color: Theme.fgAlpha(Config.alphaSecondary)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            font.weight: Font.DemiBold
-        }
-
-        Text {
-            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            text: root.queueTotal > 0 ? root.queueTotal + " tracks" : ""
-            color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
-        }
+    function scrollToCurrent() {
+        for (let i = 0; i < model.count; i++)
+            if (model.get(i).is_current) { list.positionViewAtIndex(i, ListView.Beginning); return; }
     }
 
     ListView {
-        id: queueListView
-        anchors.top: queueHeader.bottom; anchors.topMargin: 4
-        anchors.left: parent.left; anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        clip: true; spacing: 1
+        id: list
+        anchors.fill: parent
+        model: root.model
+        clip: true; spacing: 0
         boundsBehavior: Flickable.StopAtBounds
+        interactive: false
+
+        // Rows stay put while dragging (moving them under the pointer skews its
+        // coordinates); a ghost follows the pointer and a line marks the drop.
+        property int dragFrom: -1         // model index being dragged
+        property int dragTo: -1           // final index if dropped now
+        property real dragY: 0            // pointer, in contentItem coordinates
 
         delegate: Item {
             id: qDel
-            width: ListView.view.width; height: 34
-            property bool isCurrent: model.is_current
+            required property int index
+            required property var model
+            width: ListView.view.width; height: root.rowHeight
+            property bool dragging: list.dragFrom === index
 
-            Rectangle {
-                anchors.fill: parent; radius: Config.radiusControl
-                color: qDel.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
-                    : (qMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
+            TrackDelegate {
+                anchors.fill: parent
+                anchors.leftMargin: root.reorderable ? 18 : 0
+                trackName: qDel.model.name; trackArtist: qDel.model.artist
+                trackUri: qDel.model.uri; image: qDel.model.image || ""
+                isCurrent: !!qDel.model.is_current
+                canQueue: false
+                meta: qDel.model.is_current ? "" : String(qDel.model.position)
+                onPlayTrack: root.playPosition(qDel.model.position, qDel.model.uri)
+                opacity: qDel.dragging ? 0.35 : 1
+            }
 
-                Column {
-                    anchors.left: parent.left; anchors.leftMargin: 6
-                    anchors.right: parent.right; anchors.rightMargin: 6
-                    anchors.verticalCenter: parent.verticalCenter; spacing: 1
-
-                    Text {
-                        width: parent.width; elide: Text.ElideRight
-                        text: model.name || ""
-                        color: qDel.isCurrent ? Theme.accent : Theme.fg
-                        font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
-                        font.weight: qDel.isCurrent ? Font.DemiBold : Font.Normal
-                    }
-                    Text {
-                        width: parent.width; elide: Text.ElideRight
-                        visible: (model.artist || "") !== ""
-                        text: model.artist || ""
-                        color: Theme.fgAlpha(Config.alphaMeta)
-                        font.family: Theme.fontFamily; font.pixelSize: Config.textBadge
-                    }
+            // Drag grip
+            Item {
+                visible: root.reorderable
+                anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                width: 18
+                Text {
+                    anchors.centerIn: parent; text: "󰇙"
+                    color: gripMa.containsMouse || qDel.dragging ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
+                    font.family: Theme.fontFamily; font.pixelSize: 14
                 }
-
                 MouseArea {
-                    id: qMa; anchors.fill: parent; hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.playPosition(model.position)
+                    id: gripMa
+                    anchors.fill: parent; hoverEnabled: true
+                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    preventStealing: true
+                    function track(mouse) {
+                        let y = mapToItem(list.contentItem, mouse.x, mouse.y).y;
+                        list.dragY = y;
+                        list.dragTo = Math.max(0, Math.min(root.model.count - 1, Math.floor(y / root.rowHeight)));
+                    }
+                    onPressed: function(mouse) { list.dragFrom = qDel.index; track(mouse); }
+                    onPositionChanged: function(mouse) { if (pressed && list.dragFrom >= 0) track(mouse) }
+                    onReleased: {
+                        let from = list.dragFrom, to = list.dragTo;
+                        list.dragFrom = -1; list.dragTo = -1;
+                        if (from < 0 || to < 0 || from === to) return;
+                        root.model.move(from, to, 1);          // optimistic; reloaded after
+                        root.moveEntry(from + 1, to + 1);
+                    }
+                    onCanceled: { list.dragFrom = -1; list.dragTo = -1; }
                 }
             }
         }
 
-        Text {
-            anchors.centerIn: parent
-            visible: queueListView.count === 0
-            text: "Queue empty"
-            color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+        Column {
+            anchors.centerIn: parent; spacing: 6
+            visible: list.count === 0
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "󰲸"; color: Theme.fgAlpha(Config.alphaMuted)
+                font.family: Theme.fontFamily; font.pixelSize: 28
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.loading ? "Loading…" : "Queue empty"
+                color: Theme.fgAlpha(Config.alphaMuted)
+                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            }
         }
     }
 
-    // Scroll wheel (kinetic, shared component)
-    KineticScrollOverlay {
-        anchors.fill: parent; z: 5
-        target: queueListView
+    // Drop line
+    Rectangle {
+        visible: list.dragFrom >= 0 && list.dragTo !== list.dragFrom
+        x: 18; width: list.width - 18; height: 2; radius: 1; z: 20
+        color: Theme.accent
+        y: list.y - list.contentY
+           + (list.dragTo > list.dragFrom ? list.dragTo + 1 : list.dragTo) * root.rowHeight - 1
     }
+    // Ghost of the dragged row
+    Rectangle {
+        visible: list.dragFrom >= 0
+        x: 18; width: list.width - 18; height: root.rowHeight; radius: Config.radiusControl; z: 21
+        y: Math.max(0, Math.min(list.height - height, list.y - list.contentY + list.dragY - height / 2))
+        color: Theme.bgAlpha(0.95)
+        border.color: Theme.accent; border.width: 1
+        Text {
+            anchors.left: parent.left; anchors.leftMargin: 12
+            anchors.right: parent.right; anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
+            text: list.dragFrom >= 0 && list.dragFrom < root.model.count ? root.model.get(list.dragFrom).name : ""
+            color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+        }
+    }
+
+    KineticScrollOverlay { anchors.fill: parent; z: 5; target: list }
 }

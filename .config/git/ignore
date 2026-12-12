@@ -26,7 +26,6 @@
 
 # Per-user service .wants symlinks (bake an absolute home path)
 .config/systemd/user/graphical-session.target.wants/mako.service
-.config/systemd/user/graphical-session.target.wants/mopidy.service
 .config/systemd/user/graphical-session.target.wants/notification-logger.service
 Downloads/
 .local/share/Trash/

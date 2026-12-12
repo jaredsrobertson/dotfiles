@@ -173,10 +173,11 @@ bind("XF86AudioMicMute",      exec(S .. "media_osd.sh mic_mute"),    nil, OSD_ON
 bind("XF86MonBrightnessUp",   exec(S .. "media_osd.sh bright_up"),   nil, OSD_REPEAT)
 bind("XF86MonBrightnessDown", exec(S .. "media_osd.sh bright_down"), nil, OSD_REPEAT)
 
--- Through the helper: it knows which player is active (mpv, Spotify client, mopidy)
-bind("XF86AudioPlay",  exec(S .. "mopidy-helper.py toggle"), nil, OSD_ONCE)
-bind("XF86AudioPause", exec(S .. "mopidy-helper.py toggle"), nil, OSD_ONCE)
-bind("XF86AudioNext",  exec(S .. "mopidy-helper.py next"),   nil, OSD_ONCE)
-bind("XF86AudioPrev",  exec(S .. "mopidy-helper.py prev"),   nil, OSD_ONCE)
+-- Through the music daemon (via QuickShell): it knows which player is active
+-- (YouTube/mpv, Spotify on this computer or on another Connect device)
+bind("XF86AudioPlay",  qs("mediaToggle"), nil, OSD_ONCE)
+bind("XF86AudioPause", qs("mediaToggle"), nil, OSD_ONCE)
+bind("XF86AudioNext",  qs("mediaNext"),   nil, OSD_ONCE)
+bind("XF86AudioPrev",  qs("mediaPrev"),   nil, OSD_ONCE)
 
 bind("Caps_Lock", exec(S .. "caps_osd.sh"), nil, OSD_ONCE)

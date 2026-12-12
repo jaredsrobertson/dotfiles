@@ -1,6 +1,11 @@
 MusicMenu 1.0 MusicMenu.qml
-PlayerControls 1.0 PlayerControls.qml
+MusicWindow 1.0 MusicWindow.qml
+MusicPlayer 1.0 MusicPlayer.qml
+NowPlaying 1.0 NowPlaying.qml
+DevicePicker 1.0 DevicePicker.qml
 QueuePanel 1.0 QueuePanel.qml
+LyricsView 1.0 LyricsView.qml
+Visualizer 1.0 Visualizer.qml
 TrackDelegate 1.0 TrackDelegate.qml
+TrackList 1.0 TrackList.qml
 SpotifyBrowser 1.0 SpotifyBrowser.qml
-YouTubeBrowser 1.0 YouTubeBrowser.qml

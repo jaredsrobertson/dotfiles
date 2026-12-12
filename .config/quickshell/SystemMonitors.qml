@@ -26,10 +26,6 @@ Item {
     property real _prevTxBytes: -1
     property real _prevNetTimestamp: 0
 
-    // Media art tracking
-    property string _lastMediaUri: ""
-    property int _idleLoadingPolls: 0
-
     // One-time startup fan-out guard
     property bool _started: false
 
@@ -71,7 +67,6 @@ Item {
         fetchPcInfo.running = true;
         fetchBtState.running = true;
         fetchBattDetail.running = true;
-        fetchMediaStatus.running = true;
     }
 
     // --- Capability detection (battery + backlight) ---
@@ -161,7 +156,6 @@ Item {
     function refreshNotifications(){ notificationsFile.reload() }
     function refreshPcInfo()       { fetchPcInfo.running = true }
     function refreshBluetooth()    { fetchBtState.running = true }
-    function refreshMedia()        { requestMediaStatus() }
 
     function refreshAll() {
         fetchVolume.running = true; fetchMicVolume.running = true;
@@ -342,88 +336,6 @@ Item {
         stdout: SplitParser { onRead: message => { let v = parseInt(message.trim()); if (!isNaN(v)) SystemState.cpuTemp = v; } }
     }
     Timer { id: cpuTempTimer; interval: 30000; running: true; repeat: true; triggeredOnStart: true; onTriggered: fetchCpuTemp.running = true }
-
-    // =========================================================================
-    // Media (Mopidy via mpc + mopidy-helper.py)
-    // =========================================================================
-
-    Process {
-        id: fetchMediaStatus
-        command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "status"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    let data = JSON.parse(text);
-                    SystemState.mediaState = data.state || "stopped";
-                    SystemState.mediaTitle = data.title || ""; SystemState.mediaArtist = data.artist || "";
-                    SystemState.mediaAlbum = data.album || ""; SystemState.mediaUri = data.uri || "";
-                    SystemState.mediaPosition = data.position || 0; SystemState.mediaDuration = data.duration || 0;
-                    SystemState.mediaShuffle = data.shuffle || false; SystemState.mediaRepeat = data.repeat || false;
-                    SystemState.mediaSingle = data.single || false;
-                    // Loading ends when the backend reports real playback; a
-                    // "stopped" answer right after a click is left to the guard
-                    // timer (the request may simply not have landed yet).
-                    if (data.loading === true) { SystemState.mediaLoading = true; root._idleLoadingPolls = 0; }
-                    else if (SystemState.mediaState === "playing") { SystemState.mediaLoading = false; root._idleLoadingPolls = 0; }
-                    else if (SystemState.mediaLoading && ++root._idleLoadingPolls >= 6) {
-                        // ~6s of "stopped" after a play request: it failed, stop spinning
-                        SystemState.mediaLoading = false; root._idleLoadingPolls = 0;
-                    }
-                    if (data.loading === true && !data.art_url) SystemState.mediaArtUrl = "";
-                    let newUri = data.uri || ""; let artUrl = data.art_url || "";
-                    if (artUrl) { SystemState.mediaArtUrl = artUrl; }
-                    else if (newUri && newUri !== _lastMediaUri) {
-                        SystemState.mediaArtUrl = "";
-                        fetchAlbumArt.command = ["python3", Config.scriptsDir + "/mopidy-helper.py", "art", newUri];
-                        fetchAlbumArt.running = true;
-                    }
-                    if (newUri) _lastMediaUri = newUri;
-                } catch (e) { SystemState.mediaState = "stopped"; root._lastMediaUri = ""; }
-            }
-        }
-        onExited: function(ec) {
-            if (ec !== 0) { SystemState.mediaState = "stopped"; root._lastMediaUri = ""; }
-            if (root._mediaStatusPending) { root._mediaStatusPending = false; root.requestMediaStatus(); }
-        }
-    }
-
-    // Status requests are batched: one click fires refreshMedia, the mpc
-    // idleloop and the playerctl follower within a few ms, and each fetch is a
-    // Python start. Triggers inside 60 ms become one run; a trigger landing
-    // mid-fetch queues exactly one re-run (running=true on a running Process
-    // is a no-op, which used to drop that update).
-    property bool _mediaStatusPending: false
-    // start(), not restart(): a burst of triggers can't keep pushing it back.
-    function requestMediaStatus() { if (!mediaStatusBatch.running) mediaStatusBatch.start() }
-    Timer {
-        id: mediaStatusBatch; interval: 60; repeat: false
-        onTriggered: {
-            if (fetchMediaStatus.running) root._mediaStatusPending = true;
-            else fetchMediaStatus.running = true;
-        }
-    }
-
-    Process { id: fetchAlbumArt; stdout: StdioCollector { onStreamFinished: { let url = text.trim(); if (url) SystemState.mediaArtUrl = url; } } }
-
-    Process {
-        id: mpcIdleloop; command: ["mpc", "idleloop", "player", "mixer", "options", "playlist"]; running: true
-        stdout: SplitParser { onRead: message => { root.requestMediaStatus() } }
-        onExited: function() { mpcIdleRetry.start(); }
-    }
-    Timer { id: mpcIdleRetry; interval: 5000; repeat: false; onTriggered: mpcIdleloop.running = true }
-    // Official Spotify client (the Spotify audio engine): refresh on track / state change.
-    Process {
-        id: spotifyFollow; running: true
-        command: ["playerctl", "-p", "spotify", "-F", "metadata", "--format", "{{status}} {{mpris:trackid}} {{shuffle}} {{loop}}"]
-        stdout: SplitParser { onRead: message => { root.requestMediaStatus() } }
-        onExited: function() { spotifyFollowRetry.start(); }
-    }
-    Timer { id: spotifyFollowRetry; interval: 5000; repeat: false; onTriggered: spotifyFollow.running = true }
-    Timer { id: mediaPositionTimer; interval: 1000; running: SystemState.mediaState === "playing"; repeat: true; onTriggered: { if (SystemState.mediaPosition < SystemState.mediaDuration) SystemState.mediaPosition++; } }
-    // While something is loading: poll every second, give up after 30s.
-    Timer { id: mediaLoadingPoll; interval: 1000; repeat: true; running: SystemState.mediaLoading; onTriggered: root.requestMediaStatus() }
-    Timer { id: mediaLoadingGuard; interval: 30000; repeat: false; running: SystemState.mediaLoading; onTriggered: SystemState.mediaLoading = false }
-    Timer { id: mediaFullSync; interval: 10000; running: SystemState.mediaState === "playing"; repeat: true; onTriggered: root.requestMediaStatus() }
 
     // =========================================================================
     // Battery Detail (30s poll) — gated on hasBattery

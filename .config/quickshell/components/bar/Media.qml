@@ -1,8 +1,10 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "../../globals"
 
+// Bar mini player: prev / play / next. "Artist — Title" slides out on hover
+// and for a few seconds on every track change. Scroll = music volume,
+// click the title = music panel, right-click = music panel.
 Item {
     id: root
     width: SystemState.mediaActive ? layout.implicitWidth + 16 : 0
@@ -11,6 +13,20 @@ Item {
     clip: true
 
     property bool isHovered: hoverMa.containsMouse
+    property bool reveal: false             // track just changed
+    readonly property bool showTitle: (isHovered || reveal) && SystemState.mediaTitle !== ""
+                                      && !SystemState.mediaLoading
+
+    Connections {
+        target: SystemState
+        function onMediaTitleChanged() {
+            if (SystemState.mediaTitle !== "" && !SystemState.mediaLoading) { root.reveal = true; revealTimer.restart(); }
+        }
+        function onMediaLoadingChanged() {
+            if (!SystemState.mediaLoading && SystemState.mediaTitle !== "") { root.reveal = true; revealTimer.restart(); }
+        }
+    }
+    Timer { id: revealTimer; interval: 5000; onTriggered: root.reveal = false }
 
     Row {
         id: layout
@@ -32,7 +48,7 @@ Item {
             MouseArea {
                 id: prevMa; anchors.fill: parent
                 hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: prevProcess.running = true
+                onClicked: Music.prev()
             }
         }
 
@@ -42,14 +58,21 @@ Item {
             Text {
                 anchors.centerIn: parent
                 font.family: Theme.fontFamily; font.pixelSize: 20
-                color: playMa.containsMouse ? Theme.accent : Theme.fg
+                color: playMa.containsMouse || SystemState.mediaLoading ? Theme.accent : Theme.fg
                 text: SystemState.mediaState === "playing" ? "󰏤" : "󰐊"
+                // Loading: pulse until audio really runs
+                SequentialAnimation on opacity {
+                    running: SystemState.mediaLoading; loops: Animation.Infinite
+                    onRunningChanged: if (!running) parent.opacity = 1
+                    NumberAnimation { from: 1.0; to: 0.3; duration: 500; easing.type: Easing.InOutQuad }
+                    NumberAnimation { from: 0.3; to: 1.0; duration: 500; easing.type: Easing.InOutQuad }
+                }
                 Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
             }
             MouseArea {
                 id: playMa; anchors.fill: parent
                 hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: toggleProcess.running = true
+                onClicked: Music.toggle()
             }
         }
 
@@ -66,14 +89,14 @@ Item {
             MouseArea {
                 id: nextMa; anchors.fill: parent
                 hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: nextProcess.running = true
+                onClicked: Music.next()
             }
         }
 
         // Track info — expands on hover
         Item {
             id: trackInfoContainer
-            width: root.isHovered && SystemState.mediaTitle !== "" ? trackInfoText.implicitWidth + 8 : 0
+            width: root.showTitle ? trackInfoText.width + 8 : 0
             height: parent.height
             clip: true
             anchors.verticalCenter: parent.verticalCenter
@@ -88,7 +111,7 @@ Item {
                 font.weight: Font.DemiBold; color: Theme.fg
                 width: Math.min(implicitWidth, 220)
                 elide: Text.ElideRight
-                opacity: root.isHovered ? 1.0 : 0.0
+                opacity: root.showTitle ? 1.0 : 0.0
                 text: {
                     if (SystemState.mediaArtist && SystemState.mediaTitle)
                         return SystemState.mediaArtist + " — " + SystemState.mediaTitle;
@@ -96,15 +119,23 @@ Item {
                 }
                 Behavior on opacity { NumberAnimation { duration: Config.animNormal } }
             }
+            MouseArea {
+                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                onClicked: ShellBus.call("toggleMusic", "")
+            }
         }
     }
 
-    // Hover detection for track info expansion
+    // Hover detection for track info expansion; wheel = music volume
     MouseArea {
         id: hoverMa
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.NoButton
+        onWheel: function(wheel) {
+            let step = wheel.angleDelta.y > 0 ? 5 : -5;
+            Music.setVolume(Math.max(0, Math.min(100, Music.volume + step)));
+        }
     }
 
     // Right-click opens music menu
@@ -115,9 +146,4 @@ Item {
     }
 
     Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
-
-    // Direct mpc — instant response, no Python in the path
-    Process { id: toggleProcess; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "toggle"]; onExited: ShellBus.call("refreshMedia", "") }
-    Process { id: nextProcess; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "next"]; onExited: ShellBus.call("refreshMedia", "") }
-    Process { id: prevProcess; command: ["python3", Config.scriptsDir + "/mopidy-helper.py", "prev"]; onExited: ShellBus.call("refreshMedia", "") }
 }

@@ -21,6 +21,7 @@ ShellRoot {
     property bool clipboardVisible: false
     property bool themesVisible: false
     property bool musicVisible: false
+    property bool musicDetached: false       // music panel lives in a real window
     property bool _initialized: false
 
     // Preserve UI state across hot-reloads
@@ -35,6 +36,7 @@ ShellRoot {
         property bool pClipboardVisible: false
         property bool pThemesVisible: false
         property bool pMusicVisible: false
+        property bool pMusicDetached: false
     }
 
     onMenuVisibleChanged:      { if (_initialized) persist.pMenuVisible = menuVisible; monitors.menuActive = menuVisible; monitors.gpuActive = menuVisible && menuPage === "pcinfo" }
@@ -45,6 +47,7 @@ ShellRoot {
     onClipboardVisibleChanged: { if (_initialized) persist.pClipboardVisible = clipboardVisible }
     onThemesVisibleChanged:    { if (_initialized) persist.pThemesVisible = themesVisible }
     onMusicVisibleChanged:     { if (_initialized) persist.pMusicVisible = musicVisible }
+    onMusicDetachedChanged:    { if (_initialized) persist.pMusicDetached = musicDetached }
 
     Component.onCompleted: {
         menuVisible = persist.pMenuVisible;
@@ -57,8 +60,10 @@ ShellRoot {
         clipboardVisible = persist.pClipboardVisible;
         themesVisible = persist.pThemesVisible;
         musicVisible = persist.pMusicVisible;
+        musicDetached = persist.pMusicDetached;
         readBarPosition.running = true;
         monitors.start();
+        Music.refresh();                 // starts the music daemon
         _initialized = true;
     }
 
@@ -72,7 +77,11 @@ ShellRoot {
     KeybindsOverlay { id: keybindsOverlay; visible: keybindsVisible }
     ClipboardOverlay { id: clipboardOverlay; visible: clipboardVisible }
     ThemeOverlay { id: themeOverlay; visible: themesVisible }
-    MusicMenu { id: musicMenu; visible: musicVisible }
+    MusicMenu { id: musicMenu; visible: musicVisible && !musicDetached }
+    LazyLoader {
+        active: musicDetached
+        MusicWindow {}
+    }
     Osd { id: osdPopup }
 
     // =========================================================================
@@ -173,10 +182,22 @@ ShellRoot {
         function closeClipboard(): void  { clipboardVisible = false; }
         function toggleThemes(): void    { themesVisible = !themesVisible; }
         function closeThemes(): void     { themesVisible = false; }
-        function toggleMusic(): void     { musicVisible = !musicVisible; }
+        function toggleMusic(): void {
+            // Detached: the window stays where it is; SUPER+M brings focus to it.
+            if (musicDetached)
+                Quickshell.execDetached(["hyprctl", "dispatch", "focuswindow", "title:^(Music - Quickshell)$"]);
+            else musicVisible = !musicVisible;
+        }
         function closeMusic(): void      { musicVisible = false; }
+        function detachMusic(): void     { musicVisible = false; musicDetached = true; }
+        function attachMusic(): void     { musicDetached = false; musicVisible = true; }
+        function musicWindowClosed(): void { musicDetached = false; }
 
-        function refreshMedia(): void { monitors.refreshMedia() }
+        // Media keys (keybinds.lua) and other callers: the music daemon routes
+        // to whichever player is active (YouTube/mpv, Spotify here or elsewhere).
+        function mediaToggle(): void  { Music.toggle() }
+        function mediaNext(): void    { Music.next() }
+        function mediaPrev(): void    { Music.prev() }
 
         function setOsdVolume(vol: int, isMuted: bool): void { SystemState.volume = vol; SystemState.isMuted = isMuted; osdPopup.showVolume(vol, isMuted); }
         function setOsdBrightness(bright: int): void { SystemState.brightness = bright; osdPopup.showBrightness(bright); }

@@ -124,8 +124,7 @@ PKGS=(
     quickshell-git quickshell-overview-git
     kitty fish micro fastfetch eza bat ripgrep btop zoxide jq yazi fd dust
     wireplumber pipewire pipewire-pulse pavucontrol
-    mpv mpc playerctl spotify-launcher
-    mopidy mopidy-mpd mopidy-spotify
+    mpv yt-dlp playerctl spotify-launcher cava
     mako cliphist wl-clipboard grim slurp satty gpu-screen-recorder
     networkmanager nm-connection-editor bluez bluez-utils blueman kdeconnect
     power-profiles-daemon brightnessctl ddcutil i2c-tools upower
@@ -217,7 +216,7 @@ fi
 # =============================================================================
 section "User services"
 USER_SERVICES=(
-    awww-daemon mako mopidy
+    awww-daemon mako
     notification-logger kdeconnect-clipboard-bridge
 )
 systemctl --user daemon-reload 2>/dev/null || true
@@ -294,7 +293,7 @@ fi
 # =============================================================================
 section "$([[ "$MODE" == fresh ]] && echo 'Bootstrap complete' || echo 'Update complete')"
 if [[ "$MODE" == "fresh" ]]; then
-    say "Drop Spotify creds:  ~/.config/mopidy/credentials.conf  (gitignored)"
+    say "Music panel (per machine):  ~/.config/scripts/spotify-connect.py login && ~/.config/scripts/spotify-connect.py reader"
     say "Verify before first Hyprland login:"
     say "  hyprctl configerrors                    # expect clean"
     say "Then log in via SDDM. After login:  hyprctl configerrors  (expect clean)"

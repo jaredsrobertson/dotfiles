@@ -63,9 +63,6 @@ hl.on("hyprland.start", function()
     -- Authentication agent
     hl.exec_cmd("hyprpolkitagent &>/dev/null")
 
-    -- Music server (systemd handles restart + credentials merge)
-    hl.exec_cmd("systemctl --user start mopidy")
-
     -- Speaker DSP in the background, no window. Presets and per-device
     -- autoload live in ~/.local/share/easyeffects.
     hl.exec_cmd("easyeffects --service-mode --hide-window &>/dev/null")

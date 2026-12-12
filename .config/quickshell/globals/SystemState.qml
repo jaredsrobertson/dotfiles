@@ -102,12 +102,12 @@ QtObject {
     // --- Notification History (populated by SystemMonitors from notification-logger.py output) ---
     property var notifications: []
 
-    // --- Media (populated by SystemMonitors via mopidy-helper.py + mpc idleloop) ---
+    // --- Media (pushed by the music daemon through globals/Music.qml) ---
     property string mediaState: "stopped"    // "playing" / "paused" / "stopped"
     property bool mediaActive: mediaState === "playing" || mediaState === "paused"
     // True from the moment a track is requested until audio is really running
     // (YouTube needs several seconds to resolve a stream). Drives the player's
-    // loading indicator; SystemMonitors polls status every second meanwhile.
+    // loading indicator.
     property bool mediaLoading: false
     property string mediaTitle: ""
     property string mediaArtist: ""
