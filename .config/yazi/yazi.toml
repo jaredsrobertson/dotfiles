@@ -1,0 +1,13 @@
+# Audio opens in the terminal yazi runs in (no mpv window). yazi hides,
+# mpv shows its status line; q stops playback and returns to yazi.
+# Video still uses yazi's default "play" opener (mpv window).
+
+[opener]
+listen = [
+    { run = "mpv --no-video --no-audio-display %s", block = true, desc = "Listen (terminal)", for = "unix" },
+]
+
+[open]
+prepend_rules = [
+    { mime = "audio/*", use = ["listen", "play"] },
+]

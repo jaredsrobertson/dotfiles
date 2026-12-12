@@ -85,7 +85,7 @@ Column {
             text: root.speedPing + " ms ping"
             color: Theme.fgAlpha(Config.alphaMeta)
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Config.textSmall
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -94,10 +94,10 @@ Column {
             text: "↻ Retest"
             color: retestMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Config.textSmall
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            Behavior on color { ColorAnimation { duration: 150 } }
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
             MouseArea {
                 id: retestMa
@@ -114,12 +114,12 @@ Column {
     Rectangle {
         width: parent.width
         height: 30
-        radius: 6
+        radius: Config.radiusControl
         visible: (root.speedDown === "" && !root.speedTesting) || root.speedError
         color: runTestMa.containsMouse ? Theme.accentAlpha(Config.alphaActiveButton) : Theme.fgAlpha(Config.alphaHover)
         border.color: runTestMa.containsMouse ? Theme.accent : "transparent"
         border.width: 1
-        Behavior on color { ColorAnimation { duration: Config.animFast } }
+        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
         Text {
             anchors.centerIn: parent
@@ -142,7 +142,7 @@ Column {
     Rectangle {
         width: parent.width
         height: 30
-        radius: 6
+        radius: Config.radiusControl
         visible: root.speedTesting
         color: Theme.fgAlpha(Config.alphaHover)
 

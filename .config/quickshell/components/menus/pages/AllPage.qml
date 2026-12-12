@@ -16,11 +16,16 @@ Column {
     property string wallpaperMode: "solid"
     property bool notifsExpanded: false
 
+    // Transparency + wallpaper modes come from watched state files (below),
+    // so hotkey changes show up here too.
     Component.onCompleted: {
         fetchDnd.running = true;
         fetchCaffeine.running = true;
-        fetchTransparency.running = true;
-        fetchWallpaperMode.running = true;
+    }
+
+    function nextTransparency(mode) {
+        // Same cycle as transparency-toggle.sh
+        return mode === "solid" ? "blur" : (mode === "blur" ? "glass" : "solid");
     }
 
     // =========================================================================
@@ -66,7 +71,10 @@ Column {
                 if (SystemState.btConnected.length > 0) return SystemState.btConnected[0].name;
                 return "No devices";
             }
-            onClicked: toggleBtProcess.running = true
+            onClicked: {
+                toggleBtProcess.target = !SystemState.btPowered;
+                toggleBtProcess.running = true;
+            }
         }
 
         ToggleChip {
@@ -103,7 +111,10 @@ Column {
                 if (allRoot.transparencyMode === "glass") return "Glass";
                 return "Solid";
             }
-            onClicked: toggleTransparencyProcess.running = true
+            onClicked: {
+                allRoot.transparencyMode = allRoot.nextTransparency(allRoot.transparencyMode);
+                toggleTransparencyProcess.running = true;
+            }
         }
 
         ToggleChip {
@@ -112,7 +123,10 @@ Column {
             icon: allRoot.wallpaperMode === "image" ? "󰸉" : "󰏘"
             label: "Wallpaper"
             sublabel: allRoot.wallpaperMode === "image" ? "Image" : "Solid color"
-            onClicked: toggleWallpaperProcess.running = true
+            onClicked: {
+                allRoot.wallpaperMode = allRoot.wallpaperMode === "image" ? "solid" : "image";
+                toggleWallpaperProcess.running = true;
+            }
         }
     }
 
@@ -217,7 +231,7 @@ Column {
             Rectangle {
                 id: notifDelegate
                 property var notif: SystemState.notifications[index]
-                width: allRoot.width; height: notifCol.implicitHeight + 10; radius: 4
+                width: allRoot.width; height: notifCol.implicitHeight + 10; radius: Config.radiusControl
                 color: "transparent"
 
                 Column {
@@ -231,7 +245,7 @@ Column {
                         Text {
                             text: notifDelegate.notif ? (notifDelegate.notif.app || "") : ""
                             color: Theme.accent
-                            font.family: Theme.fontFamily; font.pixelSize: 10; font.weight: Font.DemiBold
+                            font.family: Theme.fontFamily; font.pixelSize: Config.textBadge; font.weight: Font.DemiBold
                         }
                         Text {
                             text: {
@@ -241,14 +255,14 @@ Column {
                                        d.getMinutes().toString().padStart(2, '0');
                             }
                             color: Theme.fgAlpha(Config.alphaMuted)
-                            font.family: Theme.fontFamily; font.pixelSize: 10
+                            font.family: Theme.fontFamily; font.pixelSize: Config.textBadge
                         }
                     }
 
                     Text {
                         text: notifDelegate.notif ? (notifDelegate.notif.summary || "") : ""
                         color: Theme.fg
-                        font.family: Theme.fontFamily; font.pixelSize: 12
+                        font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
                         width: parent.width; elide: Text.ElideRight
                     }
 
@@ -256,7 +270,7 @@ Column {
                         visible: notifDelegate.notif && (notifDelegate.notif.body || "") !== ""
                         text: notifDelegate.notif ? (notifDelegate.notif.body || "") : ""
                         color: Theme.fgAlpha(Config.alphaMeta)
-                        font.family: Theme.fontFamily; font.pixelSize: 11
+                        font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
                         width: parent.width; elide: Text.ElideRight; maximumLineCount: 1
                     }
                 }
@@ -279,8 +293,7 @@ Column {
         id: fetchDnd; command: ["makoctl", "mode"]
         stdout: StdioCollector { onStreamFinished: { allRoot.dndEnabled = text.trim().includes("do-not-disturb"); } }
     }
-    Process { id: toggleDndProcess; onExited: { dndRefreshTimer.restart() } }
-    Timer { id: dndRefreshTimer; interval: 300; repeat: false; onTriggered: fetchDnd.running = true }
+    Process { id: toggleDndProcess; onExited: function(ec) { if (ec === 0) allRoot.dndEnabled = !allRoot.dndEnabled; } }
 
     Process {
         id: fetchCaffeine
@@ -290,31 +303,52 @@ Column {
     Process { id: disableIdleProcess; command: ["pkill", "-x", "hypridle"]; onExited: { allRoot.caffeineEnabled = true } }
     Process { id: enableIdleProcess; command: ["bash", "-c", "systemd-cat -t hypridle hypridle &"]; onExited: { allRoot.caffeineEnabled = false } }
 
-    Process {
-        id: fetchTransparency
-        command: ["bash", "-c", "cat $HOME/.local/state/quickshell/transparency-mode 2>/dev/null || echo solid"]
-        stdout: SplitParser { onRead: message => { allRoot.transparencyMode = message.trim() } }
+    // Mode files: watched, so the chips follow hotkeys and theme-switch too.
+    // Empty text (mid-truncate write) keeps the previous value. The toggle
+    // processes also reload() on exit, which covers a file that did not exist
+    // when the watch was set up.
+    FileView {
+        id: transparencyFile
+        path: Config.stateDir + "/transparency-mode"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { let v = text().trim(); if (v) allRoot.transparencyMode = v; }
+        onLoadFailed: allRoot.transparencyMode = "solid"
     }
     Process {
         id: toggleTransparencyProcess
-        command: ["bash", "-c", "~/.config/scripts/transparency-toggle.sh global"]
-        onExited: { transparencyRefreshTimer.restart() }
+        command: [Config.scriptsDir + "/transparency-toggle.sh", "global"]
+        onExited: transparencyFile.reload()
     }
-    Timer { id: transparencyRefreshTimer; interval: 500; repeat: false; onTriggered: fetchTransparency.running = true }
 
-    Process {
-        id: fetchWallpaperMode
-        command: ["bash", "-c", "cat $HOME/.local/state/quickshell/wallpaper-mode 2>/dev/null || echo solid"]
-        stdout: SplitParser { onRead: message => { allRoot.wallpaperMode = message.trim() } }
+    FileView {
+        id: wallpaperModeFile
+        path: Config.stateDir + "/wallpaper-mode"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { let v = text().trim(); if (v) allRoot.wallpaperMode = v; }
+        onLoadFailed: allRoot.wallpaperMode = "solid"
     }
     Process {
-        id: toggleWallpaperProcess; command: ["bash", "-c", "~/.config/scripts/wallpaper-toggle.sh"]
-        onExited: { wallpaperRefreshTimer.restart() }
+        id: toggleWallpaperProcess
+        command: [Config.scriptsDir + "/wallpaper-toggle.sh"]
+        onExited: wallpaperModeFile.reload()
     }
-    Timer { id: wallpaperRefreshTimer; interval: 800; repeat: false; onTriggered: fetchWallpaperMode.running = true }
 
     Process { id: toggleWifiProcess; command: ["nmcli", "radio", "wifi", SystemState.isRadioEnabled ? "off" : "on"] }
-    Process { id: toggleBtProcess; command: ["bluetoothctl", "power", SystemState.btPowered ? "off" : "on"]; onExited: { btRefreshTimer.restart() } }
+    // bluetoothctl power returns after the adapter confirms, so exit 0 means
+    // the new state is real: show it now, verify shortly after.
+    Process {
+        id: toggleBtProcess
+        property bool target: true
+        command: ["bluetoothctl", "power", target ? "on" : "off"]
+        onExited: function(ec) {
+            if (ec === 0) SystemState.btPowered = target;
+            btRefreshTimer.restart();
+        }
+    }
     Timer { id: btRefreshTimer; interval: 1000; repeat: false; onTriggered: { btPowerCheck.running = true; } }
     Process {
         id: btPowerCheck; command: ["bluetoothctl", "show"]

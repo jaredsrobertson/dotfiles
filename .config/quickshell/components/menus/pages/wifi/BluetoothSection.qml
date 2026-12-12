@@ -61,7 +61,7 @@ Column {
             width: 38; height: 18; radius: 9
             anchors.verticalCenter: parent.verticalCenter
             color: SystemState.btPowered ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-            Behavior on color { ColorAnimation { duration: 250 } }
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
 
             Rectangle {
                 width: 14; height: 14; radius: 7; color: Theme.bg
@@ -92,7 +92,7 @@ Column {
             Rectangle {
                 id: btConnDelegate
                 property var dev: SystemState.btConnected[index]
-                width: root.width; height: 32; radius: 4
+                width: root.width; height: Config.rowHeight; radius: Config.radiusControl
                 color: btConnMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                 Row {
@@ -115,7 +115,7 @@ Column {
                     visible: btConnDelegate.dev.battery >= 0
                     text: btConnDelegate.dev.battery + "%"
                     color: btConnDelegate.dev.battery <= 20 ? Theme.red : Theme.fgAlpha(Config.alphaMeta)
-                    font.family: Theme.fontFamily; font.pixelSize: 11
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
                     anchors.right: btDisconnBtn.left; anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -124,11 +124,11 @@ Column {
                     id: btDisconnBtn
                     text: "󰂲"
                     color: btDisconnMa.containsMouse ? Theme.red : Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 12
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
                     anchors.right: parent.right; anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     visible: btConnMa.containsMouse
-                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                     MouseArea {
                         id: btDisconnMa
@@ -178,7 +178,7 @@ Column {
                 Rectangle {
                     id: btPairedDelegate
                     property var dev: index < btDeviceModel.count ? btDeviceModel.get(index) : null
-                    width: root.width; height: 28; radius: 4
+                    width: root.width; height: Config.rowHeight; radius: Config.radiusControl
                     color: btPairedMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                     Row {
@@ -187,7 +187,7 @@ Column {
                         Text {
                             text: btPairedDelegate.dev ? (btPairedDelegate.dev.icon || "󰂱") : "󰂱"
                             color: Theme.fgAlpha(Config.alphaMuted)
-                            font.family: Theme.fontFamily; font.pixelSize: 12
+                            font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
@@ -220,7 +220,7 @@ Column {
             Text {
                 text: "Discovered"
                 color: Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: 11; topPadding: 4
+                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; topPadding: 4
             }
 
             Item {
@@ -236,7 +236,7 @@ Column {
                     boundsBehavior: Flickable.StopAtBounds
 
                     delegate: Rectangle {
-                        width: ListView.view.width; height: 30; radius: 4
+                        width: ListView.view.width; height: Config.rowHeight; radius: Config.radiusControl
                         color: discMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
                         opacity: model.pairing ? 0.5 : 1.0
 
@@ -246,7 +246,7 @@ Column {
                             Text {
                                 text: model.icon || "󰂱"
                                 color: Theme.fgAlpha(Config.alphaSecondary)
-                                font.family: Theme.fontFamily; font.pixelSize: 12
+                                font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                             Text {
@@ -261,7 +261,7 @@ Column {
                         Text {
                             text: model.pairing ? "Pairing…" : "Pair"
                             color: Theme.fgAlpha(Config.alphaMuted)
-                            font.family: Theme.fontFamily; font.pixelSize: 10
+                            font.family: Theme.fontFamily; font.pixelSize: Config.textBadge
                             anchors.right: parent.right; anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                         }
@@ -286,8 +286,8 @@ Column {
         Text {
             text: (root.showNameless ? "󰛐  Hide unnamed devices" : "󰛐  Show unnamed devices")
             color: namelessMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 11; topPadding: 4
-            Behavior on color { ColorAnimation { duration: 150 } }
+            font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; topPadding: 4
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
             MouseArea {
                 id: namelessMa
@@ -301,8 +301,8 @@ Column {
         Text {
             text: root.btScanning ? "Scanning…" : "Scan for devices"
             color: btScanMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 11; topPadding: 2
-            Behavior on color { ColorAnimation { duration: 150 } }
+            font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; topPadding: 2
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
             MouseArea {
                 id: btScanMa

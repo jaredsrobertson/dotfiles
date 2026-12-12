@@ -5,24 +5,17 @@
 # Usage:
 #   transparency-toggle.sh global    # Cycle all windows: solid → blur → glass → solid
 #   transparency-toggle.sh window    # Cycle focused window: solid → blur → glass → solid
-#   transparency-toggle.sh apply     # Re-apply current global mode (used after reload)
+#
+# Global presets live in ~/.config/hypr/transparency.lua, which also applies
+# the persisted mode on every config load — so reloads keep the mode and no
+# re-apply step exists any more.
 #
 # Global mode persists across reboots via ~/.local/state/quickshell/
 # Per-window overrides are session-scoped (/tmp, cleared on reboot)
 #
-# LUA MIGRATION NOTE
-# ------------------
-# `hyprctl keyword` DOES NOT EXIST under the Lua config manager — the command
-# is not registered at all, so every call silently did nothing. The replacement
-# is `hyprctl eval '<lua>'`, which runs against the live config state.
-#
-# Each mode is now ONE eval call instead of up to five keyword calls: hl.config
-# takes the whole nested table at once. Note eval has a 250 ms execution budget,
-# which these trivially fit inside.
-#
-# `hyprctl dispatch` is now a wrapper for hl.dispatch(...), so setprop becomes
-# hl.dsp.window.set_prop({ prop = ..., value = ... }). Omitting the `window`
-# field targets the active window, matching the old `setprop active ...`.
+# `hyprctl keyword` does not exist under the Lua config manager; runtime
+# changes go through `hyprctl eval '<lua>'` (250 ms budget) and
+# `hyprctl dispatch 'hl.dsp...'`.
 # =============================================================================
 
 STATE_DIR="$HOME/.local/state/quickshell"
@@ -54,30 +47,13 @@ notify_mode() {
 }
 
 apply_global() {
-    local mode="$1"
-    case "$mode" in
-        solid)
-            hyprctl eval 'hl.config({ decoration = {
-                active_opacity = 1.0,
-                inactive_opacity = 1.0,
-                blur = { enabled = false },
-            } })' >/dev/null
-            ;;
-        blur)
-            hyprctl eval 'hl.config({ decoration = {
-                active_opacity = 0.97,
-                inactive_opacity = 0.90,
-                blur = { enabled = true, xray = true, passes = 2 },
-            } })' >/dev/null
-            ;;
-        glass)
-            hyprctl eval 'hl.config({ decoration = {
-                active_opacity = 0.95,
-                inactive_opacity = 0.85,
-                blur = { enabled = false, xray = false, passes = 1 },
-            } })' >/dev/null
-            ;;
-    esac
+    # State file is already written, so the reload fallback lands on the
+    # same mode if eval can't reach the module.
+    local out
+    out=$(hyprctl eval "require(\"transparency\").apply(\"$1\")" 2>&1)
+    if [[ $? -ne 0 || "$out" == *[Ee]rror* ]]; then
+        hyprctl reload >/dev/null
+    fi
 }
 
 apply_window() {
@@ -101,8 +77,8 @@ case "${1:-global}" in
     global)
         CURRENT=$(cat "$GLOBAL_STATE" 2>/dev/null || echo "solid")
         NEXT=$(next_mode "$CURRENT")
-        apply_global "$NEXT"
         echo "$NEXT" > "$GLOBAL_STATE"
+        apply_global "$NEXT"
         # Clear per-window state file
         rm -f "$WINDOW_STATES"
         notify_mode "$NEXT" "Global"
@@ -132,16 +108,8 @@ case "${1:-global}" in
         CLASS=$(hyprctl activewindow -j | jq -r '.class' 2>/dev/null | head -c 20)
         notify_mode "$NEXT" "$CLASS"
         ;;
-    apply)
-        # Silent re-apply of current global mode (no notification, no mode change)
-        # Used after a config reload or on boot to restore transparency settings
-        CURRENT=$(cat "$GLOBAL_STATE" 2>/dev/null || echo "solid")
-        if [[ "$CURRENT" != "solid" ]]; then
-            apply_global "$CURRENT"
-        fi
-        ;;
     *)
-        echo "Usage: transparency-toggle.sh {global|window|apply}" >&2
+        echo "Usage: transparency-toggle.sh {global|window}" >&2
         exit 1
         ;;
 esac

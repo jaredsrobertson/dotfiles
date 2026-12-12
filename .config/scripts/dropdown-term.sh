@@ -7,9 +7,9 @@
 #   togglespecialworkspace dropdown        -> hl.dsp.workspace.toggle_special("dropdown")
 #   movetoworkspacesilent special:dropdown -> hl.dsp.window.move({ workspace = ..., follow = false })
 #
-# `follow = false` is what produces the silent move: the dispatcher reads the
-# follow field and sets silent when it is present and false. Omitting follow
-# entirely gives a NON-silent move, which would yank focus.
+# Placement is done by the window rule (workspace = "special:dropdown silent"),
+# not by moving the active window after launch: that move hit whatever was
+# focused, e.g. the AI browser, which then lived on special:dropdown.
 #
 # Also replaced python3 with jq, and replaced the blind `sleep 0.3` with a
 # poll — on a cold start 300ms was sometimes not enough (the move landed on
@@ -34,10 +34,10 @@ fi
 
 kitty --title "$TITLE" &
 
+# The window rule places it on special:dropdown silently; reveal once mapped.
 for _ in $(seq 1 25); do
     sleep 0.1
     if exists; then
-        hyprctl dispatch 'hl.dsp.window.move({ workspace = "special:'"$WS"'", follow = false })' >/dev/null
         toggle
         exit 0
     fi

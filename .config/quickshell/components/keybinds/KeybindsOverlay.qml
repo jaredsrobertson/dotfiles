@@ -49,14 +49,14 @@ PanelWindow {
         }
 
         // Unfiltered: never split a section across columns. Break at the
-        // section boundary that best balances column height (header 36px,
-        // row 30px — keep in sync with KeybindColumn).
+        // section boundary that best balances column height (header 30px,
+        // row 28px — keep in sync with KeybindColumn).
         let total = 0;
         let starts = [];
         for (let i = 0; i < _entries.length; i++) {
             let isSection = _entries[i].kind === "section";
             if (isSection) starts.push({ index: i, before: total });
-            total += isSection ? 36 : 30;
+            total += isSection ? 30 : 28;
         }
         let split = Math.ceil(_entries.length / 2);
         let best = Infinity;
@@ -110,7 +110,9 @@ PanelWindow {
     }
 
     // =========================================================================
-    // Panel — centered, 75% of screen
+    // Panel — centered, 75% of screen. Content fills the top; footer row has
+    // the filter (left) and hints (centered). Sized so all binds fit without
+    // scrolling at 2560x1600 @1.33 (see keybinds.lua section order).
     // =========================================================================
 
     Rectangle {
@@ -121,109 +123,67 @@ PanelWindow {
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
         border.width: 1
-        radius: 12
+        radius: Config.radiusPanel
         clip: true
 
         // Swallow clicks inside panel
         MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
 
-        // --- Header ---
-        Item {
-            id: headerRow
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 24
-            height: 36
+        // --- Filter: footer row, left (content gets the full height) ---
+        Rectangle {
+            id: searchBar
+            anchors.bottom: parent.bottom; anchors.bottomMargin: Config.panelBottom
+            anchors.left: parent.left; anchors.leftMargin: Config.overlayPadding
+            width: Config.footerFilterWidth
+            height: Config.inputHeight; radius: Config.radiusControl
+            color: Theme.fgAlpha(Config.alphaHover)
+            border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
+            border.width: searchInput.activeFocus ? 2 : 1
+            Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
-            Text {
-                text: "Keybinds"
-                color: Theme.accent
-                font.family: Theme.fontFamily
-                font.pixelSize: 20
-                font.weight: Font.DemiBold
-                anchors.verticalCenter: parent.verticalCenter
-            }
+            Row {
+                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                spacing: 6
 
-            // Search input
-            Rectangle {
-                width: 220; height: 36; radius: 6
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                color: Theme.fgAlpha(Config.alphaHover)
-                border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
-                border.width: searchInput.activeFocus ? 2 : 1
-                Behavior on border.color { ColorAnimation { duration: 150 } }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.family: Theme.fontFamily; font.pixelSize: 14
+                    color: Theme.fgAlpha(Config.alphaMeta); text: "󰍉"
+                }
 
-                Row {
-                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                    spacing: 6
+                TextInput {
+                    id: searchInput
+                    width: parent.width - 28
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                    color: Theme.fg
+                    selectionColor: Theme.accent
+                    selectedTextColor: Theme.bg
+                    clip: true
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        font.family: Theme.fontFamily; font.pixelSize: 14
-                        color: Theme.fgAlpha(Config.alphaMeta); text: "󰍉"
+                        visible: !searchInput.text
+                        color: Theme.fgAlpha(Config.alphaMuted)
+                        font: searchInput.font
+                        text: "Filter..."
                     }
 
-                    TextInput {
-                        id: searchInput
-                        width: parent.width - 28
-                        anchors.verticalCenter: parent.verticalCenter
-                        font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                        color: Theme.fg
-                        selectionColor: Theme.accent
-                        selectedTextColor: Theme.bg
-                        clip: true
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: !searchInput.text
-                            color: Theme.fgAlpha(Config.alphaMuted)
-                            font: searchInput.font
-                            text: "Filter..."
-                        }
-
-                        onTextChanged: root.query = text
-                        Keys.onEscapePressed: function(event) {
-                            ShellBus.call("closeKeybinds", "");
-                            event.accepted = true;
-                        }
+                    onTextChanged: root.query = text
+                    Keys.onEscapePressed: function(event) {
+                        ShellBus.call("closeKeybinds", "");
+                        event.accepted = true;
                     }
                 }
-            }
-        }
-
-        Rectangle {
-            id: separator
-            anchors.top: headerRow.bottom
-            anchors.topMargin: 12
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.leftMargin: 24; anchors.rightMargin: 24
-            height: 1; color: Theme.fgAlpha(Config.alphaSeparator)
-        }
-
-        Text {
-            id: countText
-            anchors.top: separator.bottom; anchors.topMargin: 8
-            anchors.left: parent.left; anchors.leftMargin: 24
-            color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 11
-            text: {
-                let count = 0;
-                for (let i = 0; i < _leftColumn.length; i++)
-                    if (_leftColumn[i].kind === "keybind") count++;
-                for (let i = 0; i < _rightColumn.length; i++)
-                    if (_rightColumn[i].kind === "keybind") count++;
-                return count + " keybinds";
             }
         }
 
         // --- Two-column scrollable area (KeybindColumn x2) ---
         Flickable {
             id: flick
-            anchors.top: countText.bottom; anchors.topMargin: 8
-            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.leftMargin: 24; anchors.rightMargin: 24; anchors.bottomMargin: 16
+            anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: searchBar.top
+            anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
             contentHeight: Math.max(leftCol.implicitHeight, rightCol.implicitHeight)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -247,19 +207,25 @@ PanelWindow {
         }
 
         KineticScrollOverlay {
-            anchors.top: countText.bottom; anchors.topMargin: 8
+            anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
             anchors.left: parent.left; anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.leftMargin: 24; anchors.rightMargin: 24; anchors.bottomMargin: 16
+            anchors.bottom: searchBar.top
+            anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
             target: flick
         }
 
-        // Fade gradient at bottom when scrollable
+        PanelFooter {
+            id: footer
+            text: "Esc close"
+            anchors.bottom: undefined
+            anchors.verticalCenter: searchBar.verticalCenter
+        }
+
+        // Fade gradient at the bottom of the list when scrollable
         Rectangle {
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.bottomMargin: 1; anchors.leftMargin: 1; anchors.rightMargin: 1
-            height: 24; radius: 12
+            anchors.bottom: flick.bottom
+            anchors.left: flick.left; anchors.right: flick.right
+            height: 24
             visible: flick.contentHeight > flick.height
             gradient: Gradient {
                 GradientStop { position: 0.0; color: "transparent" }

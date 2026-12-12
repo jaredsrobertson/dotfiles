@@ -85,10 +85,13 @@ hl.window_rule({
     center = true,
 })
 
--- Dropdown terminal — slides from top, wide centered
+-- Dropdown terminal — slides from top, wide centered. Placed on its special
+-- workspace by the rule (like the AI browser), not by a move after launch:
+-- that move targeted the *active* window and could grab the AI browser.
 hl.window_rule({
     name      = "dropdown-term",
     match     = { title = "^(dropdown-term)$" },
+    workspace = "special:dropdown silent",
     float     = true,
     size      = { 1800, 700 },
     center    = true,

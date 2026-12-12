@@ -16,7 +16,7 @@ Column {
             id: del
             property var e: col.entries[index]
             width: col.width
-            height: e.kind === "section" ? 36 : 30
+            height: e.kind === "section" ? 30 : 28   // keep in sync with KeybindsOverlay split
 
             // Section header
             Text {
@@ -35,7 +35,7 @@ Column {
             Rectangle {
                 visible: del.e.kind === "keybind"
                 anchors.fill: parent
-                radius: 4
+                radius: Config.radiusControl
                 color: hov.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                 Text {
@@ -60,7 +60,7 @@ Column {
 
                         Rectangle {
                             required property string modelData
-                            height: 20; radius: 4
+                            height: 20; radius: Config.radiusSmall
                             width: keyText.implicitWidth + 10
                             color: Theme.fgAlpha(Config.alphaTrack)
                             border.color: Theme.fgAlpha(Config.alphaSeparator)
@@ -72,7 +72,7 @@ Column {
                                 text: modelData
                                 color: Theme.fgAlpha(Config.alphaBarIcon)
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 10
+                                font.pixelSize: Config.textBadge
                                 font.weight: Font.DemiBold
                             }
                         }

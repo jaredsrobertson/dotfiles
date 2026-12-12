@@ -46,7 +46,7 @@ Column {
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 anchors.right: cpuPct.left; anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                Behavior on color { ColorAnimation { duration: Config.animNormal } }
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
             }
             Text {
                 id: cpuPct
@@ -76,7 +76,7 @@ Column {
             visible: SystemState.cpuModel !== ""
             text: SystemState.cpuModel
             color: Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily; font.pixelSize: 12
+            font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
             width: parent.width; elide: Text.ElideRight
         }
     }
@@ -113,7 +113,7 @@ Column {
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 anchors.right: gpuPct.left; anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                Behavior on color { ColorAnimation { duration: Config.animNormal } }
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
             }
             Text {
                 id: gpuPct
@@ -147,7 +147,7 @@ Column {
                 return parts.join("  ·  ");
             }
             color: Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily; font.pixelSize: 12
+            font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
             width: parent.width; elide: Text.ElideRight
         }
     }

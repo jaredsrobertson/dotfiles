@@ -49,6 +49,7 @@ local HOST = isLaptop() and "laptop" or "desktop"
 -- Order matters: palette must resolve before appearance uses it.
 require("env")
 require("appearance")
+require("transparency")  -- after appearance: overrides its opacity/blur base
 require("hosts." .. HOST)
 require("keybinds")
 require("rules")

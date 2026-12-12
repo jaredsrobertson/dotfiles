@@ -14,6 +14,10 @@ PanelWindow {
 
     // --- State ---
     property string query: ""
+    // Text the field opens with (":" for the command palette). Set before
+    // showing: the window maps asynchronously, so a prefill done right after
+    // `visible = true` was wiped by onVisibleChanged.
+    property string openWith: ""
     property int selectedIndex: 0
 
     // --- Caches ---
@@ -28,12 +32,18 @@ PanelWindow {
 
     onVisibleChanged: {
         if (visible) {
-            searchInput.text = "";
-            query = "";
+            let t = openWith;
+            openWith = "";
+            if (!_appsCached) buildAppCache();
+            searchInput.text = t;
+            searchInput.cursorPosition = t.length;
+            query = t;
             selectedIndex = 0;
             searchInput.forceActiveFocus();
-            if (!_appsCached) loadAppsProcess.running = true;
-            else { loadHistory.running = true; filterApps(); }
+            loadHistory.running = true;
+            // Explicit: query may equal its previous value (no change signal)
+            if (t.startsWith(":")) filterCommands();
+            else filterApps();
         }
     }
 
@@ -84,23 +94,34 @@ PanelWindow {
     }
     Process { id: recordProcess }
 
-    Process {
-        id: loadAppsProcess
-        command: ["python3", "-c", "\nimport configparser, glob, os, re\npaths = glob.glob('/usr/share/applications/*.desktop') + glob.glob(os.path.expanduser('~/.local/share/applications/*.desktop'))\nfor f in sorted(paths):\n    try:\n        c = configparser.ConfigParser(interpolation=None)\n        c.read(f)\n        s = c['Desktop Entry']\n        if s.get('NoDisplay','false').lower() == 'true': continue\n        if s.get('Hidden','false').lower() == 'true': continue\n        if s.get('Type','') != 'Application': continue\n        name = s.get('Name','')\n        if not name: continue\n        icon = s.get('Icon','')\n        ex = re.sub(r' %[fFuUdDnNickvm]', '', s.get('Exec',''))\n        term = s.get('Terminal','false').lower()\n        print(f'{name}\\t{icon}\\t{ex}\\t{term}')\n    except: pass\n"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let lines = text.trim().split('\n');
-                let cache = [];
-                for (let i = 0; i < lines.length; i++) {
-                    let parts = lines[i].split('\t');
-                    if (parts.length < 3 || !parts[0]) continue;
-                    cache.push({ label: parts[0], exec: parts[2] || "", terminal: (parts[3] || "") === "true" });
-                }
-                root._appCache = cache;
-                root._appsCached = true;
-                loadHistory.running = true;
-                root.filterApps();
-            }
+    // Apps come from Quickshell's own desktop-entry index: no Python parse on
+    // first open, and it tracks .desktop changes live, so installs/removals
+    // show up without restarting QuickShell. Applications already exclude
+    // Hidden/NoDisplay entries. Launch path is unchanged (execString with
+    // field codes stripped; runInTerminal -> kitty), because
+    // DesktopEntry.execute() ignores runInTerminal and field codes.
+    function buildAppCache() {
+        let apps = DesktopEntries.applications.values;
+        let cache = [];
+        for (let i = 0; i < apps.length; i++) {
+            let a = apps[i];
+            if (!a || !a.name) continue;
+            cache.push({
+                label: a.name,
+                exec: (a.execString || "").replace(/ %[fFuUdDnNickvm]/g, ""),
+                terminal: a.runInTerminal === true
+            });
+        }
+        cache.sort((x, y) => x.label.toLowerCase().localeCompare(y.label.toLowerCase()));
+        root._appCache = cache;
+        root._appsCached = true;
+    }
+
+    Connections {
+        target: DesktopEntries.applications
+        function onValuesChanged() {
+            root.buildAppCache();
+            if (root.visible && root.query === "") root.filterApps();
         }
     }
 
@@ -270,7 +291,7 @@ PanelWindow {
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
         border.width: 1
-        radius: 8
+        radius: Config.radiusPanel
         clip: true
 
         Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
@@ -283,18 +304,18 @@ PanelWindow {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: Config.menuPadding
-            spacing: 6
+            spacing: Config.gapItem
 
             // =============================================================
             // Search Input
             // =============================================================
 
             Rectangle {
-                width: parent.width; height: 36; radius: 6
+                width: parent.width; height: Config.inputHeight; radius: Config.radiusControl
                 color: Theme.fgAlpha(Config.alphaHover)
                 border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
                 border.width: searchInput.activeFocus ? 2 : 1
-                Behavior on border.color { ColorAnimation { duration: 150 } }
+                Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                 Row {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
@@ -376,11 +397,11 @@ PanelWindow {
 
                         Rectangle {
                             anchors.fill: parent
-                            radius: 6
+                            radius: Config.radiusControl
                             color: index === root.selectedIndex
                                 ? Theme.accentAlpha(Config.alphaActiveButton)
                                 : (delegateMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
-                            Behavior on color { ColorAnimation { duration: 80 } }
+                            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                             // Glyph
                             Text {
@@ -414,7 +435,7 @@ PanelWindow {
                                 visible: (model.sublabel || "") !== ""
                                 text: model.sublabel || ""
                                 color: Theme.fgAlpha(Config.alphaMeta)
-                                font.family: Theme.fontFamily; font.pixelSize: 11
+                                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
                                 elide: Text.ElideMiddle
                                 anchors.left: parent.left
                                 anchors.leftMargin: (model.glyph || "") !== "" ? 30 : 10
@@ -435,7 +456,7 @@ PanelWindow {
                 }
 
                 Rectangle {
-                    anchors.bottom: parent.bottom; width: parent.width; height: 20; radius: 8
+                    anchors.bottom: parent.bottom; width: parent.width; height: 20; radius: Config.radiusPanel
                     visible: resultsList.contentHeight > resultsList.height
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: "transparent" }
@@ -452,28 +473,14 @@ PanelWindow {
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
             }
 
-            // Footer
-            Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
-
-            Row {
-                spacing: 8
-                Text {
-                    visible: resultsModel.count > 0
-                    text: resultsModel.count + " results"
-                    color: Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 11
-                }
-                Text {
-                    visible: root.query !== "" && resultsModel.count === 0
-                    text: "No matches"
-                    color: Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 11
-                }
-                Text {
-                    text: ": commands  ·  / files"
-                    color: Theme.fgAlpha(Config.alphaMuted * 0.7)
-                    font.family: Theme.fontFamily; font.pixelSize: 11
-                }
+            // Footer — same style as the overlay PanelFooter (this panel is
+            // a Column, so it is placed in flow rather than anchored)
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                topPadding: Config.gapItem
+                text: ": commands  ·  / files  ·  Esc close"
+                color: Theme.fgAlpha(Config.alphaMuted)
+                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
             }
         }
     }

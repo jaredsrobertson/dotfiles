@@ -11,18 +11,16 @@ Mopidy is still used for search, playlists and Liked Songs listings.
 Tokens: ~/.local/state/spotify-connect/auth.json (mode 600, never in dotfiles).
 """
 
-import base64
-import hashlib
-import http.server
 import json
 import os
-import secrets
-import socket
 import subprocess
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
+
+# Imported lazily where used: urllib.request/urllib.error (_http), socket
+# (_local_device), base64/hashlib/http.server/secrets (login). The helper is a
+# fresh process per bar click, and most clicks (toggle/next/prev via MPRIS)
+# never touch them; http.server alone costs ~30 ms to import.
 
 AUTH_FILE = os.path.expanduser("~/.local/state/spotify-connect/auth.json")
 REDIRECT = "http://127.0.0.1:8898/callback"
@@ -63,6 +61,8 @@ def linked():
 # ── Web API ──────────────────────────────────────────────────────────────
 
 def _http(method, url, headers=None, data=None, timeout=10):
+    import urllib.error
+    import urllib.request
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -138,6 +138,10 @@ def _ok(status):
 # ── login (authorization code + PKCE; no client secret) ──────────────────
 
 def login(client_id):
+    import base64
+    import hashlib
+    import http.server
+    import secrets
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(
         hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -279,6 +283,7 @@ def _local_device():
     if status_code != 200:
         raise SpotifyError(f"Spotify devices: {error_text(status_code, data)}")
     computers = [d for d in data.get("devices", []) if d.get("type") == "Computer"]
+    import socket
     host = socket.gethostname().lower()
     for d in computers:
         if d.get("name", "").lower() == host:

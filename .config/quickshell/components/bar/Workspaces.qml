@@ -52,7 +52,7 @@ Item {
 
                 Behavior on width  { NumberAnimation { duration: Config.animFast; easing.type: Easing.OutQuint } }
                 Behavior on height { NumberAnimation { duration: Config.animFast; easing.type: Easing.OutQuint } }
-                Behavior on color  { ColorAnimation  { duration: Config.animFast; easing.type: Easing.OutQuint } }
+                Behavior on color  { enabled: !SystemState.themeSwitching; ColorAnimation  { duration: Config.animFast; easing.type: Easing.OutQuint } }
             }
         }
     }

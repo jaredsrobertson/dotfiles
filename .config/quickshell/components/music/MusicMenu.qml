@@ -140,7 +140,7 @@ PanelWindow {
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
-        border.width: 1; radius: 12; clip: true
+        border.width: 1; radius: Config.radiusPanel; clip: true
 
         MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
 
@@ -150,14 +150,15 @@ PanelWindow {
 
         Item {
             id: leftPane
-            anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.left: parent.left
+            anchors.top: parent.top; anchors.left: parent.left
+            anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
             width: 280; clip: true
 
             PlayerControls {
                 id: playerControls
                 anchors.top: parent.top
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.margins: 16
+                anchors.margins: Config.overlayPadding
 
                 onTogglePlayback: toggleCmd.running = true
                 onNextTrack: nextCmd.running = true
@@ -172,17 +173,18 @@ PanelWindow {
 
             Rectangle {
                 id: queueSep
-                anchors.top: playerControls.bottom; anchors.topMargin: 10
+                anchors.top: playerControls.bottom; anchors.topMargin: Config.gapBlock
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: 16; anchors.rightMargin: 16
+                anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding
                 height: 1; color: Theme.fgAlpha(Config.alphaSeparator)
             }
 
             QueuePanel {
-                anchors.top: queueSep.bottom; anchors.topMargin: 6
+                anchors.top: queueSep.bottom; anchors.topMargin: Config.gapItem
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                anchors.leftMargin: 12; anchors.rightMargin: 12; anchors.bottomMargin: 16
+                // 4 px less than the padding: queue rows carry their own inset
+                anchors.leftMargin: Config.overlayPadding - 4; anchors.rightMargin: Config.overlayPadding - 4
                 model: queueModel
                 queueTotal: root._queueTotal
                 onPlayPosition: function(position) {
@@ -198,8 +200,8 @@ PanelWindow {
 
         Rectangle {
             id: paneDivider
-            anchors.top: parent.top; anchors.topMargin: 16
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 16
+            anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
+            anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
             anchors.left: leftPane.right
             width: 1; color: Theme.fgAlpha(Config.alphaSeparator)
         }
@@ -210,14 +212,15 @@ PanelWindow {
 
         Item {
             id: rightPane
-            anchors.top: parent.top; anchors.bottom: parent.bottom
+            anchors.top: parent.top
+            anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
             anchors.left: paneDivider.right; anchors.right: parent.right
 
             Column {
                 id: rightHeader
                 anchors.top: parent.top
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.margins: 16; spacing: 6
+                anchors.margins: Config.overlayPadding; spacing: Config.gapItem
 
                 // Tab bar
                 Row {
@@ -226,7 +229,7 @@ PanelWindow {
                         model: [{ label: "Spotify", value: "spotify" }, { label: "YouTube", value: "youtube" }]
                         Rectangle {
                             required property var modelData; required property int index
-                            width: (parent.width - 4) / 2; height: 28; radius: 6
+                            width: (parent.width - 4) / 2; height: 28; radius: Config.radiusControl
                             color: root.activeTab === modelData.value ? Theme.accentAlpha(Config.alphaActiveButton) : Theme.fgAlpha(Config.alphaHover)
                             border.color: root.activeTab === modelData.value ? Theme.accent : "transparent"; border.width: 1
                             Text {
@@ -236,18 +239,18 @@ PanelWindow {
                                 font.weight: root.activeTab === modelData.value ? Font.DemiBold : Font.Normal
                             }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.activeTab = modelData.value }
-                            Behavior on color { ColorAnimation { duration: Config.animFast } }
+                            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
                         }
                     }
                 }
 
                 // Search input
                 Rectangle {
-                    width: parent.width; height: 34; radius: 6; clip: true
+                    width: parent.width; height: Config.inputHeight; radius: Config.radiusControl; clip: true
                     color: Theme.fgAlpha(Config.alphaHover)
                     border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
                     border.width: searchInput.activeFocus ? 2 : 1
-                    Behavior on border.color { ColorAnimation { duration: 150 } }
+                    Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                     Row {
                         anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 6
@@ -288,9 +291,9 @@ PanelWindow {
             // Browser content area with kinetic scroll
             Item {
                 id: browserArea
-                anchors.top: rightHeader.bottom; anchors.topMargin: 4
+                anchors.top: rightHeader.bottom; anchors.topMargin: Config.gapItem
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                anchors.leftMargin: 16; anchors.rightMargin: 16; anchors.bottomMargin: 16
+                anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding
                 clip: true
 
                 SpotifyBrowser {
@@ -340,7 +343,7 @@ PanelWindow {
 
                 Rectangle {
                     anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-                    height: 20; radius: 8; z: 10
+                    height: 20; z: 10
                     visible: {
                         let lv = root.activeTab === "spotify" ? spotifyBrowser.activeListView() : ytBrowser.activeListView();
                         return lv && lv.visible && lv.contentHeight > lv.height;
@@ -353,12 +356,7 @@ PanelWindow {
             }
         }
 
-        Text {
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 6
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "Esc close"; color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 11
-        }
+        PanelFooter { id: footer; text: "Esc close" }
     }
 
     // =========================================================================

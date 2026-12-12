@@ -161,7 +161,7 @@ Item {
     function refreshNotifications(){ notificationsFile.reload() }
     function refreshPcInfo()       { fetchPcInfo.running = true }
     function refreshBluetooth()    { fetchBtState.running = true }
-    function refreshMedia()        { fetchMediaStatus.running = true }
+    function refreshMedia()        { requestMediaStatus() }
 
     function refreshAll() {
         fetchVolume.running = true; fetchMicVolume.running = true;
@@ -381,14 +381,33 @@ Item {
                 } catch (e) { SystemState.mediaState = "stopped"; root._lastMediaUri = ""; }
             }
         }
-        onExited: function(ec) { if (ec !== 0) { SystemState.mediaState = "stopped"; root._lastMediaUri = ""; } }
+        onExited: function(ec) {
+            if (ec !== 0) { SystemState.mediaState = "stopped"; root._lastMediaUri = ""; }
+            if (root._mediaStatusPending) { root._mediaStatusPending = false; root.requestMediaStatus(); }
+        }
+    }
+
+    // Status requests are batched: one click fires refreshMedia, the mpc
+    // idleloop and the playerctl follower within a few ms, and each fetch is a
+    // Python start. Triggers inside 60 ms become one run; a trigger landing
+    // mid-fetch queues exactly one re-run (running=true on a running Process
+    // is a no-op, which used to drop that update).
+    property bool _mediaStatusPending: false
+    // start(), not restart(): a burst of triggers can't keep pushing it back.
+    function requestMediaStatus() { if (!mediaStatusBatch.running) mediaStatusBatch.start() }
+    Timer {
+        id: mediaStatusBatch; interval: 60; repeat: false
+        onTriggered: {
+            if (fetchMediaStatus.running) root._mediaStatusPending = true;
+            else fetchMediaStatus.running = true;
+        }
     }
 
     Process { id: fetchAlbumArt; stdout: StdioCollector { onStreamFinished: { let url = text.trim(); if (url) SystemState.mediaArtUrl = url; } } }
 
     Process {
         id: mpcIdleloop; command: ["mpc", "idleloop", "player", "mixer", "options", "playlist"]; running: true
-        stdout: SplitParser { onRead: message => { fetchMediaStatus.running = true } }
+        stdout: SplitParser { onRead: message => { root.requestMediaStatus() } }
         onExited: function() { mpcIdleRetry.start(); }
     }
     Timer { id: mpcIdleRetry; interval: 5000; repeat: false; onTriggered: mpcIdleloop.running = true }
@@ -396,15 +415,15 @@ Item {
     Process {
         id: spotifyFollow; running: true
         command: ["playerctl", "-p", "spotify", "-F", "metadata", "--format", "{{status}} {{mpris:trackid}} {{shuffle}} {{loop}}"]
-        stdout: SplitParser { onRead: message => { fetchMediaStatus.running = true } }
+        stdout: SplitParser { onRead: message => { root.requestMediaStatus() } }
         onExited: function() { spotifyFollowRetry.start(); }
     }
     Timer { id: spotifyFollowRetry; interval: 5000; repeat: false; onTriggered: spotifyFollow.running = true }
     Timer { id: mediaPositionTimer; interval: 1000; running: SystemState.mediaState === "playing"; repeat: true; onTriggered: { if (SystemState.mediaPosition < SystemState.mediaDuration) SystemState.mediaPosition++; } }
     // While something is loading: poll every second, give up after 30s.
-    Timer { id: mediaLoadingPoll; interval: 1000; repeat: true; running: SystemState.mediaLoading; onTriggered: fetchMediaStatus.running = true }
+    Timer { id: mediaLoadingPoll; interval: 1000; repeat: true; running: SystemState.mediaLoading; onTriggered: root.requestMediaStatus() }
     Timer { id: mediaLoadingGuard; interval: 30000; repeat: false; running: SystemState.mediaLoading; onTriggered: SystemState.mediaLoading = false }
-    Timer { id: mediaFullSync; interval: 10000; running: SystemState.mediaState === "playing"; repeat: true; onTriggered: fetchMediaStatus.running = true }
+    Timer { id: mediaFullSync; interval: 10000; running: SystemState.mediaState === "playing"; repeat: true; onTriggered: root.requestMediaStatus() }
 
     // =========================================================================
     // Battery Detail (30s poll) — gated on hasBattery
@@ -461,24 +480,42 @@ Item {
     // Live theme reload
     // =========================================================================
 
-    Process {
-        id: reloadThemeProcess
-        stdout: SplitParser {
-            onRead: message => {
-                let eq = message.indexOf('='); if (eq < 0) return;
-                let k = message.substring(0, eq).trim(); let v = message.substring(eq + 1).trim();
-                let map = { "themeName": "themeName", "themeId": "themeId", "bg": "bg", "fg": "fg", "cursor": "cursor", "selection_bg": "selectionBg", "selection_fg": "selectionFg", "accent": "accent", "accent_alt": "accentAlt", "surface0": "surface0", "surface1": "surface1", "surface2": "surface2", "red": "red", "green": "green", "yellow": "yellow", "blue": "blue", "magenta": "magenta", "cyan": "cyan", "orange": "orange" };
-                let prop = map[k]; if (prop) Theme[prop] = v;
+    // theme-switch writes resolved-colors.json (tmp + rename, post --accent
+    // override) in the same ~1 ms commit as kitty, wallpaper and Hyprland, so
+    // QuickShell follows a file watch instead of an IPC process + jq. All
+    // colors are assigned in one JS block, so they land on the same frame.
+    // themeSwitching pauses every color Behavior for the switch: everything
+    // snaps together instead of easing over 80-250 ms.
+    readonly property var _themeKeys: ({
+        "themeName": "themeName", "themeId": "themeId", "bg": "bg", "fg": "fg",
+        "cursor": "cursor", "selection_bg": "selectionBg", "selection_fg": "selectionFg",
+        "accent": "accent", "accent_alt": "accentAlt",
+        "surface0": "surface0", "surface1": "surface1", "surface2": "surface2",
+        "red": "red", "green": "green", "yellow": "yellow", "blue": "blue",
+        "magenta": "magenta", "cyan": "cyan", "orange": "orange"
+    })
+
+    FileView {
+        id: themeColorsFile
+        path: Config.stateDir + "/resolved-colors.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            let c;
+            try { c = JSON.parse(text()); } catch (e) { return; }
+            if (!c || !c.themeId) return;
+            SystemState.themeSwitching = true;
+            for (let k in root._themeKeys) {
+                if (c[k] !== undefined) Theme[root._themeKeys[k]] = c[k];
             }
+            themeSwitchingEnd.restart();
         }
     }
+    // Long enough for the new colors to render before hover easing returns.
+    Timer { id: themeSwitchingEnd; interval: 300; repeat: false; onTriggered: SystemState.themeSwitching = false }
 
-    function reloadTheme(themeId) {
-        // Reads the resolved-colors sidecar (written by theme-switch AFTER any
-        // --accent override is applied) so live IPC reloads honor overrides.
-        // themeId kept in the signature for caller compatibility; unused here.
-        reloadThemeProcess.command = ["jq", "-r", "to_entries[] | \"\\(.key)=\\(.value)\"",
-            Config.stateDir + "/resolved-colors.json"];
-        reloadThemeProcess.running = true;
-    }
+    // Kept for the IPC entry point (shell.qml reloadTheme); the watch above
+    // normally makes this unnecessary.
+    function reloadTheme(themeId) { themeColorsFile.reload() }
 }

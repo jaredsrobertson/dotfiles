@@ -52,10 +52,6 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user start mako")
     hl.exec_cmd("systemctl --user start notification-logger")
 
-    -- Restore transparency mode from persistent state. Delayed so Hyprland is
-    -- fully initialized before the hyprctl eval calls land.
-    hl.exec_cmd("bash -c 'sleep 2 && " .. S .. "transparency-toggle.sh apply' &>/dev/null")
-
     -- Idle management. systemd-cat sends hypridle + hyprlock output to the
     -- journal (journalctl --user -t hypridle) instead of /dev/null.
     hl.exec_cmd("systemd-cat -t hypridle hypridle")

@@ -29,7 +29,7 @@ Item {
         font.weight: root.bold ? Font.DemiBold : Font.Normal
         color: root.glyphColor
         text: root.text !== "" ? root.text : root.glyph
-        Behavior on color { enabled: root.animateColor; ColorAnimation { duration: Config.animNormal } }
+        Behavior on color { enabled: (root.animateColor) && !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
     }
 
     MouseArea {

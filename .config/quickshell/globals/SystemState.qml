@@ -12,6 +12,11 @@ QtObject {
     property bool hasBattery: false
     property bool hasBacklight: false
 
+    // --- Theme switch in progress (~300 ms) ---
+    // Set by SystemMonitors when resolved-colors.json changes. Every color
+    // Behavior is gated on it, so a theme switch snaps instead of easing.
+    property bool themeSwitching: false
+
     // --- Audio ---
     property int volume: 50
     property bool isMuted: false

@@ -17,7 +17,7 @@ Row {
         Rectangle {
             required property var modelData; required property int index
             width: Math.floor((root.width - 8) / 3) + (index === 2 ? (root.width - 8) % 3 : 0)
-            height: 30; radius: 6
+            height: 30; radius: Config.radiusControl
             color: SystemState.powerProfile === modelData.value ? Theme.accentAlpha(Config.alphaActiveButton) : Theme.fgAlpha(Config.alphaHover)
             border.color: SystemState.powerProfile === modelData.value ? Theme.accent : "transparent"; border.width: 1
             Text {
@@ -30,7 +30,7 @@ Row {
                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                 onClicked: { setProfileProcess.targetProfile = modelData.value; setProfileProcess.running = true; }
             }
-            Behavior on color { ColorAnimation { duration: Config.animFast } }
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
         }
     }
 

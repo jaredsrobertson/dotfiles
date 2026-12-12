@@ -8,6 +8,9 @@ SOLID="$STATE_DIR/theme-wallpaper-solid.png"
 IMAGE="$STATE_DIR/theme-wallpaper-image.png"
 LINK="$STATE_DIR/theme-wallpaper.png"
 
+# Keep in step with AWWW_FADE in theme-switch
+AWWW_FADE=(--transition-type fade --transition-duration 0.15 --transition-fps 60)
+
 mkdir -p "$STATE_DIR"
 
 
@@ -15,17 +18,11 @@ mkdir -p "$STATE_DIR"
 CURRENT=$(cat "$STATE_FILE" 2>/dev/null || echo "solid")
 
 if [[ "$CURRENT" == "solid" && -f "$IMAGE" ]]; then
-    awww img "$IMAGE" \
-        --transition-type fade \
-        --transition-duration 0.5 \
-        --transition-fps 60
+    awww img "$IMAGE" "${AWWW_FADE[@]}"
     echo "image" > "$STATE_FILE"
     ln -sf "$IMAGE" "$LINK"
 elif [[ -f "$SOLID" ]]; then
-    awww img "$SOLID" \
-        --transition-type fade \
-        --transition-duration 0.5 \
-        --transition-fps 60
+    awww img "$SOLID" "${AWWW_FADE[@]}"
     echo "solid" > "$STATE_FILE"
     ln -sf "$SOLID" "$LINK"
 fi

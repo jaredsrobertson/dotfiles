@@ -14,8 +14,9 @@
 #                     (drives SystemState.hasBacklight)
 #   get               print current brightness 0-100
 #   set <pct>         set absolute brightness 0-100
-#   up   [step]       increase by step% (default 5)
-#   down [step]       decrease by step% (default 5)
+#   up   [step]       increase by step% (default 5), print new brightness 0-100
+#   down [step]       decrease by step% (default 5), print new brightness 0-100
+#                     (prints nothing with no backend, so callers can skip the OSD)
 #   dim               save current, drop to 10% (idle warning)
 #   restore           restore the value saved by `dim`
 #
@@ -37,16 +38,27 @@ DDC_VCP="10"
 
 # --- Backend detection --------------------------------------------------------
 # Returns: "brightnessctl" | "ddcutil" | "none"
+# The ddcutil probe (`ddcutil detect`) scans i2c and is slow, and this script
+# runs per keypress / slider commit, so its answer is cached for the session
+# in $XDG_RUNTIME_DIR (cleared at logout/reboot). After plugging in a DDC
+# monitor mid-session: rm "$XDG_RUNTIME_DIR/brightness-backend"
+BACKEND_CACHE="${XDG_RUNTIME_DIR:-/tmp}/brightness-backend"
+
 detect_backend() {
     if compgen -G "/sys/class/backlight/*" > /dev/null 2>&1 \
        && command -v brightnessctl > /dev/null 2>&1; then
         echo "brightnessctl"; return
     fi
+    if [[ -s "$BACKEND_CACHE" ]]; then
+        cat "$BACKEND_CACHE"; return
+    fi
+    local found="none"
     if command -v ddcutil > /dev/null 2>&1 \
        && ddcutil --brief detect 2>/dev/null | grep -q "I2C bus"; then
-        echo "ddcutil"; return
+        found="ddcutil"
     fi
-    echo "none"
+    echo "$found" > "$BACKEND_CACHE" 2>/dev/null || true
+    echo "$found"
 }
 
 BACKEND="$(detect_backend)"
@@ -92,20 +104,18 @@ case "$CMD" in
         [[ "$BACKEND" == "none" ]] && exit 0
         set_pct "${2:-50}"
         ;;
-    up)
+    up|down)
         [[ "$BACKEND" == "none" ]] && exit 0
+        sign="+"; [[ "$CMD" == "down" ]] && sign="-"
         if [[ "$BACKEND" == "brightnessctl" ]]; then
-            brightnessctl set "${STEP}%+" >/dev/null 2>&1 || true
+            # -m set prints the device line after the change: one call, no re-read
+            brightnessctl -m set "${STEP}%${sign}" 2>/dev/null \
+                | awk -F, '{gsub("%","",$4); print $4}' || true
         else
-            cur="$(get_pct)"; cur="${cur:-50}"; set_pct "$(( cur + STEP ))"
-        fi
-        ;;
-    down)
-        [[ "$BACKEND" == "none" ]] && exit 0
-        if [[ "$BACKEND" == "brightnessctl" ]]; then
-            brightnessctl set "${STEP}%-" >/dev/null 2>&1 || true
-        else
-            cur="$(get_pct)"; cur="${cur:-50}"; set_pct "$(( cur - STEP ))"
+            cur="$(get_pct)"; cur="${cur:-50}"
+            new=$(( cur ${sign} STEP )); (( new < 1 )) && new=1; (( new > 100 )) && new=100
+            set_pct "$new"
+            echo "$new"
         fi
         ;;
     dim)

@@ -58,7 +58,7 @@ Column {
             Rectangle {
                 id: sinkDelegate
                 property var sinkData: volRoot._sinks[index]
-                width: volRoot.width; height: 34; radius: 4
+                width: volRoot.width; height: Config.rowHeight; radius: Config.radiusControl
                 color: sinkMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                 Row {

@@ -182,65 +182,48 @@ PanelWindow {
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
         border.width: 1
-        radius: 12
+        radius: Config.radiusPanel
         clip: true
 
         MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
 
-        // --- Header ---
-        Item {
-            id: headerRow
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 20
-            height: 36
+        // Footer row: filter (left), hints (centered), "Clear all" (right)
+        Text {
+            id: clearAll
+            text: "Clear all"
+            color: clearMa.containsMouse ? Theme.red : Theme.fgAlpha(Config.alphaMuted)
+            font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
+            anchors.right: parent.right; anchors.rightMargin: Config.overlayPadding
+            anchors.verticalCenter: searchBar.verticalCenter
+            visible: clipModel.count > 0 || imageModel.count > 0
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
-            Text {
-                text: "Clipboard"
-                color: Theme.accent
-                font.family: Theme.fontFamily
-                font.pixelSize: 20
-                font.weight: Font.DemiBold
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Text {
-                text: "Clear all"
-                color: clearMa.containsMouse ? Theme.red : Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: 12
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                visible: clipModel.count > 0 || imageModel.count > 0
-                Behavior on color { ColorAnimation { duration: 150 } }
-
-                MouseArea {
-                    id: clearMa
-                    anchors.fill: parent; hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        clearAllProcess.running = true;
-                        root._clipCache = [];
-                        root._imageCache = [];
-                        clipModel.clear();
-                        imageModel.clear();
-                        root.hasImages = false;
-                    }
+            MouseArea {
+                id: clearMa
+                anchors.fill: parent; hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    clearAllProcess.running = true;
+                    root._clipCache = [];
+                    root._imageCache = [];
+                    clipModel.clear();
+                    imageModel.clear();
+                    root.hasImages = false;
                 }
             }
         }
 
-        // --- Search ---
+        // --- Filter ---
         Rectangle {
             id: searchBar
-            anchors.top: headerRow.bottom; anchors.topMargin: 10
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.leftMargin: 20; anchors.rightMargin: 20
-            height: 36; radius: 6
+            anchors.bottom: parent.bottom; anchors.bottomMargin: Config.panelBottom
+            anchors.left: parent.left; anchors.leftMargin: Config.overlayPadding
+            width: Config.footerFilterWidth
+            height: Config.inputHeight; radius: Config.radiusControl
             color: Theme.fgAlpha(Config.alphaHover)
             border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
             border.width: searchInput.activeFocus ? 2 : 1
-            Behavior on border.color { ColorAnimation { duration: 150 } }
+            Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
             Row {
                 anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
@@ -267,7 +250,7 @@ PanelWindow {
                         visible: !searchInput.text
                         color: Theme.fgAlpha(Config.alphaMuted)
                         font: searchInput.font
-                        text: "Filter clipboard..."
+                        text: "Filter..."
                     }
 
                     onTextChanged: root.query = text
@@ -287,24 +270,16 @@ PanelWindow {
             }
         }
 
-        Rectangle {
-            id: separator
-            anchors.top: searchBar.bottom; anchors.topMargin: 10
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.leftMargin: 20; anchors.rightMargin: 20
-            height: 1; color: Theme.fgAlpha(Config.alphaSeparator)
-        }
-
         // =====================================================================
         // Two-pane content area
         // =====================================================================
 
         Item {
             id: contentArea
-            anchors.top: separator.bottom; anchors.topMargin: 6
+            anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
             anchors.left: parent.left; anchors.right: parent.right
-            anchors.bottom: footerText.top; anchors.bottomMargin: 4
-            anchors.leftMargin: 20; anchors.rightMargin: 20
+            anchors.bottom: searchBar.top; anchors.bottomMargin: Config.gapBlock
+            anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding
 
             // =================================================================
             // LEFT PANE — Text entries
@@ -322,8 +297,8 @@ PanelWindow {
                     id: textCount
                     anchors.top: parent.top
                     color: Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 11
-                    text: clipModel.count + " text"
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
+                    text: "Text"
                 }
 
                 Text {
@@ -344,7 +319,7 @@ PanelWindow {
 
                 ListView {
                     id: clipList
-                    anchors.top: textCount.bottom; anchors.topMargin: 4
+                    anchors.top: textCount.bottom; anchors.topMargin: 8
                     anchors.left: parent.left
                     anchors.right: parent.right; anchors.rightMargin: 8
                     anchors.bottom: parent.bottom
@@ -369,11 +344,11 @@ PanelWindow {
                             id: clipRow
                             width: parent.width
                             height: clipContent.implicitHeight + 20
-                            radius: 6
+                            radius: Config.radiusControl
                             color: index === root.selectedIndex
                                 ? Theme.accentAlpha(Config.alphaActiveButton)
                                 : (clipDelegateMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
-                            Behavior on color { ColorAnimation { duration: 80 } }
+                            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                             Text {
                                 id: clipContent
@@ -394,11 +369,11 @@ PanelWindow {
                                 id: deleteBtn
                                 text: "󰅖"
                                 color: deleteMa.containsMouse ? Theme.red : Theme.fgAlpha(Config.alphaMuted)
-                                font.family: Theme.fontFamily; font.pixelSize: 12
+                                font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
                                 anchors.right: parent.right; anchors.rightMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: clipDelegateMa.containsMouse || index === root.selectedIndex
-                                Behavior on color { ColorAnimation { duration: 150 } }
+                                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                                 MouseArea {
                                     id: deleteMa
@@ -438,7 +413,7 @@ PanelWindow {
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left
                     anchors.right: parent.right; anchors.rightMargin: 8
-                    height: 24; radius: 12
+                    height: 24; radius: Config.radiusPanel
                     visible: clipList.contentHeight > clipList.height
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: "transparent" }
@@ -447,7 +422,7 @@ PanelWindow {
                 }
 
 				KineticScrollOverlay {
-                    anchors.top: textCount.bottom; anchors.topMargin: 4
+                    anchors.top: textCount.bottom; anchors.topMargin: 8
                     anchors.left: parent.left
                     anchors.right: parent.right; anchors.rightMargin: 8
                     anchors.bottom: parent.bottom
@@ -487,8 +462,8 @@ PanelWindow {
                     id: imageCount
                     anchors.top: parent.top
                     color: Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 11
-                    text: imageModel.count + " images"
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
+                    text: "Images"
                 }
 
                 Text {
@@ -501,7 +476,7 @@ PanelWindow {
 
                 Flickable {
                     id: imageFlick
-                    anchors.top: imageCount.bottom; anchors.topMargin: 6
+                    anchors.top: imageCount.bottom; anchors.topMargin: 8
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     contentHeight: imageGrid.implicitHeight
@@ -531,13 +506,13 @@ PanelWindow {
 
                                     width: thumbGrid.cellW
                                     height: thumbGrid.cellW + 20
-                                    radius: 8
+                                    radius: Config.radiusCard
                                     color: isSelected
                                         ? Theme.accentAlpha(Config.alphaActiveButton)
                                         : (imgHoverMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
                                     border.color: isSelected ? Theme.accent : "transparent"
                                     border.width: isSelected ? 1 : 0
-                                    Behavior on color { ColorAnimation { duration: 80 } }
+                                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                                     Image {
                                         id: thumbImage
@@ -559,7 +534,7 @@ PanelWindow {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         text: imgDelegate.imgData ? imgDelegate.imgData.sizeLabel : ""
                                         color: Theme.fgAlpha(Config.alphaMeta)
-                                        font.family: Theme.fontFamily; font.pixelSize: 9
+                                        font.family: Theme.fontFamily; font.pixelSize: Config.textBadge
                                         elide: Text.ElideRight
                                         width: parent.width - 8
                                         horizontalAlignment: Text.AlignHCenter
@@ -569,11 +544,11 @@ PanelWindow {
                                     Text {
                                         text: "󰅖"
                                         color: imgDelMa.containsMouse ? Theme.red : Theme.fgAlpha(Config.alphaMuted)
-                                        font.family: Theme.fontFamily; font.pixelSize: 11
+                                        font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
                                         anchors.top: parent.top; anchors.topMargin: 2
                                         anchors.right: parent.right; anchors.rightMargin: 4
                                         visible: imgHoverMa.containsMouse || imgDelegate.isSelected
-                                        Behavior on color { ColorAnimation { duration: 150 } }
+                                        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                                         MouseArea {
                                             id: imgDelMa
@@ -604,7 +579,7 @@ PanelWindow {
                 Rectangle {
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left; anchors.right: parent.right
-                    height: 24; radius: 12
+                    height: 24; radius: Config.radiusPanel
                     visible: imageFlick.contentHeight > imageFlick.height
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: "transparent" }
@@ -620,14 +595,11 @@ PanelWindow {
             }
         }
 
-        // --- Footer ---
-        Text {
-            id: footerText
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 6
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "↵ paste  ·  right-click delete"
-            color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 11
+        PanelFooter {
+            id: footer
+            text: "↵ paste  ·  right-click delete  ·  Esc close"
+            anchors.bottom: undefined
+            anchors.verticalCenter: searchBar.verticalCenter
         }
     }
 

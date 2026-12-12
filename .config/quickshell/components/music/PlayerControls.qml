@@ -19,7 +19,7 @@ Column {
 
     // --- Album Art ---
     Rectangle {
-        width: parent.width; height: width; radius: 10
+        width: parent.width; height: width; radius: Config.radiusCard
         color: Theme.fgAlpha(Config.alphaTrack); clip: true
 
         Image {
@@ -97,13 +97,13 @@ Column {
         Text {
             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
             text: SystemState.formatTime(SystemState.mediaPosition)
-            color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 11
+            color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
         }
 
         Text {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             text: SystemState.formatTime(SystemState.mediaDuration)
-            color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 11
+            color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
         }
     }
 
@@ -146,7 +146,7 @@ Column {
                 width: 12; height: 12; radius: 6
                 color: seekMa.containsMouse || seekMa.pressed ? Theme.accent : Theme.fg
                 Behavior on x { enabled: !root._seeking; NumberAnimation { duration: 800; easing.type: Easing.Linear } }
-                Behavior on color { ColorAnimation { duration: 150 } }
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
             }
         }
 

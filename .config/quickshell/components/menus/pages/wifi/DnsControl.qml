@@ -115,7 +115,7 @@ Column {
                 required property int index
                 width: root.width
                 height: 34
-                radius: 4
+                radius: Config.radiusControl
                 color: dnsDelegateMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
                 opacity: root.dnsChanging ? 0.5 : 1.0
 
@@ -152,7 +152,7 @@ Column {
                             text: modelData.dns || "from router"
                             color: Theme.fgAlpha(Config.alphaMeta)
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Config.textMeta
                         }
                     }
                 }

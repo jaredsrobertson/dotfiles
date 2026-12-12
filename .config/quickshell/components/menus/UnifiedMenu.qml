@@ -122,7 +122,7 @@ PanelWindow {
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
         border.width: 1
-        radius: 8
+        radius: Config.radiusPanel
         clip: true
 
         Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
@@ -163,7 +163,7 @@ PanelWindow {
         Rectangle {
             anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
             anchors.bottomMargin: 1; anchors.leftMargin: 1; anchors.rightMargin: 1
-            height: 20; radius: 8
+            height: 20; radius: Config.radiusPanel
             visible: flick.contentHeight > flick.height
             gradient: Gradient {
                 GradientStop { position: 0.0; color: "transparent" }

@@ -6,7 +6,8 @@
 -- '.' and '-' to '_', then hl.config walks nested tables joining with '.'.
 --
 -- Host-specific input (touchpad, gestures, monitors) lives in hosts/*.lua.
--- Window transparency is driven at runtime by scripts/transparency-toggle.sh.
+-- Window transparency: base values below are overridden by transparency.lua
+-- (required right after this file), which applies the persisted mode.
 -- =============================================================================
 
 local C = require("palette")
@@ -43,9 +44,8 @@ hl.config({
         blur = {
             enabled           = false,
             size              = 3,
-            -- Was 4. transparency-toggle.sh sets 2 when it enables blur, so 4
-            -- was only ever reachable by enabling blur by hand — and 4 passes
-            -- at 2560x1600 is a lot of fill rate for no visible gain over 2.
+            -- Was 4. The blur preset in transparency.lua sets 2; 4 passes at
+            -- 2560x1600 is a lot of fill rate for no visible gain over 2.
             passes            = 2,
             new_optimizations = true,
             ignore_opacity    = true,

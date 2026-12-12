@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../globals"
+import "../controls"
 
 PanelWindow {
     id: root
@@ -14,6 +15,15 @@ PanelWindow {
 
     // --- Data ---
     property var _themes: []
+
+    // Active marker is local state, not re-read from disk: set on click for
+    // instant feedback, and followed from Theme.themeId (updated by the live
+    // reloadTheme IPC) so Super+T cycling while open also moves it.
+    property string _activeId: Theme.themeId
+    Connections {
+        target: Theme
+        function onThemeIdChanged() { root._activeId = Theme.themeId }
+    }
 
     onVisibleChanged: {
         if (visible) {
@@ -28,7 +38,7 @@ PanelWindow {
 
     Process {
         id: loadThemes
-        command: ["python3", "-c", "\nimport json, glob, os\ncur = open(os.path.expanduser('~/.config/themes/.current')).read().strip()\nresult = []\nfor f in sorted(glob.glob(os.path.expanduser('~/.config/themes/*.json'))):\n    try:\n        d = json.load(open(f))\n        result.append({'name': d['name'], 'id': d['id'], 'active': d['id'] == cur, 'colors': d['colors']})\n    except: pass\nprint(json.dumps(result))\n"]
+        command: ["python3", "-c", "\nimport json, glob, os\nresult = []\nfor f in sorted(glob.glob(os.path.expanduser('~/.config/themes/*.json'))):\n    try:\n        d = json.load(open(f))\n        result.append({'name': d['name'], 'id': d['id'], 'colors': d['colors']})\n    except: pass\nprint(json.dumps(result))\n"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -45,11 +55,9 @@ PanelWindow {
     // =========================================================================
 
     function applyTheme(themeId) {
+        root._activeId = themeId;
         ShellBus.call("switchTheme", themeId);
-        refreshTimer.restart();
     }
-
-    Timer { id: refreshTimer; interval: 1500; repeat: false; onTriggered: loadThemes.running = true }
 
     // =========================================================================
     // Backdrop
@@ -76,19 +84,25 @@ PanelWindow {
     Rectangle {
         id: panel
         width: Config.menuWidthWide
-        height: Math.min(contentCol.implicitHeight + 2 * 24, parent.height * 0.80)
+        // content + top padding + gap + footer + bottom
+        height: Math.min(contentCol.implicitHeight + Config.overlayPadding + Config.gapBlock
+                         + footer.implicitHeight + Config.panelBottom,
+                         parent.height * 0.80)
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
         border.width: 1
-        radius: 12
+        radius: Config.radiusPanel
         clip: true
 
         MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
 
         Flickable {
             id: flick
-            anchors.fill: parent; anchors.margins: 24
+            anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding
+            anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
             contentHeight: contentCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -96,31 +110,7 @@ PanelWindow {
             Column {
                 id: contentCol
                 width: parent.width
-                spacing: 16
-
-                // --- Header ---
-                Item {
-                    width: parent.width; height: 32
-
-                    Text {
-                        text: "Themes"
-                        color: Theme.accent
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 20
-                        font.weight: Font.DemiBold
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-
-                    Text {
-                        text: root._themes.length + " themes"
-                        color: Theme.fgAlpha(Config.alphaMuted)
-                        font.family: Theme.fontFamily; font.pixelSize: 11
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-
-                Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
+                spacing: Config.gapBlock
 
                 // =============================================================
                 // Theme Grid — 2 columns, each card in its own theme colors
@@ -130,7 +120,7 @@ PanelWindow {
                     id: themeGrid
                     width: parent.width
                     columns: 2
-                    spacing: 12
+                    spacing: Config.gapBlock
                     property real cellW: (width - spacing) / 2
 
                     Repeater {
@@ -144,17 +134,17 @@ PanelWindow {
                             id: card
                             property var t: root._themes[index]
                             property var c: t ? t.colors : null
-                            property bool isActive: t ? t.active : false
+                            property bool isActive: t ? t.id === root._activeId : false
                             property bool isHovered: cardMa.containsMouse
 
                             width: themeGrid.cellW
                             height: 120
-                            radius: 10
+                            radius: Config.radiusCard
                             color: c ? c.bg : "#1a1b26"
                             border.color: isActive ? (c ? c.accent : Theme.accent) : (isHovered ? Qt.rgba(1, 1, 1, 0.15) : "transparent")
                             border.width: isActive ? 2 : (isHovered ? 1 : 0)
 
-                            Behavior on border.color { ColorAnimation { duration: 150 } }
+                            Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 
                             // --- Accent bar at top ---
                             Rectangle {
@@ -162,7 +152,7 @@ PanelWindow {
                                 anchors.left: parent.left; anchors.leftMargin: 1
                                 anchors.right: parent.right; anchors.rightMargin: 1
                                 height: 4
-                                radius: 10
+                                radius: Config.radiusCard
                                 color: c ? c.accent : "#7aa2f7"
 
                                 // Square off bottom corners
@@ -191,7 +181,7 @@ PanelWindow {
                                         text: t ? t.name : ""
                                         color: c ? c.fg : "#a9b1d6"
                                         font.family: Theme.fontFamily
-                                        font.pixelSize: 15
+                                        font.pixelSize: Config.menuHeaderSize
                                         font.weight: Font.DemiBold
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
@@ -210,7 +200,7 @@ PanelWindow {
                                             text: "Active"
                                             color: c ? c.bg : "#1a1b26"
                                             font.family: Theme.fontFamily
-                                            font.pixelSize: 10
+                                            font.pixelSize: Config.textBadge
                                             font.weight: Font.Bold
                                         }
                                     }
@@ -243,7 +233,7 @@ PanelWindow {
 
                                     Rectangle {
                                         width: parent.width / 3; height: parent.height
-                                        radius: 4
+                                        radius: Config.radiusSmall
                                         color: c ? c.surface0 : "#16161e"
                                         // Square off right side
                                         Rectangle {
@@ -258,7 +248,7 @@ PanelWindow {
                                     }
                                     Rectangle {
                                         width: parent.width / 3; height: parent.height
-                                        radius: 4
+                                        radius: Config.radiusSmall
                                         color: c ? c.surface2 : "#24283b"
                                         // Square off left side
                                         Rectangle {
@@ -281,23 +271,16 @@ PanelWindow {
                         }
                     }
                 }
-
-                // --- Footer ---
-                Text {
-                    text: "Click to apply  ·  Esc close  ·  Super+T cycle"
-                    color: Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 11
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
             }
         }
 
-        // Scroll fade
+        PanelFooter { id: footer; text: "click apply  ·  Super+T cycle  ·  Esc close" }
+
+        // Scroll fade at the bottom of the grid
         Rectangle {
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.bottomMargin: 1; anchors.leftMargin: 1; anchors.rightMargin: 1
-            height: 24; radius: 12
+            anchors.bottom: flick.bottom
+            anchors.left: flick.left; anchors.right: flick.right
+            height: 24
             visible: flick.contentHeight > flick.height
             gradient: Gradient {
                 GradientStop { position: 0.0; color: "transparent" }
@@ -305,9 +288,4 @@ PanelWindow {
             }
         }
     }
-
-    // =========================================================================
-    // Process
-    // =========================================================================
-
 }

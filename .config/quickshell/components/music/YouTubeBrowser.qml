@@ -28,7 +28,7 @@ Item {
             return "No YouTube history yet";
         }
         color: Theme.fgAlpha(Config.alphaMuted)
-        font.family: Theme.fontFamily; font.pixelSize: 11
+        font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
     }
 
     Item {

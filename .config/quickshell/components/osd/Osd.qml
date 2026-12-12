@@ -32,7 +32,7 @@ PanelWindow {
         anchors.fill: parent
         color: Theme.bgAlpha(0.75)
         border.color: Theme.fgAlpha(Config.alphaBorder)
-        border.width: 1; radius: 12
+        border.width: 1; radius: Config.radiusPanel
         opacity: root.visible ? 1.0 : 0.0
         Behavior on opacity { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 

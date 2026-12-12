@@ -16,10 +16,12 @@ volume_osd() {
     quickshell ipc call shell setOsdVolume "$vol" "$muted"
 }
 
+# One brightness.sh run: up/down print the new value (nothing if no backend)
 brightness_osd() {
-    "$BRIGHTNESS" has || exit 0
-    "$BRIGHTNESS" "$1" 5
-    quickshell ipc call shell setOsdBrightness "$("$BRIGHTNESS" get)"
+    local pct
+    pct=$("$BRIGHTNESS" "$1" 5)
+    [[ -n "$pct" ]] || exit 0
+    quickshell ipc call shell setOsdBrightness "$pct"
 }
 
 case "$1" in

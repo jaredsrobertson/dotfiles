@@ -31,7 +31,7 @@ Item {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             text: root.queueTotal > 0 ? root.queueTotal + " tracks" : ""
             color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 11
+            font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
         }
     }
 
@@ -49,7 +49,7 @@ Item {
             property bool isCurrent: model.is_current
 
             Rectangle {
-                anchors.fill: parent; radius: 4
+                anchors.fill: parent; radius: Config.radiusControl
                 color: qDel.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
                     : (qMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
 
@@ -62,7 +62,7 @@ Item {
                         width: parent.width; elide: Text.ElideRight
                         text: model.name || ""
                         color: qDel.isCurrent ? Theme.accent : Theme.fg
-                        font.family: Theme.fontFamily; font.pixelSize: 12
+                        font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
                         font.weight: qDel.isCurrent ? Font.DemiBold : Font.Normal
                     }
                     Text {
@@ -70,7 +70,7 @@ Item {
                         visible: (model.artist || "") !== ""
                         text: model.artist || ""
                         color: Theme.fgAlpha(Config.alphaMeta)
-                        font.family: Theme.fontFamily; font.pixelSize: 10
+                        font.family: Theme.fontFamily; font.pixelSize: Config.textBadge
                     }
                 }
 

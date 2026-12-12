@@ -67,24 +67,24 @@ Item {
             Text {
                 text: "󰐎 Now"; visible: SystemState.mediaUri !== ""
                 color: npMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: 11
-                Behavior on color { ColorAnimation { duration: 150 } }
+                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
                 MouseArea { id: npMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.scrollToNowPlaying() }
             }
 
             Text {
                 text: "󰒝 Shuffle"
                 color: shMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: 11
-                Behavior on color { ColorAnimation { duration: 150 } }
+                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
                 MouseArea { id: shMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { if (!root.loadingPlaylist) root.playFromPlaylist(0, true) } }
             }
 
             Text {
                 text: "󰐊 Play"
                 color: plMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: 11
-                Behavior on color { ColorAnimation { duration: 150 } }
+                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
                 MouseArea { id: plMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { if (!root.loadingPlaylist) root.playFromPlaylist(0, false) } }
             }
         }
@@ -106,7 +106,7 @@ Item {
             return root.playlistModel ? root.playlistModel.count + " playlists" : "";
         }
         color: root.loadingPlaylist ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-        font.family: Theme.fontFamily; font.pixelSize: 11
+        font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
     }
 
     // --- Content area ---
@@ -128,7 +128,7 @@ Item {
                 Rectangle {
                     id: plDel
                     property var plData: root.playlistModel ? root.playlistModel.get(index) : null
-                    width: listArea.width; height: 36; radius: 4
+                    width: listArea.width; height: 36; radius: Config.radiusControl
                     color: plMaDel.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                     Row {
@@ -192,7 +192,7 @@ Item {
             footer: Item {
                 width: ListView.view ? ListView.view.width : 0
                 height: root.loadingMore ? 36 : 0; visible: root.loadingMore
-                Text { anchors.centerIn: parent; text: "Loading..."; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 11 }
+                Text { anchors.centerIn: parent; text: "Loading..."; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.textMeta }
             }
         }
 

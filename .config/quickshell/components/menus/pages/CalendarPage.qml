@@ -89,7 +89,7 @@ Column {
             Rectangle {
                 property int dayNum: calRoot.calendarDays[index] || 0
                 property bool isToday: dayNum === SystemState.todayDate && calRoot.viewMonth === SystemState.todayMonth && calRoot.viewYear === SystemState.todayYear
-                width: calGrid.cellW; height: 34; radius: 6
+                width: calGrid.cellW; height: 34; radius: Config.radiusControl
                 color: isToday ? Theme.accentAlpha(Config.alphaActiveButton) : "transparent"
                 Text {
                     anchors.centerIn: parent

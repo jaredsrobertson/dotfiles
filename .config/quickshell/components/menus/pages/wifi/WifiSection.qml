@@ -40,7 +40,7 @@ Column {
         Rectangle {
             id: toggleTrack; width: 38; height: 18; radius: 9; anchors.verticalCenter: parent.verticalCenter
             color: SystemState.isRadioEnabled ? Theme.green : Theme.fgAlpha(Config.alphaMuted)
-            Behavior on color { ColorAnimation { duration: 250 } }
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
             Rectangle {
                 width: 14; height: 14; radius: 7; color: Theme.bg
                 anchors.verticalCenter: parent.verticalCenter
@@ -104,21 +104,21 @@ Column {
                 property bool isHighlighted: ListView.isCurrentItem && netList.activeFocus
 
                 Rectangle {
-                    anchors.fill: parent; radius: 4
+                    anchors.fill: parent; radius: Config.radiusControl
                     color: delegateRoot.isHighlighted ? Theme.fgAlpha(Config.alphaHover) : (ma.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
                     Row {
                         anchors.verticalCenter: model.showInput ? undefined : parent.verticalCenter
                         anchors.top: model.showInput ? parent.top : undefined; anchors.topMargin: model.showInput ? 6 : 0
                         anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 6
-                        Text { text: model.isSecured ? "󰌾" : " "; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 12; width: 14; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: model.isSecured ? "󰌾" : " "; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.textSmall; width: 14; anchors.verticalCenter: parent.verticalCenter }
                         Text { text: model.ssid; color: delegateRoot.isHighlighted ? Theme.accent : Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; width: parent.width - 56; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: model.signal + "%"; color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 11; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: model.signal + "%"; color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; anchors.verticalCenter: parent.verticalCenter }
                     }
                     Row {
                         anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
                         anchors.margins: 6; visible: model.showInput; spacing: 6
                         Rectangle {
-                            width: parent.width - 46; height: 24; radius: 4; color: Theme.bgAlpha(0.5); border.color: Theme.fgAlpha(Config.alphaBorder)
+                            width: parent.width - 46; height: 24; radius: Config.radiusSmall; color: Theme.bgAlpha(0.5); border.color: Theme.fgAlpha(Config.alphaBorder)
                             TextInput {
                                 id: passInput; anchors.fill: parent; anchors.leftMargin: 8
                                 color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
@@ -128,8 +128,8 @@ Column {
                             }
                         }
                         Rectangle {
-                            width: 40; height: 24; radius: 4; color: Theme.accent
-                            Text { anchors.centerIn: parent; text: "GO"; color: Theme.bg; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.Bold }
+                            width: 40; height: 24; radius: Config.radiusSmall; color: Theme.accent
+                            Text { anchors.centerIn: parent; text: "GO"; color: Theme.bg; font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; font.weight: Font.Bold }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { connectProcess.targetSsid = model.ssid; connectProcess.targetPass = passInput.text; connectProcess.running = true; } }
                         }
                     }

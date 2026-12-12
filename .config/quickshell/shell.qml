@@ -160,7 +160,11 @@ ShellRoot {
         }
 
         function toggleLauncher(): void { if (launcherVisible) launcherVisible = false; else { launcherQuery = ""; launcherVisible = true; } }
-        function openLauncherCommands(): void { launcher.prefill(":"); launcherQuery = ":"; launcherVisible = true; }
+        function openLauncherCommands(): void {
+            launcherQuery = ":";
+            if (launcherVisible) launcher.prefill(":");
+            else { launcher.openWith = ":"; launcherVisible = true; }
+        }
         function closeLauncher(): void { launcherVisible = false; }
 
         function toggleKeybinds(): void  { keybindsVisible = !keybindsVisible; }

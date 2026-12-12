@@ -5,3 +5,4 @@ ToggleChip 1.0 ToggleChip.qml
 KineticScrollOverlay 1.0 KineticScrollOverlay.qml
 Slider 1.0 Slider.qml
 CollapsibleHeader 1.0 CollapsibleHeader.qml
+PanelFooter 1.0 PanelFooter.qml

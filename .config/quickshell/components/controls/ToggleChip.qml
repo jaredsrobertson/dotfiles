@@ -16,7 +16,7 @@ Rectangle {
 
     width: cellWidth
     height: 52
-    radius: 8
+    radius: Config.radiusCard
     color: active
         ? Theme.accentAlpha(Config.alphaActiveButton)
         : Theme.fgAlpha(Config.alphaHover)
@@ -41,13 +41,13 @@ Rectangle {
             Text {
                 text: root.label
                 color: root.active ? Theme.accent : Theme.fg
-                font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.DemiBold
+                font.family: Theme.fontFamily; font.pixelSize: Config.textSmall; font.weight: Font.DemiBold
                 width: parent.textW; elide: Text.ElideRight
             }
             Text {
                 text: root.sublabel
                 color: Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: 10
+                font.family: Theme.fontFamily; font.pixelSize: Config.textBadge
                 width: parent.textW; elide: Text.ElideRight
             }
         }
@@ -58,5 +58,5 @@ Rectangle {
         onClicked: root.clicked()
     }
 
-    Behavior on color { ColorAnimation { duration: Config.animFast } }
+    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 }

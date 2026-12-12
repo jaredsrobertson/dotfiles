@@ -27,7 +27,7 @@ Item {
                 font.family: Theme.fontFamily; font.pixelSize: 16
                 color: prevMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaBarIcon)
                 text: "󰒮"
-                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
             }
             MouseArea {
                 id: prevMa; anchors.fill: parent
@@ -44,7 +44,7 @@ Item {
                 font.family: Theme.fontFamily; font.pixelSize: 20
                 color: playMa.containsMouse ? Theme.accent : Theme.fg
                 text: SystemState.mediaState === "playing" ? "󰏤" : "󰐊"
-                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
             }
             MouseArea {
                 id: playMa; anchors.fill: parent
@@ -61,7 +61,7 @@ Item {
                 font.family: Theme.fontFamily; font.pixelSize: 16
                 color: nextMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaBarIcon)
                 text: "󰒭"
-                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
             }
             MouseArea {
                 id: nextMa; anchors.fill: parent

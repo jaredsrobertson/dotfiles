@@ -108,7 +108,7 @@ Column {
                 Rectangle {
                     id: trayIcon
                     required property var modelData
-                    width: 36; height: 36; radius: 8
+                    width: 36; height: 36; radius: Config.radiusControl
                     color: trayIconMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
 
                     IconImage {
@@ -129,7 +129,7 @@ Column {
                         visible: trayIconMa.containsMouse
                         color: Theme.bgAlpha(0.92)
                         border.color: Theme.fgAlpha(Config.alphaBorder); border.width: 1
-                        radius: 6
+                        radius: Config.radiusControl
                         width: tooltipText.implicitWidth + 16
                         height: tooltipText.implicitHeight + 8
                         anchors.top: parent.bottom; anchors.topMargin: 4
@@ -141,7 +141,7 @@ Column {
                             anchors.centerIn: parent
                             text: trayIcon.modelData.tooltipTitle || trayIcon.modelData.title || trayIcon.modelData.id || ""
                             color: Theme.fg; font.family: Theme.fontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: Config.textSmall
                         }
                     }
 
@@ -163,7 +163,7 @@ Column {
 
         Text {
             visible: trayRoot.gridItems.length === 0
-            text: "No tray items"; color: Theme.fgAlpha(Config.alphaMeta)
+            text: "No tray items"; color: Theme.fgAlpha(Config.alphaMuted)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
         }
     }
@@ -238,7 +238,7 @@ Column {
                     // Entry row
                     Rectangle {
                         visible: !entryItem.modelData.isSeparator
-                        anchors.fill: parent; radius: 4
+                        anchors.fill: parent; radius: Config.radiusControl
                         color: entryMa.containsMouse && entryItem.modelData.enabled
                             ? Theme.fgAlpha(Config.alphaHover) : "transparent"
                         opacity: entryItem.modelData.enabled ? 1.0 : 0.45
@@ -277,7 +277,7 @@ Column {
                             Text {
                                 visible: entryItem.modelData.hasChildren
                                 text: "󰅂"; color: Theme.fgAlpha(Config.alphaMuted)
-                                font.family: Theme.fontFamily; font.pixelSize: 12
+                                font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }
@@ -307,7 +307,7 @@ Column {
 
         Text {
             visible: opener.children.values.length === 0
-            text: "No menu entries"; color: Theme.fgAlpha(Config.alphaMeta)
+            text: "No menu entries"; color: Theme.fgAlpha(Config.alphaMuted)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
         }
     }

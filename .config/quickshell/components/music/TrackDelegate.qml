@@ -21,7 +21,7 @@ Item {
 
 
     Rectangle {
-        anchors.fill: parent; radius: 4
+        anchors.fill: parent; radius: Config.radiusControl
         color: root.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
             : (root.isHovered ? Theme.fgAlpha(Config.alphaHover) : "transparent")
     }
@@ -32,9 +32,9 @@ Item {
         visible: root.badge !== ""
         anchors.left: parent.left; anchors.leftMargin: 6
         anchors.verticalCenter: parent.verticalCenter
-        width: 22; height: 14; radius: 3
+        width: 22; height: 14; radius: Config.radiusSmall
         color: root.badgeColor; opacity: 0.8
-        Text { anchors.centerIn: parent; text: root.badge; color: "#ffffff"; font.family: Theme.fontFamily; font.pixelSize: 8; font.weight: Font.Bold }
+        Text { anchors.centerIn: parent; text: root.badge; color: Theme.bg; font.family: Theme.fontFamily; font.pixelSize: Config.textBadge; font.weight: Font.Bold }
     }
 
     Column {
@@ -55,7 +55,7 @@ Item {
             visible: root.trackArtist !== ""
             text: root.trackArtist
             color: Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily; font.pixelSize: 11
+            font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
         }
     }
 
@@ -65,7 +65,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: root.trackDuration > 0 ? SystemState.formatTime(root.trackDuration) : ""
         color: Theme.fgAlpha(Config.alphaMeta)
-        font.family: Theme.fontFamily; font.pixelSize: 11
+        font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
     }
 
     // Main click — play
@@ -86,7 +86,7 @@ Item {
             anchors.centerIn: parent; text: "󰐕"
             color: addMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
             font.family: Theme.fontFamily; font.pixelSize: 14
-            Behavior on color { ColorAnimation { duration: 100 } }
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
         }
         MouseArea {
             id: addMa; anchors.fill: parent; hoverEnabled: true

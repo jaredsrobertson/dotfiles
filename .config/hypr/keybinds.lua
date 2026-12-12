@@ -45,28 +45,38 @@ local DIRECTIONS = { "left", "right", "up", "down" }
 section("Apps")
 -- =============================================================================
 bind(MOD .. " + Q",         exec("kitty"),                                        "Terminal")
-bind(MOD .. " + B",         exec("MOZ_APP_REMOTINGNAME=zen-default zen-browser"), "Browser")
-bind(MOD .. " + E",         exec("dolphin"),                                      "File manager")
-bind(MOD .. " + SHIFT + E", exec("kitty -e yazi"),                                "File manager (yazi)")
-bind(MOD .. " + SPACE",     qs("toggleLauncher"),                                 "Launcher")
-bind(MOD .. " + Escape",    qs("openLauncherCommands"),                           "Command palette")
-bind(MOD .. " + A",         exec(S .. "ai-panel.sh"),                             "AI browser panel")
 bind(MOD .. " + grave",     exec(S .. "dropdown-term.sh"),                        "Dropdown terminal")
+bind(MOD .. " + E",         exec("dolphin"),                                      "File manager")
+bind(MOD .. " + SHIFT + E", exec("kitty -e yazi"),                                "Terminal file manager")
+bind(MOD .. " + B",         exec("MOZ_APP_REMOTINGNAME=zen-default zen-browser"), "Browser")
+bind(MOD .. " + A",         exec(S .. "ai-panel.sh"),                             "AI browser")
 bind(MOD .. " + M",         qs("toggleMusic"),                                    "Music panel")
 bind(MOD .. " + SHIFT + M", hl.dsp.workspace.toggle_special("music"),             "Spotify app")
+
+-- =============================================================================
+section("Shell")
+-- =============================================================================
+bind(MOD .. " + SPACE",     qs("toggleLauncher"),       "Launcher")
+bind(MOD .. " + Escape",    qs("openLauncherCommands"), "Command palette")
+bind(MOD .. " + O",         qs("toggleMenu"),           "Control center")
+bind(MOD .. " + SHIFT + V", qs("toggleClipboard"),      "Clipboard history")
+bind(MOD .. " + slash",     qs("toggleKeybinds"),       "Keybind help")
+bind(MOD .. " + SHIFT + O", qs("toggleBarPosition"),    "Flip bar position")
 
 -- =============================================================================
 section("Windows")
 -- =============================================================================
 bind(MOD .. " + C", hl.dsp.window.close(),                      "Close window")
-bind(MOD .. " + V", hl.dsp.window.float({ action = "toggle" }), "Toggle floating")
 bind(MOD .. " + F", hl.dsp.window.fullscreen(),                 "Fullscreen")
+bind(MOD .. " + V", hl.dsp.window.float({ action = "toggle" }), "Toggle floating")
 bind(MOD .. " + P", hl.dsp.window.pseudo(),                     "Pseudotile")
 bind(MOD .. " + J", hl.dsp.layout("togglesplit"),               "Toggle split")
 
 for i, dir in ipairs(DIRECTIONS) do
     bind(MOD .. " + " .. dir, hl.dsp.focus({ direction = dir }),
         i == 1 and "Focus window" or nil, nil, "Super + Arrows")
+end
+for i, dir in ipairs(DIRECTIONS) do
     bind(MOD .. " + SHIFT + " .. dir, hl.dsp.window.swap({ direction = dir }),
         i == 1 and "Swap window" or nil, nil, "Super + Shift + Arrows")
 end
@@ -84,31 +94,35 @@ hl.define_submap("resize", function()
     hl.bind("Return", hl.dsp.submap("reset"))
 end)
 
-bind(MOD .. " + mouse:272", hl.dsp.window.drag(),   "Drag window",   { mouse = true })
-bind(MOD .. " + mouse:273", hl.dsp.window.resize(), "Resize window", { mouse = true })
+-- One overlay row for both mouse binds
+bind(MOD .. " + mouse:272", hl.dsp.window.drag(),   "Drag / resize window", { mouse = true }, "Super + LMB / RMB")
+bind(MOD .. " + mouse:273", hl.dsp.window.resize(), nil,                    { mouse = true })
 
 -- =============================================================================
 section("Groups")
 -- =============================================================================
-bind(MOD .. " + I",            hl.dsp.group.toggle(),                       "Toggle group")
-bind(MOD .. " + SHIFT + I",    hl.dsp.window.move({ out_of_group = true }), "Move out of group")
-bind(MOD .. " + bracketright", hl.dsp.group.next(),                         "Next in group")
-bind(MOD .. " + bracketleft",  hl.dsp.group.prev(),                         "Previous in group")
+bind(MOD .. " + I", hl.dsp.group.toggle(), "Toggle group")
 
 for i, dir in ipairs(DIRECTIONS) do
     bind(MOD .. " + SHIFT + CTRL + " .. dir, hl.dsp.window.move({ into_group = dir }),
         i == 1 and "Move into group" or nil, nil, "Super + Ctrl + Shift + Arrows")
 end
 
+bind(MOD .. " + SHIFT + I",    hl.dsp.window.move({ out_of_group = true }), "Move out of group")
+bind(MOD .. " + bracketright", hl.dsp.group.next(), "Next / previous in group", nil, "Super + [ / ]")
+bind(MOD .. " + bracketleft",  hl.dsp.group.prev())
+
 -- =============================================================================
 section("Workspaces")
 -- =============================================================================
--- i % 10 maps workspace 10 to key 0.
+-- i % 10 maps workspace 10 to key 0. Two loops so each label's row stays
+-- next to its own group in the overlay.
 for i = 1, 10 do
-    local key = i % 10
-    bind(MOD .. " + " .. key, hl.dsp.focus({ workspace = i }),
+    bind(MOD .. " + " .. (i % 10), hl.dsp.focus({ workspace = i }),
         i == 1 and "Switch to workspace" or nil, nil, "Super + 1-0")
-    bind(MOD .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }),
+end
+for i = 1, 10 do
+    bind(MOD .. " + SHIFT + " .. (i % 10), hl.dsp.window.move({ workspace = i }),
         i == 1 and "Move window to workspace" or nil, nil, "Super + Shift + 1-0")
 end
 
@@ -118,14 +132,6 @@ bind(MOD .. " + D",          exec(S .. "empty-workspace.sh"),                   
 bind(MOD .. " + TAB",        exec("qs ipc -c overview call overview toggle"),    "Overview")
 bind(MOD .. " + S",          hl.dsp.workspace.toggle_special("magic"),           "Scratchpad")
 bind(MOD .. " + SHIFT + S",  hl.dsp.window.move({ workspace = "special:magic" }), "Move to scratchpad")
-
--- =============================================================================
-section("Shell")
--- =============================================================================
-bind(MOD .. " + O",         qs("toggleMenu"),        "Control center")
-bind(MOD .. " + SHIFT + O", qs("toggleBarPosition"), "Flip bar position")
-bind(MOD .. " + SHIFT + V", qs("toggleClipboard"),   "Clipboard history")
-bind(MOD .. " + slash",     qs("toggleKeybinds"),    "Keybind help")
 
 -- =============================================================================
 section("Appearance")
@@ -155,22 +161,22 @@ bind(MOD .. " + SHIFT + Q",
     "Exit Hyprland")
 
 -- =============================================================================
-section("Media keys")
+-- Media keys — bound, not listed in the overlay (labelled on the keyboard)
 -- =============================================================================
 local OSD_REPEAT = { locked = true, repeating = true }
 local OSD_ONCE   = { locked = true }
 
-bind("XF86AudioRaiseVolume",  exec(S .. "media_osd.sh vol_up"),      "Volume", OSD_REPEAT, "Vol- / Vol+")
-bind("XF86AudioLowerVolume",  exec(S .. "media_osd.sh vol_down"),    nil,      OSD_REPEAT)
-bind("XF86AudioMute",         exec(S .. "media_osd.sh vol_mute"),    "Mute",   OSD_ONCE,   "Mute")
-bind("XF86AudioMicMute",      exec(S .. "media_osd.sh mic_mute"),    "Mic mute", OSD_ONCE, "Mic")
-bind("XF86MonBrightnessUp",   exec(S .. "media_osd.sh bright_up"),   "Brightness", OSD_REPEAT, "Bri- / Bri+")
-bind("XF86MonBrightnessDown", exec(S .. "media_osd.sh bright_down"), nil,      OSD_REPEAT)
+bind("XF86AudioRaiseVolume",  exec(S .. "media_osd.sh vol_up"),      nil, OSD_REPEAT)
+bind("XF86AudioLowerVolume",  exec(S .. "media_osd.sh vol_down"),    nil, OSD_REPEAT)
+bind("XF86AudioMute",         exec(S .. "media_osd.sh vol_mute"),    nil, OSD_ONCE)
+bind("XF86AudioMicMute",      exec(S .. "media_osd.sh mic_mute"),    nil, OSD_ONCE)
+bind("XF86MonBrightnessUp",   exec(S .. "media_osd.sh bright_up"),   nil, OSD_REPEAT)
+bind("XF86MonBrightnessDown", exec(S .. "media_osd.sh bright_down"), nil, OSD_REPEAT)
 
 -- Through the helper: it knows which player is active (mpv, Spotify client, mopidy)
-bind("XF86AudioPlay",  exec(S .. "mopidy-helper.py toggle"), "Play / pause", OSD_ONCE, "Play")
-bind("XF86AudioPause", exec(S .. "mopidy-helper.py toggle"), nil,            OSD_ONCE)
-bind("XF86AudioNext",  exec(S .. "mopidy-helper.py next"),   "Previous / next track", OSD_ONCE, "Prev / Next")
-bind("XF86AudioPrev",  exec(S .. "mopidy-helper.py prev"),   nil,            OSD_ONCE)
+bind("XF86AudioPlay",  exec(S .. "mopidy-helper.py toggle"), nil, OSD_ONCE)
+bind("XF86AudioPause", exec(S .. "mopidy-helper.py toggle"), nil, OSD_ONCE)
+bind("XF86AudioNext",  exec(S .. "mopidy-helper.py next"),   nil, OSD_ONCE)
+bind("XF86AudioPrev",  exec(S .. "mopidy-helper.py prev"),   nil, OSD_ONCE)
 
 bind("Caps_Lock", exec(S .. "caps_osd.sh"), nil, OSD_ONCE)
