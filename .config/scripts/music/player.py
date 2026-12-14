@@ -52,6 +52,9 @@ class Player:
         self._transfer_until = 0        # after a device switch: trust it, poll fast
         self._links = {}                # track uri -> {"artists": [...], "album": {...}}
         self._routed_uri = ""           # last Spotify track routed into the Music output
+        self._route_try = 0.0           # last routing attempt (retried until the stream exists)
+        self._route_tries = {}          # uri -> failed attempts
+        self._sink_seen = None          # Music sink index the stored volume was applied to
         self.like_error = ""
         self._last = {}
         self._dirty = threading.Event()
@@ -181,11 +184,16 @@ class Player:
         st.setdefault("can_reorder", False)
         st["liked"] = self._liked_state(st)
         st["links"] = st.pop("links", None) or self._links_state(st)
-        st["music_sink"] = volume.music_sink() is not None
-        if (st["music_sink"] and st["source"] == "spotify" and not self.remote
-                and st["uri"] != self._routed_uri):
-            self._routed_uri = st["uri"]
-            threading.Thread(target=volume.route_to_music, daemon=True).start()
+        sink = volume.music_sink()
+        st["music_sink"] = sink is not None
+        if sink is not None and sink != self._sink_seen:
+            self._sink_seen = sink           # new or recreated Music output: give it the music volume
+            threading.Thread(target=volume.set_music_output, args=(self.volume,), daemon=True).start()
+        if (sink is not None and st["source"] == "spotify" and not self.remote
+                and st["uri"] != self._routed_uri and time.time() - self._route_try > 4.5
+                and self._route_tries.get(st["uri"], 0) < 12):
+            self._route_try = time.time()
+            threading.Thread(target=self._route, args=(st["uri"],), daemon=True).start()
         st.pop("context", None)
         dev = st.pop("device", None)
         if self.remote and st["source"] == "spotify" and dev:
@@ -248,6 +256,19 @@ class Player:
     def _target(self):
         """Spotify device to play on: the remote one in use, else this computer."""
         return self.remote["id"] if self.remote else spotify.local_device_id()
+
+    def _route(self, uri):
+        """Route Spotify into the Music output. The track counts as done only
+        once its stream was there (it may not exist yet, e.g. after a PipeWire
+        restart); otherwise retry every 5 s, for up to a minute per track."""
+        if volume.route_to_music("spotify"):
+            self._routed_uri = uri
+            return
+        tries = self._route_tries.get(uri, 0) + 1
+        self._route_tries = {uri: tries}
+        if tries < 12:
+            time.sleep(5)
+            self.touch()
 
     def _pin(self):
         """Spotify client volume to set at play start (this computer only):

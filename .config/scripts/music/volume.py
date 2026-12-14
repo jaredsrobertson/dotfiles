@@ -71,19 +71,23 @@ def music_sink():
     return _sink_cache[1]
 
 
-def route_to_music():
+def route_to_music(app=None):
     """Move Spotify / qs-music streams into the Music output at 100 %.
-    PipeWire remembers the target per app, so this is mostly a one-off."""
+    True when a stream of `app` (any, if None) was found. PipeWire remembers
+    the target per app, so this is mostly a one-off."""
     sink = music_sink()
     if sink is None:
         return False
+    found = False
     for si in _pactl_list("sink-inputs"):
-        if not _app(si):
+        name = _app(si)
+        if not name:
             continue
+        found = found or app is None or name == app
         if si.get("sink") != sink:
             _pactl("move-sink-input", str(si.get("index")), MUSIC_SINK)
         _pactl("set-sink-input-volume", str(si.get("index")), "100%")
-    return True
+    return found
 
 
 def set_music_output(v):
