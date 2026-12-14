@@ -126,7 +126,7 @@ PKGS=(
     tmux atuin direnv git-delta github-cli
     wireplumber pipewire pipewire-pulse pavucontrol easyeffects
     mpv yt-dlp playerctl spotify-launcher cava
-    mako libnotify cliphist wl-clipboard grim slurp satty gpu-screen-recorder
+    libnotify cliphist wl-clipboard grim slurp satty gpu-screen-recorder
     tesseract tesseract-data-eng
     networkmanager nm-connection-editor bluez bluez-utils kdeconnect
     power-profiles-daemon brightnessctl ddcutil i2c-tools upower scx-scheds
@@ -220,8 +220,7 @@ section "User services"
 # Enabled for graphical-session.target. The other session units
 # (quickshell, cliphist@, easyeffects, …) are started by hypr/autostart.lua.
 USER_SERVICES=(
-    awww-daemon mako
-    notification-logger kdeconnect-clipboard-bridge
+    awww-daemon kdeconnect-clipboard-bridge
 )
 systemctl --user daemon-reload 2>/dev/null || true
 for svc in "${USER_SERVICES[@]}"; do

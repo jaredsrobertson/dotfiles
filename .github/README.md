@@ -42,7 +42,7 @@ Root helpers are copied root-owned from `.config/system/`; nothing in `$HOME` ru
 | `.config/systemd/user/` | Session daemons (QuickShell, clipboard, EasyEffects, …) started by autostart.lua |
 | `.config/quickshell/` | Bar, control center, launcher, clipboard, keybinds, themes, music panel |
 | `.config/scripts/` | Glue: power modes, idle, brightness, screenshots, music daemon |
-| `.local/bin/theme-switch` | Theme engine: one JSON in `.config/themes/` → Hyprland, QuickShell, kitty, mako, hyprlock, SDDM, GTK, VSCodium |
+| `.local/bin/theme-switch` | Theme engine: one JSON in `.config/themes/` → Hyprland, QuickShell, kitty, hyprlock, SDDM, GTK, VSCodium |
 | `.config/system/` | Root helpers (installed by bootstrap) |
 | `.claude/` | Claude Code: user CLAUDE.md, settings (permissions, hooks), hooks |
 

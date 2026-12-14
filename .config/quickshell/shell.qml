@@ -10,6 +10,7 @@ import "components/keybinds"
 import "components/clipboard"
 import "components/themes"
 import "components/music"
+import "components/notifications"
 
 ShellRoot {
     property bool barVisible: true
@@ -90,6 +91,7 @@ ShellRoot {
         MusicWindow {}
     }
     Osd { id: osdPopup }
+    NotificationPopups {}
 
     // =========================================================================
     // System Monitors (extracted — all Process/Timer monitoring)
@@ -212,7 +214,6 @@ ShellRoot {
         function refreshBrightness(): void   { monitors.refreshBrightness() }
         function refreshWifi(): void         { monitors.refreshWifi() }
         function refreshPowerProfile(): void { monitors.refreshPowerProfile() }
-        function refreshNotifications(): void{ monitors.refreshNotifications() }
         function refreshPcInfo(): void       { monitors.refreshPcInfo() }
         function refreshBluetooth(): void    { monitors.refreshBluetooth() }
         function refreshAll(): void          { monitors.refreshAll() }

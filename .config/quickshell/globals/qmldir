@@ -6,3 +6,4 @@ singleton ShellBus 1.0 ShellBus.qml
 singleton Music 1.0 Music.qml
 singleton Power 1.0 Power.qml
 singleton Sound 1.0 Sound.qml
+singleton Notifs 1.0 Notifs.qml

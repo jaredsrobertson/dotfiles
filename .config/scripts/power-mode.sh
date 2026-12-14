@@ -67,6 +67,9 @@ apply_system() {
 
 reload_hypr() { hyprctl reload >/dev/null 2>&1; }
 
+# Do-not-disturb flag read by QuickShell (globals/Notifs.qml)
+dnd() { printf '%s\n' "$1" > "${XDG_RUNTIME_DIR:-/tmp}/notifications-dnd"; }
+
 set_mode() {
     local new="$1" old reload=false
     old="$(current_mode)"
@@ -74,7 +77,7 @@ set_mode() {
     # Picking a mode by hand ends Gaming.
     if [[ -e "$GAMING_FILE" ]]; then
         rm -f "$GAMING_FILE" "$PREV_FILE"
-        makoctl mode -r do-not-disturb >/dev/null 2>&1
+        dnd 0
         reload=true
     fi
 
@@ -89,7 +92,7 @@ gaming_on() {
     [[ -e "$GAMING_FILE" ]] && return
     current_mode > "$PREV_FILE"
     touch "$GAMING_FILE"
-    makoctl mode -a do-not-disturb >/dev/null 2>&1
+    dnd 1
     write_mode max
     apply_system max
     reload_hypr
@@ -101,7 +104,7 @@ gaming_off() {
     prev="$(head -n1 "$PREV_FILE" 2>/dev/null)"
     case "$prev" in low|balanced|max) ;; *) prev=balanced ;; esac
     rm -f "$GAMING_FILE" "$PREV_FILE"
-    makoctl mode -r do-not-disturb >/dev/null 2>&1
+    dnd 0
     write_mode "$prev"
     apply_system "$prev"
     reload_hypr

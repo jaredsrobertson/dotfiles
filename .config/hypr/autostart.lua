@@ -10,8 +10,9 @@
 -- the journal (journalctl --user -u <unit>), stopped with the session
 -- (PartOf=graphical-session.target). Started explicitly below, after the
 -- environment import, so they see the same env as Hyprland's children, with
--- or without uwsm. (awww, mako, notification-logger and the KDE Connect
--- bridge are also enabled by bootstrap; starting them again is a no-op.)
+-- or without uwsm. (awww and the KDE Connect bridge are also enabled by
+-- bootstrap; starting them again is a no-op.) Notifications are QuickShell's
+-- own server (globals/Notifs.qml).
 -- =============================================================================
 
 local HOME = os.getenv("HOME")
@@ -20,7 +21,7 @@ local app  = require("session").app
 
 local UNITS = table.concat({
     "quickshell", "quickshell-overview",
-    "mako", "notification-logger", "kdeconnect-clipboard-bridge",
+    "kdeconnect-clipboard-bridge",
     "hypridle", "hyprpolkitagent",
     "cliphist@text", "cliphist@image",
     "easyeffects", "cachy-update-tray",

@@ -149,7 +149,6 @@ Item {
     function refreshBrightness()   { fetchBrightness.running = true }
     function refreshWifi()         { fetchWifiInfo.running = true }
     function refreshPowerProfile() { fetchPowerProfile.running = true }
-    function refreshNotifications(){ notificationsFile.reload() }
     function refreshPcInfo()       { fetchPcInfo.running = true }
     function refreshBluetooth()    { fetchBtState.running = true }
 
@@ -243,24 +242,6 @@ Item {
             onStreamFinished: { SystemState.btPowered = text.includes("Powered: yes"); }
         }
         onExited: function(ec) { if (ec !== 0) SystemState.btPowered = false; }
-    }
-
-    // =========================================================================
-    // Notifications
-    // =========================================================================
-
-    // notification-logger.py writes its JSON atomically (tmp + rename). FileView
-    // watches the file and its directory, so a rename-replace or first creation
-    // fires fileChanged -> reload. (System tray is native: SystemTray service.)
-    // A failed parse keeps the previous value rather than blanking the UI.
-    FileView {
-        id: notificationsFile
-        path: "/tmp/notification-history.json"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: { try { SystemState.notifications = JSON.parse(text()).slice(-25).reverse(); } catch (e) {} }
-        onLoadFailed: SystemState.notifications = []
     }
 
     // =========================================================================

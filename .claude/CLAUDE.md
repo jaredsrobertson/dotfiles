@@ -14,10 +14,10 @@ Jared. Self-taught dev: Python, JS/TS, React, Firebase, Linux. Terse replies: no
 - Bare repo: `git --git-dir=$HOME/.dotfiles --work-tree=$HOME` (fish function `dotfiles`). Public on GitHub (jaredsrobertson/dotfiles): never commit secrets, tokens, Wi-Fi UUIDs.
 - Untracked files are hidden (`status.showUntrackedFiles no`): add new files explicitly.
 - Layout: `.config/hypr/*.lua` (hosts/ per machine), `.config/quickshell/` (shell.qml, globals/, components/), `.config/scripts/`, `.local/bin/theme-switch`, `.config/system/` (root helpers, installed by bootstrap.sh to /usr/local/bin), `bootstrap.sh`.
-- Theme: `theme-switch` writes generated files (ignored): hypr/theme/colors.lua, kitty current-theme.conf, mako config, resolved-colors.json (QuickShell `globals/Theme.qml` reads it live). Edit the generator, not the output.
+- Theme: `theme-switch` writes generated files (ignored): hypr/theme/colors.lua, kitty current-theme.conf, resolved-colors.json (QuickShell `globals/Theme.qml` reads it live). Edit the generator, not the output.
 - Hyprland reloads on any edit to a required .lua file. Check with `hyprctl configerrors`.
 - QuickShell reloads on save. Runs as user unit `quickshell` (`systemctl --user restart quickshell`, logs `journalctl --user -u quickshell`). QML in subdirectories must import globals with the right number of `../`.
-- Session daemons are user units started by `hypr/autostart.lua` (quickshell, quickshell-overview, cliphist@text/@image, easyeffects, cachy-update-tray, hypridle, hyprpolkitagent, awww-daemon, mako, notification-logger, kdeconnect-clipboard-bridge). GUI apps launch through `uwsm app --` when `DOTFILES_UWSM=1` (hypr/session.lua).
+- Session daemons are user units started by `hypr/autostart.lua` (quickshell, quickshell-overview, cliphist@text/@image, easyeffects, cachy-update-tray, hypridle, hyprpolkitagent, awww-daemon, kdeconnect-clipboard-bridge). Notifications: QuickShell server `globals/Notifs.qml` (no mako). GUI apps launch through `uwsm app --` when `DOTFILES_UWSM=1` (hypr/session.lua).
 - Project notes for this setup live in the claude.ai project "cachy-hyprland-dotfiles".
 
 ## Testing instructions for me

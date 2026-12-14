@@ -96,8 +96,6 @@ QtObject {
         todayYear = now.getFullYear();
     }
 
-    // --- Notification History (populated by SystemMonitors from notification-logger.py output) ---
-    property var notifications: []
 
     // --- Media (pushed by the music daemon through globals/Music.qml) ---
     property string mediaState: "stopped"    // "playing" / "paused" / "stopped"

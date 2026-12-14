@@ -10,16 +10,12 @@ Column {
     spacing: 0
 
     // --- Toggle state ---
-    property bool dndEnabled: false
     property string transparencyMode: "solid"
     property string wallpaperMode: "solid"
     property bool notifsExpanded: false
 
     // Transparency + wallpaper modes come from watched state files (below),
-    // so hotkey changes show up here too.
-    Component.onCompleted: {
-        fetchDnd.running = true;
-    }
+    // so hotkey changes show up here too. DND + history come from Notifs.
 
     function nextTransparency(mode) {
         // Same cycle as transparency-toggle.sh
@@ -77,14 +73,11 @@ Column {
 
         ToggleChip {
             cellWidth: toggleGrid.cellW
-            active: allRoot.dndEnabled
-            icon: allRoot.dndEnabled ? "󰂛" : "󰂚"
+            active: Notifs.dnd
+            icon: Notifs.dnd ? "󰂛" : "󰂚"
             label: "DND"
-            sublabel: allRoot.dndEnabled ? "Muted" : "Off"
-            onClicked: {
-                toggleDndProcess.command = ["makoctl", "mode", "-t", "do-not-disturb"];
-                toggleDndProcess.running = true;
-            }
+            sublabel: Notifs.dnd ? "Muted" : "Off"
+            onClicked: Notifs.setDnd(!Notifs.dnd)
         }
 
         ToggleChip {
@@ -210,7 +203,7 @@ Column {
 
     CollapsibleHeader {
         label: "󰂚  Notifications"
-        trailing: SystemState.notifications.length.toString()
+        trailing: Notifs.history.length.toString()
         expanded: allRoot.notifsExpanded
         onToggled: allRoot.notifsExpanded = !allRoot.notifsExpanded
     }
@@ -221,11 +214,11 @@ Column {
         clip: true
 
         Repeater {
-            model: Math.min(SystemState.notifications.length, 5)
+            model: Math.min(Notifs.history.length, 5)
 
             Rectangle {
                 id: notifDelegate
-                property var notif: SystemState.notifications[index]
+                property var notif: Notifs.history[index]
                 width: allRoot.width; height: notifCol.implicitHeight + 10; radius: Config.radiusControl
                 color: "transparent"
 
@@ -273,7 +266,7 @@ Column {
         }
 
         Text {
-            visible: SystemState.notifications.length === 0
+            visible: Notifs.history.length === 0
             text: "No recent notifications"
             color: Theme.fgAlpha(Config.alphaMuted)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
@@ -284,11 +277,6 @@ Column {
     // State Fetch Processes
     // =========================================================================
 
-    Process {
-        id: fetchDnd; command: ["makoctl", "mode"]
-        stdout: StdioCollector { onStreamFinished: { allRoot.dndEnabled = text.trim().includes("do-not-disturb"); } }
-    }
-    Process { id: toggleDndProcess; onExited: function(ec) { if (ec === 0) allRoot.dndEnabled = !allRoot.dndEnabled; } }
 
 
     // Mode files: watched, so the chips follow hotkeys and theme-switch too.

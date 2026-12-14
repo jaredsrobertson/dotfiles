@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Screenshot handler — captures, copies to clipboard, notifies via mako
+# Screenshot handler — captures, copies to clipboard, notifies (QuickShell popup)
 # Click notification to open in satty for editing
 # Usage:
 #   screenshot.sh region   — select area
