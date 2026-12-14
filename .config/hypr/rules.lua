@@ -99,9 +99,9 @@ hl.window_rule({
 })
 
 hl.window_rule({
-    name      = "agent-term",
-    match     = { class = "^(agent)$" },
-    workspace = "special:agent silent",
+    name      = "tmux-term",
+    match     = { class = "^(tmux)$" },
+    workspace = "special:tmux silent",
     float     = true,
     size      = { 1900, 1170 },
     center    = true,
@@ -124,7 +124,7 @@ hl.window_rule({
     name   = "music-window",
     match  = { title = "^(Music - Quickshell)$" },
     float  = true,
-    size   = { 1200, 800 },
+    size   = { 1440, 900 },
     center = true,
 })
 

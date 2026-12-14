@@ -176,8 +176,8 @@ PanelWindow {
 
     Rectangle {
         id: panel
-        width: Config.menuWidthOverlay
-        height: parent.height * 0.75
+        width: Math.min(Config.overlayWidth, parent.width - Config.overlayMargin)
+        height: Math.min(Config.overlayHeight, parent.height - Config.overlayMargin)
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)

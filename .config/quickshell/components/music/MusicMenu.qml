@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import "../../globals"
 
-// Music panel overlay (SUPER+M): MusicPlayer in a 1200px, 75%-height panel.
+// Music panel overlay (SUPER+M): MusicPlayer in the shared 1440x900 overlay box.
 // The window button in the player moves it into MusicWindow instead.
 PanelWindow {
     id: root
@@ -20,8 +20,8 @@ PanelWindow {
 
     Rectangle {
         id: panel
-        width: Config.menuWidthOverlay
-        height: parent.height * 0.75
+        width: Math.min(Config.overlayWidth, parent.width - Config.overlayMargin)
+        height: Math.min(Config.overlayHeight, parent.height - Config.overlayMargin)
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)

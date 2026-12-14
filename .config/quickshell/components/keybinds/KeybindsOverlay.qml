@@ -14,9 +14,10 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
     // --- Data ---
+    readonly property int columnCount: 3
+    readonly property int columnGap: 32
     property var _entries: []
-    property var _leftColumn: []
-    property var _rightColumn: []
+    property var _columns: []          // columnCount arrays of entries
     property string query: ""
 
     onVisibleChanged: {
@@ -30,43 +31,56 @@ PanelWindow {
 
     onQueryChanged: applyFilter()
 
+    // Row heights — keep in sync with KeybindColumn.
+    function _h(e) { return e.kind === "section" ? 30 : 28 }
+
     function applyFilter() {
+        let n = columnCount;
         let q = query.toLowerCase();
 
         // Filtering: flat list of matches, split evenly.
         if (q !== "") {
-            let hits = [];
-            for (let i = 0; i < _entries.length; i++) {
-                let e = _entries[i];
-                if (e.kind !== "keybind") continue;
-                if (e.action.toLowerCase().includes(q) || e.combo.toLowerCase().includes(q))
-                    hits.push(e);
-            }
-            let mid = Math.ceil(hits.length / 2);
-            _leftColumn = hits.slice(0, mid);
-            _rightColumn = hits.slice(mid);
+            let hits = _entries.filter(e => e.kind === "keybind"
+                && (e.action.toLowerCase().includes(q) || e.combo.toLowerCase().includes(q)));
+            let per = Math.ceil(hits.length / n);
+            let cols = [];
+            for (let c = 0; c < n; c++) cols.push(hits.slice(c * per, (c + 1) * per));
+            _columns = cols;
             return;
         }
 
-        // Unfiltered: never split a section across columns. Break at the
-        // section boundary that best balances column height (header 30px,
-        // row 28px — keep in sync with KeybindColumn).
-        let total = 0;
-        let starts = [];
+        // Unfiltered: never split a section across columns. Try every way to
+        // cut at section boundaries into n columns and keep the one whose
+        // tallest column is shortest (few sections, so brute force is cheap).
+        let starts = [];               // entry index where each section starts
+        let offset = [0];              // offset[i] = height of entries [0, i)
         for (let i = 0; i < _entries.length; i++) {
-            let isSection = _entries[i].kind === "section";
-            if (isSection) starts.push({ index: i, before: total });
-            total += isSection ? 30 : 28;
+            if (_entries[i].kind === "section" && i > 0) starts.push(i);
+            offset.push(offset[i] + _h(_entries[i]));
         }
-        let split = Math.ceil(_entries.length / 2);
-        let best = Infinity;
-        for (let k = 0; k < starts.length; k++) {
-            if (starts[k].index === 0) continue;
-            let d = Math.abs(starts[k].before - total / 2);
-            if (d < best) { best = d; split = starts[k].index; }
+        let end = _entries.length;
+        let best = null, bestMax = Infinity;
+        function search(from, picked) {
+            if (picked.length === n - 1) {
+                let cuts = [0].concat(picked, [end]);
+                let tallest = 0;
+                for (let c = 0; c < n; c++)
+                    tallest = Math.max(tallest, offset[cuts[c + 1]] - offset[cuts[c]]);
+                if (tallest < bestMax) { bestMax = tallest; best = cuts; }
+                return;
+            }
+            for (let k = from; k < starts.length; k++)
+                search(k + 1, picked.concat([starts[k]]));
         }
-        _leftColumn = _entries.slice(0, split);
-        _rightColumn = _entries.slice(split);
+        search(0, []);
+        if (!best) {                   // fewer sections than columns
+            let per = Math.ceil(end / n);
+            best = [];
+            for (let c = 0; c <= n; c++) best.push(Math.min(c * per, end));
+        }
+        let cols = [];
+        for (let c = 0; c < n; c++) cols.push(_entries.slice(best[c], best[c + 1]));
+        _columns = cols;
     }
 
     // --- Live binds via parse-keybinds.py (hyprctl binds -j) ---
@@ -110,15 +124,15 @@ PanelWindow {
     }
 
     // =========================================================================
-    // Panel — centered, 75% of screen. Content fills the top; footer row has
-    // the filter (left) and hints (centered). Sized so all binds fit without
-    // scrolling at 2560x1600 @1.33 (see keybinds.lua section order).
+    // Panel — centered, shared overlay box (Config.overlayWidth/Height).
+    // Content fills the top in columnCount columns; footer row has the filter
+    // (left) and hints (centered). Order = keybinds.lua section order.
     // =========================================================================
 
     Rectangle {
         id: panel
-        width: Config.menuWidthOverlay
-        height: parent.height * 0.75
+        width: Math.min(Config.overlayWidth, parent.width - Config.overlayMargin)
+        height: Math.min(Config.overlayHeight, parent.height - Config.overlayMargin)
         anchors.centerIn: parent
         color: Theme.bgAlpha(Config.menuOpacity)
         border.color: Theme.fgAlpha(Config.alphaBorder)
@@ -178,30 +192,29 @@ PanelWindow {
             }
         }
 
-        // --- Two-column scrollable area (KeybindColumn x2) ---
+        // --- Column area (KeybindColumn x columnCount) ---
         Flickable {
             id: flick
             anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: searchBar.top
             anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
-            contentHeight: Math.max(leftCol.implicitHeight, rightCol.implicitHeight)
+            contentHeight: colRow.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
             Row {
+                id: colRow
                 width: parent.width
-                spacing: 32
+                spacing: root.columnGap
 
-                KeybindColumn {
-                    id: leftCol
-                    width: (parent.width - 32) / 2
-                    entries: root._leftColumn
-                }
+                Repeater {
+                    model: root._columns.length
 
-                KeybindColumn {
-                    id: rightCol
-                    width: (parent.width - 32) / 2
-                    entries: root._rightColumn
+                    KeybindColumn {
+                        required property int index
+                        width: (colRow.width - root.columnGap * (root.columnCount - 1)) / root.columnCount
+                        entries: root._columns[index]
+                    }
                 }
             }
         }

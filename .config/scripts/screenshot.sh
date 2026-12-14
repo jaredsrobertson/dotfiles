@@ -5,6 +5,10 @@
 #   screenshot.sh region   — select area
 #   screenshot.sh screen   — full screen
 
+# A second press while the region picker is open cancels it (no stacked
+# overlays).
+if pkill -x slurp; then exit 0; fi
+
 SCREENSHOT_DIR="$HOME/Pictures/Screenshots"
 mkdir -p "$SCREENSHOT_DIR"
 FILENAME="Screenshot_$(date '+%Y-%m-%d_%H-%M-%S').png"

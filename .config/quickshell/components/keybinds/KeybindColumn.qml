@@ -2,8 +2,8 @@ import QtQuick
 import "../../globals"
 
 // One column of the keybinds overlay. Renders section headers + keybind rows
-// from an array of {kind, action, combo}. Used twice (left/right) by
-// KeybindsOverlay, replacing two verbatim-duplicated delegates.
+// from an array of {kind, action, combo}. KeybindsOverlay repeats it once
+// per column.
 Column {
     id: col
     property var entries: []

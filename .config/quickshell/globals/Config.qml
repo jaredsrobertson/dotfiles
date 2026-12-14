@@ -23,7 +23,11 @@ QtObject {
     readonly property int menuWidthNarrow: 340    // Launcher, compact panels
     readonly property int menuWidthMedium: 480    // Unified menu, clipboard text
     readonly property int menuWidthWide: 720      // Music menu, full overlays
-    readonly property int menuWidthOverlay: 1200  // Keybinds, clipboard (images)
+    // Large overlays (keybinds, clipboard, music): same box as the boot
+    // terminal (rules.lua), shrunk to fit smaller screens (overlayMargin).
+    readonly property int overlayWidth: 1440
+    readonly property int overlayHeight: 900
+    readonly property int overlayMargin: 48
 
     // Legacy alias (components referencing menuWidth get medium by default)
     readonly property int menuWidth: menuWidthMedium

@@ -132,7 +132,7 @@ PKGS=(
     power-profiles-daemon brightnessctl ddcutil i2c-tools upower scx-scheds
     inotify-tools solaar
     papirus-icon-theme adw-gtk3 qt6ct kvantum
-    dolphin zen-browser-bin vscodium-bin
+    dolphin zen-browser-bin vscodium
     python-pillow python-dbus python-gobject
     sddm
 )

@@ -9,8 +9,8 @@
 # class ^(<name>)$ places it on special:<name> silently; this script only
 # launches it once and toggles the workspace.
 #
-#   dropdown  SUPER+grave    plain shell
-#   agent     SUPER+SHIFT+A  tmux session "agent" (Claude Code lives here)
+#   dropdown  SUPER+grave  plain shell
+#   tmux      SUPER+Z      tmux session "scratch" (persists; Claude Code etc.)
 # =============================================================================
 
 NAME="${1:?usage: scratch-term.sh <name> [command...]}"

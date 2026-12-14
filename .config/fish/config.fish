@@ -68,6 +68,11 @@ command -q direnv; and direnv hook fish | source
 command -q atuin; and atuin init fish --disable-up-arrow | source
 
 # --- Greeting ---
+# Inside tmux the image logo can't be drawn: use fastfetch's text Tux.
 function fish_greeting
-    fastfetch
+    if set -q TMUX
+        fastfetch --logo linux --logo-type builtin
+    else
+        fastfetch
+    end
 end
