@@ -63,12 +63,24 @@ detect_backend() {
 
 BACKEND="$(detect_backend)"
 
+# --- Backlight device (brightnessctl) -------------------------------------------
+# Hybrid laptops expose two: the GPU driving the panel (intel_backlight /
+# amdgpu_bl*) and a dead one from the other GPU (nvidia_0). brightnessctl's
+# default pick is whichever it lists first, so prefer the iGPU's when present.
+# One device (Discrete mode, desktops) -> no -d, brightnessctl's default.
+BL=()
+if [[ "$BACKEND" == "brightnessctl" ]]; then
+    for _bl in /sys/class/backlight/intel_backlight /sys/class/backlight/amdgpu_bl*; do
+        [[ -e "$_bl" ]] && { BL=(-d "${_bl##*/}"); break; }
+    done
+fi
+
 # --- get ----------------------------------------------------------------------
 get_pct() {
     case "$BACKEND" in
         brightnessctl)
             # -m machine-readable: name,class,current,percent,max
-            brightnessctl -m 2>/dev/null | awk -F, '{print $4}' | tr -d '%'
+            brightnessctl "${BL[@]}" -m 2>/dev/null | awk -F, '{print $4}' | tr -d '%'
             ;;
         ddcutil)
             # "VCP 10 C <cur> <max>"
@@ -83,7 +95,7 @@ set_pct() {
     (( pct < 1 )) && pct=1
     (( pct > 100 )) && pct=100
     case "$BACKEND" in
-        brightnessctl) brightnessctl set "${pct}%" >/dev/null 2>&1 || true ;;
+        brightnessctl) brightnessctl "${BL[@]}" set "${pct}%" >/dev/null 2>&1 || true ;;
         ddcutil)       ddcutil setvcp "$DDC_VCP" "$pct" >/dev/null 2>&1 || true ;;
         none)          : ;;
     esac
@@ -109,7 +121,7 @@ case "$CMD" in
         sign="+"; [[ "$CMD" == "down" ]] && sign="-"
         if [[ "$BACKEND" == "brightnessctl" ]]; then
             # -m set prints the device line after the change: one call, no re-read
-            brightnessctl -m set "${STEP}%${sign}" 2>/dev/null \
+            brightnessctl "${BL[@]}" -m set "${STEP}%${sign}" 2>/dev/null \
                 | awk -F, '{gsub("%","",$4); print $4}' || true
         else
             cur="$(get_pct)"; cur="${cur:-50}"
@@ -121,7 +133,7 @@ case "$CMD" in
     dim)
         [[ "$BACKEND" == "none" ]] && exit 0
         if [[ "$BACKEND" == "brightnessctl" ]]; then
-            brightnessctl -s set 10% >/dev/null 2>&1 || true
+            brightnessctl "${BL[@]}" -s set 10% >/dev/null 2>&1 || true
         else
             mkdir -p "$STATE_DIR"
             get_pct > "$DIM_SAVE"
@@ -131,7 +143,7 @@ case "$CMD" in
     restore)
         [[ "$BACKEND" == "none" ]] && exit 0
         if [[ "$BACKEND" == "brightnessctl" ]]; then
-            brightnessctl -r >/dev/null 2>&1 || true
+            brightnessctl "${BL[@]}" -r >/dev/null 2>&1 || true
         else
             if [[ -f "$DIM_SAVE" ]]; then
                 set_pct "$(cat "$DIM_SAVE")"

@@ -1,17 +1,21 @@
 -- =============================================================================
--- Host: laptop  (Intel + Nvidia RTX 4070 Laptop, internal eDP-1)
+-- Host: laptop  (Intel + Nvidia RTX 4070 Laptop, internal eDP-1/eDP-2)
 --
 -- Selected at RUNTIME by hyprland.lua via chassis/battery detection.
 -- =============================================================================
 
--- GPU pick (AQ_DRM_DEVICES). The BIOS/Vantage MUX decides which GPU drives
--- the panel, and Windows can flip it, so the mode is detected every launch:
---   Hybrid   -> Intel + NVIDIA visible -> "intel:nvidia" (render on Intel,
---               dGPU sleeps; NVIDIA kept for its external ports)
---   Discrete -> NVIDIA only            -> "nvidia"
--- Card numbers shuffle between boots (no early KMS), so look them up in sysfs.
+-- GPU pick. The BIOS/Vantage MUX decides which GPU drives the panel, and
+-- Windows can flip it, so the mode is detected every launch from sysfs:
+--   Discrete -> NVIDIA only. AQ_DRM_DEVICES = nvidia.
+--   Hybrid   -> Intel drives the panel; NVIDIA owns HDMI/DP. Any GPU listed in
+--               AQ_DRM_DEVICES is held open by Hyprland and never sleeps, so
+--               NVIDIA is added only if an external display is plugged in at
+--               login (plugging one in later needs a re-login). Firefox/Zen
+--               VA-API is pinned to Intel's render node (MOZ_DRM_DEVICE) so the
+--               video decoder doesn't open and wake NVIDIA.
+-- Card numbers shuffle between boots (no early KMS), so look them up.
 -- /dev/dri/cardN form only: AQ_DRM_DEVICES splits on ':', by-path names break.
--- Same logic as sddm-theme/greeter-hyprland.lua.
+-- Same detection as sddm-theme/greeter-hyprland.lua.
 do
     local function readLine(path)
         local f = io.open(path, "r")
@@ -21,33 +25,61 @@ do
         return line
     end
 
-    local intel, nvidia
-    for n = 0, 15 do
-        local vendor = readLine("/sys/class/drm/card" .. n .. "/device/vendor")
-        if vendor == "0x8086" and not intel then
-            intel = "/dev/dri/card" .. n
-        elseif vendor == "0x10de" and not nvidia then
-            nvidia = "/dev/dri/card" .. n
+    -- first node of each vendor among /sys/class/drm/<prefix><n>
+    local function findNodes(prefix, from)
+        local intel, nvidia
+        for n = from, from + 15 do
+            local vendor = readLine("/sys/class/drm/" .. prefix .. n .. "/device/vendor")
+            if vendor == "0x8086" and not intel then
+                intel = n
+            elseif vendor == "0x10de" and not nvidia then
+                nvidia = n
+            end
         end
+        return intel, nvidia
     end
 
+    local function externalConnected(card)
+        for _, conn in ipairs({ "HDMI-A-1", "HDMI-A-2", "DP-1", "DP-2", "DP-3", "DP-4" }) do
+            if readLine("/sys/class/drm/card" .. card .. "-" .. conn .. "/status") == "connected" then
+                return true
+            end
+        end
+        return false
+    end
+
+    local intel, nvidia = findNodes("card", 0)
+
     if intel and nvidia then
-        hl.env("AQ_DRM_DEVICES", intel .. ":" .. nvidia)
+        local devices = "/dev/dri/card" .. intel
+        if externalConnected(nvidia) then
+            devices = devices .. ":/dev/dri/card" .. nvidia
+        end
+        hl.env("AQ_DRM_DEVICES", devices)
+
+        local intelRender = findNodes("renderD", 128)
+        if intelRender then
+            hl.env("MOZ_DRM_DEVICE", "/dev/dri/renderD" .. intelRender, true)
+        end
     elseif nvidia or intel then
-        hl.env("AQ_DRM_DEVICES", nvidia or intel)
+        hl.env("AQ_DRM_DEVICES", "/dev/dri/card" .. (nvidia or intel))
     end
 end
 
 -- Internal panel — `preferred` reads the panel's best advertised mode from
 -- EDID. Scale is a user preference, so it stays explicit.
-hl.monitor({
-    output   = "eDP-1",
-    -- `highrr` = highest refresh at the best resolution. Plain `preferred`
-    -- picks the EDID preferred-mode flag, which on this panel is 60Hz.
-    mode     = "highrr",
-    position = "auto",
-    scale    = 1.33,
-})
+-- The connector name depends on the MUX: eDP-1 on NVIDIA (Discrete), eDP-2 on
+-- Intel (Hybrid). Same panel, so the same rule for both.
+for _, output in ipairs({ "eDP-1", "eDP-2" }) do
+    hl.monitor({
+        output   = output,
+        -- `highrr` = highest refresh at the best resolution. Plain `preferred`
+        -- picks the EDID preferred-mode flag, which on this panel is 60Hz.
+        mode     = "highrr",
+        position = "auto",
+        scale    = 1.33,
+    })
+end
 
 -- Wildcard fallback for any external display (dock/HDMI/DP)
 hl.monitor({
