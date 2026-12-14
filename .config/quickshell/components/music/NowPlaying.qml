@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Widgets
 import "../../globals"
 import "../controls"
 
@@ -19,7 +20,10 @@ Item {
     signal toggleDetach()
 
     readonly property bool wide: width > 460
-    readonly property real visHeight: wide ? 84 : 28
+    readonly property bool ring: Music.visStyle === "ring"
+    // Strip visualizer under the cover; the ring style draws around the cover instead
+    readonly property real visHeight: ring ? 0 : (wide ? 84 : 28)
+    readonly property bool visRunning: active && SystemState.mediaState === "playing" && !SystemState.mediaLoading
     readonly property real ctrlWidth: wide ? Math.min(width, 560) : width
     // Everything but the cover, top to bottom (header, gaps, rows, device button).
     readonly property real fixedHeight: header.height + Config.gapBlock
@@ -73,27 +77,20 @@ Item {
     component HeaderBtn: Rectangle {
         id: hb
         property string icon: ""
-        property string label: ""
+        property string tip: ""
+        property string tipAlign: "start"
         property bool lit: false
         signal clicked()
-        width: hbRow.implicitWidth + 16; height: 28; radius: 14
+        width: 32; height: 28; radius: 14
         color: hbMa.containsMouse || lit ? Theme.fgAlpha(Config.alphaTrack) : "transparent"
         Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-        Row {
-            id: hbRow; anchors.centerIn: parent; spacing: 5
-            Text {
-                text: hb.icon; anchors.verticalCenter: parent.verticalCenter
-                color: hb.lit || hbMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: 14
-            }
-            Text {
-                visible: hb.label !== "" && hbMa.containsMouse
-                text: hb.label; anchors.verticalCenter: parent.verticalCenter
-                color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
-            }
+        Text {
+            anchors.centerIn: parent; text: hb.icon
+            color: hb.lit || hbMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
+            font.family: Theme.fontFamily; font.pixelSize: 14
         }
         MouseArea { id: hbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: hb.clicked() }
+        Tooltip { text: hb.tip; shown: hbMa.containsMouse; side: "below"; align: hb.tipAlign }
     }
 
     // --- Header: focus, window, collapse ---
@@ -105,95 +102,115 @@ Item {
             spacing: 4
             HeaderBtn {
                 icon: Music.focusMode ? "󰊔" : "󰊓"
-                label: Music.focusMode ? "Exit focus" : "Focus"
+                tip: Music.focusMode ? "Exit focus  (Ctrl F)" : "Focus  (Ctrl F)"
                 lit: Music.focusMode
                 onClicked: root.toggleFocus()
             }
             HeaderBtn {
                 icon: root.detached ? "󰘕" : "󰏌"
-                label: root.detached ? "Back to overlay" : "Open as window"
+                tip: root.detached ? "Back to overlay" : "Open as window"
                 onClicked: root.toggleDetach()
             }
         }
         HeaderBtn {
             anchors.right: parent.right
             visible: root.canCollapse && !Music.focusMode
-            icon: "󰅁"; label: "Collapse"
+            icon: "󰅁"; tip: "Collapse"; tipAlign: "end"
             onClicked: root.collapse()
         }
     }
 
-    // --- Cover ---
-    Rectangle {
+    // --- Cover (round inside the spectrum ring when the ring style is on) ---
+    Item {
         id: art
         anchors.top: header.bottom
         anchors.topMargin: Config.gapBlock + Math.max(0,
             (root.height - header.height - Config.gapBlock - deviceBtn.height - Config.gapBlock - root.blockHeight) / 2)
         anchors.horizontalCenter: parent.horizontalCenter
-        width: root.artSize; height: width; radius: Config.radiusCard
-        color: Theme.fgAlpha(Config.alphaTrack); clip: true
+        width: root.artSize; height: width
 
-        Image {
-            id: albumArt; anchors.fill: parent
-            source: SystemState.mediaArtUrl || ""
-            sourceSize.width: 640; sourceSize.height: 640
-            fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true
-            opacity: status === Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Config.animNormal } }
+        Visualizer {
+            anchors.fill: parent
+            visible: root.ring
+            style: "ring"
+            ringInner: cover.width / 2
+            running: root.ring && root.visRunning
+            onClicked: Music.cycleVis()
         }
 
-        Column {
-            anchors.centerIn: parent; spacing: 4
-            visible: albumArt.status !== Image.Ready && !SystemState.mediaLoading
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: Music.source === "yt" ? "󰗃" : "󰎈"
-                color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: 64
+        // ClippingRectangle: clips the image to the rounded corners / circle
+        ClippingRectangle {
+            id: cover
+            anchors.centerIn: parent
+            width: root.ring ? parent.width * 0.66 : parent.width; height: width
+            radius: root.ring ? width / 2 : Config.radiusCard
+            color: Theme.fgAlpha(Config.alphaTrack)
+            Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+
+            Image {
+                id: albumArt; anchors.fill: parent
+                source: SystemState.mediaArtUrl || ""
+                sourceSize.width: 640; sourceSize.height: 640
+                fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true
+                opacity: status === Image.Ready ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Config.animNormal } }
             }
-        }
 
-        // Loading veil
-        Rectangle {
-            anchors.fill: parent; radius: parent.radius
-            visible: SystemState.mediaLoading
-            color: Theme.bgAlpha(0.6)
-            Text {
-                anchors.centerIn: parent
-                text: "Loading…"; color: Theme.accent
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
-                SequentialAnimation on opacity {
-                    running: SystemState.mediaLoading; loops: Animation.Infinite
-                    NumberAnimation { from: 1.0; to: 0.35; duration: 600; easing.type: Easing.InOutQuad }
-                    NumberAnimation { from: 0.35; to: 1.0; duration: 600; easing.type: Easing.InOutQuad }
+            Column {
+                anchors.centerIn: parent; spacing: 4
+                visible: albumArt.status !== Image.Ready && !SystemState.mediaLoading
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: Music.source === "yt" ? "󰗃" : "󰎈"
+                    color: Theme.fgAlpha(Config.alphaMuted)
+                    font.family: Theme.fontFamily; font.pixelSize: 64
                 }
             }
-        }
 
-        // Source badge
-        Rectangle {
-            anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 10
-            visible: Music.source !== "" && !SystemState.mediaLoading
-            width: srcText.implicitWidth + 14; height: 20; radius: 10
-            color: Theme.bgAlpha(0.75)
-            Text {
-                id: srcText; anchors.centerIn: parent
-                text: Music.source === "yt" ? "󰗃 YouTube" : "󰓇 Spotify"
-                color: Music.source === "yt" ? Theme.red : Theme.green
-                font.family: Theme.fontFamily; font.pixelSize: Config.textBadge; font.weight: Font.DemiBold
+            // Loading veil
+            Rectangle {
+                anchors.fill: parent; radius: parent.radius
+                visible: SystemState.mediaLoading
+                color: Theme.bgAlpha(0.6)
+                Text {
+                    anchors.centerIn: parent
+                    text: "Loading…"; color: Theme.accent
+                    font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
+                    SequentialAnimation on opacity {
+                        running: SystemState.mediaLoading; loops: Animation.Infinite
+                        NumberAnimation { from: 1.0; to: 0.35; duration: 600; easing.type: Easing.InOutQuad }
+                        NumberAnimation { from: 0.35; to: 1.0; duration: 600; easing.type: Easing.InOutQuad }
+                    }
+                }
+            }
+
+            // Source badge
+            Rectangle {
+                anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 10
+                visible: Music.source !== "" && !SystemState.mediaLoading && !root.ring
+                width: srcText.implicitWidth + 14; height: 20; radius: 10
+                color: Theme.bgAlpha(0.75)
+                Text {
+                    id: srcText; anchors.centerIn: parent
+                    text: Music.source === "yt" ? "󰗃 YouTube" : "󰓇 Spotify"
+                    color: Music.source === "yt" ? Theme.red : Theme.green
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textBadge; font.weight: Font.DemiBold
+                }
             }
         }
     }
 
-    // --- Visualizer ---
+    // --- Visualizer strip (click to change style) ---
     Visualizer {
         id: vis
-        anchors.top: art.bottom; anchors.topMargin: Config.gapItem
+        anchors.top: art.bottom; anchors.topMargin: root.ring ? 0 : Config.gapItem
         anchors.horizontalCenter: parent.horizontalCenter
         width: root.wide ? parent.width : root.artSize
         height: root.visHeight
+        visible: !root.ring
         spacing: root.wide ? 3 : 2
-        running: root.active && SystemState.mediaState === "playing" && !SystemState.mediaLoading
+        running: !root.ring && root.visRunning
+        onClicked: Music.cycleVis()
     }
 
     // --- Track info + like ---
@@ -239,18 +256,35 @@ Item {
                 }
             }
         }
-        Text {
-            width: parent.width; elide: Text.ElideRight; maximumLineCount: 1
-            horizontalAlignment: root.wide ? Text.AlignHCenter : Text.AlignLeft
-            text: {
-                if (root.idle) return root.resumeHint ? "󰐊 resumes " + root.resumeHint : "Pick something on the right";
+        // Artists and album: links to their pages when known (Spotify)
+        LinkLine {
+            id: subLine
+            width: parent.width
+            center: root.wide
+            color: Theme.fgAlpha(root.idle ? Config.alphaMuted : Config.alphaSecondary)
+            parts: {
+                if (root.idle) return [{ text: root.resumeHint ? "󰐊 resumes " + root.resumeHint : "Pick something on the right" }];
+                let L = Music.links, out = [];
+                if (L && L.artists && L.artists.length) {
+                    L.artists.forEach((a, i) => {
+                        if (i) out.push({ text: ", " });
+                        out.push({ text: a.name, href: "artist|" + a.uri + "|" + a.name });
+                    });
+                    if (L.album && L.album.uri) {
+                        out.push({ text: " — " });
+                        out.push({ text: L.album.name, href: "album|" + L.album.uri + "|" + L.album.name });
+                    }
+                    return out;
+                }
                 let p = [];
                 if (SystemState.mediaArtist) p.push(SystemState.mediaArtist);
                 if (SystemState.mediaAlbum) p.push(SystemState.mediaAlbum);
-                return p.join(" — ");
+                return [{ text: p.join(" — ") }];
             }
-            color: Theme.fgAlpha(root.idle ? Config.alphaMuted : Config.alphaSecondary)
-            font.family: Theme.fontFamily; font.pixelSize: Config.textSmall + 1
+            onActivated: function(href) {
+                let f = href.split("|");
+                Music.openPage(f[0], f[1], f.slice(2).join("|"));
+            }
         }
     }
 

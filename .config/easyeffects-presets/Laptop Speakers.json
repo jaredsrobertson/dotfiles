@@ -1,6 +1,10 @@
 {
     "output": {
-        "blocklist": [],
+        "blocklist": [
+            "qs-music",
+            "spotify",
+            "Spotify"
+        ],
         "filter#0": {
             "bypass": false,
             "input-gain": 0.0,

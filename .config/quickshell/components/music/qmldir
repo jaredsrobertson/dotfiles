@@ -9,3 +9,4 @@ Visualizer 1.0 Visualizer.qml
 TrackDelegate 1.0 TrackDelegate.qml
 TrackList 1.0 TrackList.qml
 SpotifyBrowser 1.0 SpotifyBrowser.qml
+ResultsList 1.0 ResultsList.qml

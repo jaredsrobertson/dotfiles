@@ -10,6 +10,8 @@ follow, a command) or, for a remote device, on a slow poll; it is pushed to
 QuickShell as an event. Each new track that plays is logged to history.
 """
 
+import json
+import os
 import random
 import subprocess
 import sys
@@ -21,6 +23,7 @@ from . import history, lyrics, mpv as mpvmod, spotify, volume, youtube
 REMOTE_POLL_PLAYING = 3        # seconds
 REMOTE_POLL_PAUSED = 15
 TRANSFER_GRACE = 8             # seconds Spotify's API may still report the old device
+PREFS_FILE = os.path.expanduser("~/.local/state/music/prefs.json")
 LOADING_TIMEOUT = 20
 
 
@@ -47,6 +50,8 @@ class Player:
         self._spotify_queue = []        # uris of the last Spotify queue sent to the panel
         self._liked = {}                # track uri -> bool (None while asking)
         self._transfer_until = 0        # after a device switch: trust it, poll fast
+        self._links = {}                # track uri -> {"artists": [...], "album": {...}}
+        self._routed_uri = ""           # last Spotify track routed into the Music output
         self.like_error = ""
         self._last = {}
         self._dirty = threading.Event()
@@ -175,6 +180,12 @@ class Player:
         st["loading"] = bool(st.get("loading") or self._loading)
         st.setdefault("can_reorder", False)
         st["liked"] = self._liked_state(st)
+        st["links"] = st.pop("links", None) or self._links_state(st)
+        st["music_sink"] = volume.music_sink() is not None
+        if (st["music_sink"] and st["source"] == "spotify" and not self.remote
+                and st["uri"] != self._routed_uri):
+            self._routed_uri = st["uri"]
+            threading.Thread(target=volume.route_to_music, daemon=True).start()
         st.pop("context", None)
         dev = st.pop("device", None)
         if self.remote and st["source"] == "spotify" and dev:
@@ -194,6 +205,23 @@ class Player:
             self._liked[uri] = None
             threading.Thread(target=self._ask_liked, args=(uri,), daemon=True).start()
         return self._liked[uri]
+
+    def _links_state(self, st):
+        """Artists + album (with URIs) of a Spotify track; fetched once per track."""
+        uri = st.get("uri") or ""
+        if st.get("source") != "spotify" or not uri.startswith("spotify:track:"):
+            return None
+        if uri not in self._links:
+            self._links[uri] = None
+            threading.Thread(target=self._ask_links, args=(uri,), daemon=True).start()
+        return self._links[uri]
+
+    def _ask_links(self, uri):
+        try:
+            self._links[uri] = spotify.track_links(uri)
+        except spotify.SpotifyError:
+            return
+        self.touch()
 
     def _ask_liked(self, uri):
         try:
@@ -222,7 +250,11 @@ class Player:
         return self.remote["id"] if self.remote else spotify.local_device_id()
 
     def _pin(self):
-        return None if self.remote else self.volume
+        """Spotify client volume to set at play start (this computer only):
+        100 into the Music output, else the music volume itself."""
+        if self.remote:
+            return None
+        return 100 if volume.music_sink() is not None else self.volume
 
     def _current_uri(self):
         """What is playing right now (not the last pushed status, which can lag)."""
@@ -266,7 +298,7 @@ class Player:
                 raise ValueError(f"not a YouTube uri: {uri}")
             self._pause_spotify()
             self._start_loading()
-            self.mpv.play(vid, self.volume)
+            self.mpv.play(vid, self.volume, volume.music_sink() is not None)
         else:
             self.mpv.kill()
             self._start_loading()
@@ -290,6 +322,13 @@ class Player:
                 except spotify.SpotifyError:
                     pass
         self._guard(go)
+        self.touch()
+
+    def play_uris(self, uris, index=0):
+        """A list of tracks from one of them (artist top songs)."""
+        self.mpv.kill()
+        self._start_loading()
+        self._guard(lambda: spotify.play_uris(uris, index, self._target(), self._pin()))
         self.touch()
 
     def toggle(self):
@@ -372,9 +411,12 @@ class Player:
         else:
             self.volume = v
             volume.save(v)
-            if self.mpv.active():
-                self.mpv.set("volume", v)
-            volume.set_spotify_stream(v)      # keep the local client level in step
+            if volume.music_sink() is not None and volume.set_music_output(v):
+                pass                          # players stay at 100 inside the Music output
+            else:
+                if self.mpv.active():
+                    self.mpv.set("volume", v)
+                volume.set_spotify_stream(v)  # keep the local client level in step
         self.touch()
 
     # ── commands: queue ──────────────────────────────────────────────────
@@ -405,7 +447,7 @@ class Player:
             if not self.mpv.active():
                 self._pause_spotify()
                 self._start_loading()
-            self.mpv.append(vid, self.volume)
+            self.mpv.append(vid, self.volume, volume.music_sink() is not None)
         else:
             self._guard(lambda: spotify.queue_add(uri, self._target()))
         self.touch()
@@ -479,6 +521,22 @@ class Player:
         self.touch()
 
     # ── commands: browse ─────────────────────────────────────────────────
+
+    def prefs(self):
+        try:
+            with open(PREFS_FILE) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def set_pref(self, key, value):
+        p = self.prefs()
+        p[key] = value
+        os.makedirs(os.path.dirname(PREFS_FILE), exist_ok=True)
+        with open(PREFS_FILE + ".tmp", "w") as f:
+            json.dump(p, f)
+        os.replace(PREFS_FILE + ".tmp", PREFS_FILE)
+        return p
 
     def recent(self, source=None, limit=200):
         return self.history.items(source or None, int(limit))

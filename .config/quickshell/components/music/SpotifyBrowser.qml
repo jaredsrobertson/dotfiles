@@ -1,8 +1,12 @@
 import QtQuick
+import Quickshell.Widgets
 import "../../globals"
+import "../controls"
 
-// Spotify tab: playlists -> playlist tracks, or search results.
-// Keyboard: activeListView() / activateCurrent() are driven by MusicMenu.
+// Spotify tab. Views: "list" (your playlists, or search results while the
+// box has text), "tracks" (an open playlist), "artist" (top songs + albums,
+// singles, EPs), "album" (tracklist). MusicPlayer owns the view stack and the
+// models; this draws them. Keyboard: activeListView() / activateCurrent().
 Item {
     id: root
     clip: true
@@ -12,10 +16,13 @@ Item {
     property var trackModel
     property var searchModel                     // rows with kind: track | artist | album | playlist
     property var filterModel                     // open playlist, filtered
+    property var pageModel                       // artist / album page rows (ResultsList)
+    property var pageInfo: ({})                  // { name, image, subtitle, artistUri, artistName }
+    property bool pageLoading: false
     property string filterQuery: ""
     property bool filtering: false
     property string searchQuery: ""
-    property string playlistView: "list"         // "list" | "tracks"
+    property string playlistView: "list"         // "list" | "tracks" | "artist" | "album"
     property string selectedName: ""
     property int trackTotal: 0
     property bool loadingPlaylists: false
@@ -25,8 +32,13 @@ Item {
     property string error: ""
     property bool selectionVisible: false
 
-    signal playTrack(string uri)                     // single track (search)
-    signal playContextUri(string uri)                // album / artist from search
+    signal searchPlay(int index)                     // search row: song plays, others play directly
+    signal searchOpen(int index)                     // search row: artist / album / playlist page
+    signal searchQueue(int index)
+    signal pagePlay(int index)                       // artist / album page row
+    signal pageOpen(int index)
+    signal pageQueue(int index)
+    signal openArtist(string uri, string name)       // album header artist link
     signal playInPlaylist(string uri, int position)  // track inside the open playlist
     signal queueTrack(string uri)
     signal openPlaylist(string uri, string name, int total)
@@ -36,35 +48,32 @@ Item {
 
     readonly property bool inSearch: playlistView === "list" && searchQuery.length >= 2
     readonly property bool inFilter: playlistView === "tracks" && filterQuery.length > 0
+    readonly property bool inPage: playlistView === "artist" || playlistView === "album"
+    readonly property bool hasHeader: playlistView !== "list"
 
     function activeListView() {
         if (inSearch) return searchList;
+        if (inPage) return pageList;
         if (inFilter) return filterList;
         return playlistView === "tracks" ? trackList : playlistList;
     }
 
-    function activateResult(row, queue) {
-        if (row.kind === "track") { if (queue) queueTrack(row.uri); else playTrack(row.uri); }
-        else if (queue) return;                       // Spotify queues tracks only
-        else if (row.kind === "playlist") openPlaylist(row.uri, row.name, row.total || 0);
-        else playContextUri(row.uri);                 // album / artist: play it
-    }
-
     function activateCurrent(queue) {
         let lv = activeListView();
+        if (lv === searchList || lv === pageList) { lv.activateCurrent(queue); return; }
         if (lv.currentIndex < 0 || lv.currentIndex >= lv.count) return;
         let row = lv.model.get(lv.currentIndex);
         if (lv === playlistList) { if (!queue) openPlaylist(row.uri, row.name, row.total); return; }
-        if (lv === searchList) { activateResult(row, queue); return; }
         if (queue) queueTrack(row.uri);
         else playInPlaylist(row.uri, row.position);
     }
 
     function scrollToNowPlaying() {
-        for (let i = 0; i < trackModel.count; i++) {
-            if (trackModel.get(i).uri === SystemState.mediaUri) {
-                trackList.currentIndex = i;
-                trackList.positionViewAtIndex(i, ListView.Center);
+        let lv = inPage ? pageList : trackList;
+        for (let i = 0; i < lv.count; i++) {
+            if (lv.model.get(i).uri === SystemState.mediaUri) {
+                lv.currentIndex = i;
+                lv.positionViewAtIndex(i, ListView.Center);
                 return;
             }
         }
@@ -75,13 +84,14 @@ Item {
         id: header
         anchors.top: parent.top
         width: parent.width
-        height: root.playlistView === "tracks" && !root.inSearch ? 40 : (statusLine.text !== "" ? 26 : 0)
+        height: root.hasHeader ? (root.inPage ? 52 : 40) : (statusLine.text !== "" ? 26 : 0)
         visible: height > 0
 
         Row {
             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+            anchors.right: chips.left; anchors.rightMargin: 8
             spacing: 8
-            visible: root.playlistView === "tracks" && !root.inSearch
+            visible: root.hasHeader
 
             Rectangle {
                 width: 28; height: 28; radius: 14
@@ -91,22 +101,49 @@ Item {
                 // Signal, not assignment: writing playlistView here would break
                 // the binding MusicMenu owns.
                 MouseArea { id: backMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.backToList() }
+                Tooltip { text: "Back  (Esc)"; shown: backMa.containsMouse; side: "below"; align: "start" }
+            }
+            // Page image: round for artists
+            ClippingRectangle {
+                visible: root.inPage
+                width: 44; height: 44
+                anchors.verticalCenter: parent.verticalCenter
+                radius: root.playlistView === "artist" ? 22 : Config.radiusCard
+                color: Theme.fgAlpha(Config.alphaTrack)
+                Image {
+                    anchors.fill: parent; source: root.pageInfo.image || ""
+                    sourceSize.width: 88; sourceSize.height: 88
+                    fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: true
+                }
             }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 36 - (root.inPage ? 52 : 0)
                 Text {
-                    text: root.selectedName; color: Theme.fg
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
-                    width: Math.min(implicitWidth, root.width - 270); elide: Text.ElideRight
+                    text: root.inPage ? (root.pageInfo.name || "") : root.selectedName; color: Theme.fg
+                    font.family: Theme.fontFamily; font.pixelSize: root.inPage ? 16 : Config.menuTextSize; font.weight: Font.DemiBold
+                    width: parent.width; elide: Text.ElideRight
                 }
-                Text {
-                    text: {
+                LinkLine {
+                    id: pageSub
+                    width: parent.width
+                    color: Theme.fgAlpha(Config.alphaMeta); pixelSize: Config.textMeta
+                    readonly property string plain: {
                         if (root.inFilter) return root.filtering ? "Filtering…"
                             : (root.filterModel.count === 0 ? "No matches" : "");
+                        if (root.inPage) return root.pageLoading ? "Loading…" : (root.pageInfo.subtitle || "");
                         return root.loadingTracks && root.trackModel.count === 0 ? "Loading…" : root.trackTotal + " tracks";
                     }
-                    visible: text !== ""
-                    color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
+                    // Album pages: "%ARTIST%" in the subtitle becomes a link to the artist
+                    parts: {
+                        let i = plain.indexOf("%ARTIST%");
+                        if (i < 0 || !root.pageInfo.artistUri) return [{ text: plain }];
+                        return [{ text: plain.slice(0, i) },
+                                { text: root.pageInfo.artistName || "", href: "artist" },
+                                { text: plain.slice(i + 8) }];
+                    }
+                    visible: plain !== ""
+                    onActivated: root.openArtist(root.pageInfo.artistUri, root.pageInfo.artistName)
                 }
             }
         }
@@ -115,7 +152,7 @@ Item {
         Text {
             id: statusLine
             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-            visible: root.playlistView === "list" || root.inSearch
+            visible: !root.hasHeader
             text: {
                 if (root.error) return root.error;
                 if (root.inSearch) return root.searching ? "Searching…"
@@ -129,9 +166,10 @@ Item {
         }
 
         Row {
+            id: chips
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            visible: root.playlistView === "tracks" && !root.inSearch
+            visible: root.hasHeader
 
             Repeater {
                 model: [
@@ -141,7 +179,7 @@ Item {
                 ]
                 Rectangle {
                     required property var modelData
-                    visible: modelData.act !== "now" || SystemState.mediaUri !== ""
+                    visible: modelData.act !== "now" || (SystemState.mediaUri !== "" && root.playlistView !== "artist")
                     width: chipRow.implicitWidth + 16; height: 26; radius: 13
                     color: modelData.act === "play" ? (chipMa.containsMouse ? Theme.accent : Theme.accentAlpha(0.85))
                          : (chipMa.containsMouse ? Theme.fgAlpha(Config.alphaTrack) : Theme.fgAlpha(Config.alphaHover))
@@ -311,111 +349,30 @@ Item {
             }
         }
 
-        // --- Search results: songs, artists, albums, playlists ---
-        ListView {
+        // --- Search: one ranked list ---
+        ResultsList {
             id: searchList
             anchors.fill: parent
             visible: root.inSearch
             model: root.searchModel
-            spacing: 1; clip: true; interactive: false
-            boundsBehavior: Flickable.StopAtBounds
+            selectionVisible: root.selectionVisible
+            onPlayRow: function(i) { root.searchPlay(i) }
+            onOpenRow: function(i) { root.searchOpen(i) }
+            onQueueRow: function(i) { root.searchQueue(i) }
+        }
 
-            section.property: "kind"
-            section.delegate: Item {
-                required property string section
-                width: ListView.view.width; height: 30
-                Text {
-                    anchors.left: parent.left; anchors.leftMargin: 6; anchors.bottom: parent.bottom; anchors.bottomMargin: 4
-                    text: ({ track: "Songs", artist: "Artists", album: "Albums", playlist: "Playlists" })[parent.section] || ""
-                    color: Theme.fgAlpha(Config.alphaMeta)
-                    font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; font.weight: Font.DemiBold
-                }
-            }
-
-            delegate: Item {
-                id: res
-                required property int index
-                required property var model
-                width: ListView.view.width
-                height: 46
-                property bool selected: root.selectionVisible && ListView.isCurrentItem
-
-                TrackDelegate {
-                    anchors.fill: parent
-                    visible: res.model.kind === "track"
-                    trackName: res.model.name; trackArtist: res.model.artist
-                    trackUri: res.model.uri; image: res.model.image
-                    meta: res.model.duration > 0 ? SystemState.formatTime(res.model.duration) : ""
-                    selected: res.selected
-                    onPlayTrack: { res.ListView.view.currentIndex = res.index; root.playTrack(res.model.uri) }
-                    onQueueTrack: root.queueTrack(res.model.uri)
-                }
-
-                // Artist / album / playlist row
-                Item {
-                    anchors.fill: parent
-                    visible: res.model.kind !== "track"
-                    Rectangle {
-                        anchors.fill: parent; radius: Config.radiusControl
-                        color: res.selected ? Theme.fgAlpha(Config.alphaTrack)
-                             : rMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-                        border.color: res.selected ? Theme.accentAlpha(0.5) : "transparent"; border.width: 1
-                        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-                    }
-                    Rectangle {
-                        id: rCover
-                        anchors.left: parent.left; anchors.leftMargin: 6
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 34; height: 34; clip: true
-                        radius: res.model.kind === "artist" ? 17 : Config.radiusCard
-                        color: Theme.fgAlpha(Config.alphaTrack)
-                        Image {
-                            id: rImg; anchors.fill: parent
-                            source: res.model.image || ""
-                            sourceSize.width: 68; sourceSize.height: 68
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true; cache: true; smooth: true
-                            visible: status === Image.Ready
-                        }
-                        Text {
-                            anchors.centerIn: parent; visible: !rImg.visible
-                            text: res.model.kind === "artist" ? "󰠃" : res.model.kind === "album" ? "󰀥" : "󰲸"
-                            color: Theme.fgAlpha(Config.alphaMuted)
-                            font.family: Theme.fontFamily; font.pixelSize: 15
-                        }
-                    }
-                    Column {
-                        anchors.left: rCover.right; anchors.leftMargin: 10
-                        anchors.right: rAct.left; anchors.rightMargin: 6
-                        anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                        Text {
-                            width: parent.width; elide: Text.ElideRight
-                            text: res.model.name
-                            color: rMa.containsMouse || res.selected ? Theme.accent : Theme.fg
-                            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                        }
-                        Text {
-                            width: parent.width; elide: Text.ElideRight
-                            text: res.model.subtitle
-                            color: Theme.fgAlpha(Config.alphaMeta)
-                            font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
-                        }
-                    }
-                    Text {
-                        id: rAct
-                        anchors.right: parent.right; anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: res.model.kind === "playlist" ? "󰅂" : "󰐊"
-                        visible: rMa.containsMouse || res.selected
-                        color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 15
-                    }
-                    MouseArea {
-                        id: rMa; anchors.fill: parent; hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: { res.ListView.view.currentIndex = res.index; root.activateResult(res.model, false) }
-                    }
-                }
-            }
+        // --- Artist page (Popular / Albums, singles & EPs) and album page ---
+        ResultsList {
+            id: pageList
+            anchors.fill: parent
+            visible: root.inPage
+            model: root.pageModel
+            sectioned: root.playlistView === "artist"
+            numbered: root.playlistView === "album"
+            selectionVisible: root.selectionVisible
+            onPlayRow: function(i) { root.pagePlay(i) }
+            onOpenRow: function(i) { root.pageOpen(i) }
+            onQueueRow: function(i) { root.pageQueue(i) }
         }
     }
 }

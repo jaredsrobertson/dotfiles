@@ -20,6 +20,7 @@ Secrets: ~/.local/state/spotify-connect/auth.json (mode 600, never in dotfiles).
 
 import configparser
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 import os
 import socket
@@ -291,44 +292,223 @@ def playlist_tracks(uri, offset=0, limit=50):
             "has_more": offset + limit < total}
 
 
-def _search_raw(query, limit):
-    status, data = reader_api("GET", "search", q=query,
-                              type="track,artist,album,playlist", limit=limit)
+def _search_raw(query, types, limit):
+    status, data = reader_api("GET", "search", q=query, type=types, limit=limit)
     if status == 400 and limit > 10:          # app capped at 10 per type
-        return _search_raw(query, 10)
+        return _search_raw(query, types, 10)
     return _check(status, data, "Spotify search")
 
 
+def _norm(text):
+    """Lowercase, no punctuation, no version noise ("Remastered 2011", "Live")."""
+    text = (text or "").lower()
+    text = re.sub(r"\s+-\s+.*(remaster|version|mix|edit|live|mono|stereo).*$", "", text)
+    text = re.sub(r"\s*[\(\[][^\)\]]*(remaster|version|live|mono|stereo|deluxe|edition)[^\)\]]*[\)\]]", "", text)
+    return re.sub(r"[^\w\s]", "", text).strip()
+
+
+def _release_tag(album):
+    kind = album.get("album_type") or ""
+    if kind == "single":
+        return "EP" if (album.get("total_tracks") or 1) >= 4 else "Single"
+    return {"album": "Album", "compilation": "Compilation"}.get(kind, "Album")
+
+
+def _year(album):
+    return (album.get("release_date") or "")[:4]
+
+
+def format_release(al):
+    """Album / single / EP row for lists."""
+    artists = ", ".join(x.get("name", "") for x in al.get("artists") or [])
+    tag = _release_tag(al)
+    return {"kind": "album", "name": al.get("name") or "", "uri": al.get("uri") or "",
+            "tag": tag, "subtitle": " · ".join(x for x in (artists, _year(al)) if x),
+            "image": _image(al.get("images")), "artist": artists, "album": "",
+            "duration": 0, "source": "spotify", "total": al.get("total_tracks") or 0,
+            "position": 0, "popularity": 0}
+
+
+def _track_row(t, position=0):
+    return {**format_track(t, position), "kind": "track", "tag": "", "subtitle": "",
+            "total": 0, "popularity": t.get("popularity") or 0}
+
+
+def _match(query, name):
+    """How well a result name matches the query: 0..100."""
+    q, n = _norm(query), _norm(name)
+    if not q or not n:
+        return 0
+    if n == q:
+        return 100
+    if n.startswith(q):
+        return 75
+    words = q.split()
+    if all(w in n.split() for w in words):
+        return 60
+    if all(w in n for w in words):
+        return 45
+    return 15
+
+
 def search(query):
-    """Songs, artists, albums, playlists: one request, sections in that order."""
-    data = _search_raw(query, 20)
-    out = []
-    for t in (data.get("tracks") or {}).get("items") or []:
-        if t and t.get("uri"):
-            out.append({**format_track(t), "kind": "track", "subtitle": "", "total": 0})
-    for a in ((data.get("artists") or {}).get("items") or [])[:6]:
-        if a and a.get("uri"):
-            out.append({"kind": "artist", "name": a.get("name") or "", "uri": a["uri"],
-                        "subtitle": "Artist", "image": _image(a.get("images")),
-                        "artist": "", "album": "", "duration": 0, "source": "spotify",
-                        "total": 0})
-    for al in ((data.get("albums") or {}).get("items") or [])[:8]:
-        if al and al.get("uri"):
-            artists = ", ".join(x.get("name", "") for x in al.get("artists") or [])
-            year = (al.get("release_date") or "")[:4]
-            out.append({"kind": "album", "name": al.get("name") or "", "uri": al["uri"],
-                        "subtitle": " · ".join(x for x in ("Album", artists, year) if x),
-                        "image": _image(al.get("images")), "artist": artists,
-                        "album": "", "duration": 0, "source": "spotify", "total": 0})
-    for p in ((data.get("playlists") or {}).get("items") or [])[:8]:
-        if p and p.get("uri"):
-            owner = (p.get("owner") or {}).get("display_name") or ""
-            total = (p.get("tracks") or p.get("items") or {}).get("total", 0)
-            out.append({"kind": "playlist", "name": p.get("name") or "", "uri": p["uri"],
-                        "subtitle": "Playlist" + (f" · by {owner}" if owner else ""),
-                        "image": _image(p.get("images")), "artist": "", "album": "",
-                        "duration": 0, "source": "spotify", "total": total})
-    return out
+    """One list, best first: songs, artists, albums/singles/EPs and playlists
+    ranked together by name match, Spotify popularity and Spotify's own order."""
+    data = _search_raw(query, "track,artist,album,playlist", 20)
+    scored = []
+
+    def add(row, name, rank, count, popularity, kind_bonus=0, extra_text=""):
+        match = max(_match(query, name), _match(query, f"{name} {extra_text}") - 15)
+        order = 15 * (1 - rank / max(count, 1))          # Spotify's order within its type
+        scored.append((match + 0.45 * popularity + order + kind_bonus, row))
+
+    tracks = [t for t in (data.get("tracks") or {}).get("items") or [] if t and t.get("uri")]
+    for i, t in enumerate(tracks):
+        add(_track_row(t), t.get("name"), i, len(tracks), t.get("popularity") or 0,
+            extra_text=" ".join(a.get("name", "") for a in t.get("artists") or []))
+    artists = [a for a in (data.get("artists") or {}).get("items") or [] if a and a.get("uri")]
+    for i, a in enumerate(artists):
+        row = {"kind": "artist", "name": a.get("name") or "", "uri": a["uri"], "tag": "Artist",
+               "subtitle": "", "image": _image(a.get("images")), "artist": "", "album": "",
+               "duration": 0, "source": "spotify", "total": 0, "position": 0,
+               "popularity": a.get("popularity") or 0}
+        exact = _match(query, a.get("name")) == 100
+        add(row, a.get("name"), i, len(artists), a.get("popularity") or 0, 15 if exact else -5)
+    albums = [al for al in (data.get("albums") or {}).get("items") or [] if al and al.get("uri")]
+    for i, al in enumerate(albums):
+        # Search albums carry no popularity: borrow a middle value, Spotify's order decides
+        add(format_release(al), al.get("name"), i, len(albums), 40,
+            extra_text=" ".join(x.get("name", "") for x in al.get("artists") or []))
+    playlists = [p for p in (data.get("playlists") or {}).get("items") or [] if p and p.get("uri")]
+    for i, p in enumerate(playlists):
+        owner = (p.get("owner") or {}).get("display_name") or ""
+        row = {"kind": "playlist", "name": p.get("name") or "", "uri": p["uri"], "tag": "Playlist",
+               "subtitle": f"by {owner}" if owner else "", "image": _image(p.get("images")),
+               "artist": "", "album": "", "duration": 0, "source": "spotify",
+               "total": (p.get("tracks") or p.get("items") or {}).get("total", 0),
+               "position": 0, "popularity": 0}
+        add(row, p.get("name"), i, len(playlists), 25, -10)
+    scored.sort(key=lambda x: -x[0])
+    return [row for _, row in scored]
+
+
+# ── artist and album pages ───────────────────────────────────────────────
+
+_page_cache = {}                # uri -> (time, data)
+PAGE_TTL = 600
+
+
+def _cached(uri, build):
+    with _all_lock:
+        hit = _page_cache.get(uri)
+        if hit and time.time() - hit[0] < PAGE_TTL:
+            return hit[1]
+    data = build()
+    with _all_lock:
+        _page_cache[uri] = (time.time(), data)
+    return data
+
+
+def _top_tracks(aid, name):
+    """Top 20: Spotify's top tracks (max 10) merged with an artist-filtered search
+    (features included), one entry per song, ordered by popularity."""
+    found = []
+    status, data = reader_api("GET", f"artists/{aid}/top-tracks", market="from_token")
+    if status != 200:
+        status, data = reader_api("GET", f"artists/{aid}/top-tracks", market="US")
+    if status == 200:
+        found += data.get("tracks") or []
+    offset = 0
+    while offset < 75:
+        status, data = reader_api("GET", "search", q=f'artist:"{name}"', type="track",
+                                  limit=50, offset=offset)
+        items = (data.get("tracks") or {}).get("items") or [] if status == 200 else []
+        found += [t for t in items if t]
+        if len(items) < 20:
+            break
+        offset += len(items)
+    best = {}
+    for t in found:
+        if not t.get("uri") or not any(a.get("id") == aid for a in t.get("artists") or []):
+            continue
+        key = _norm(t.get("name"))
+        if key not in best or (t.get("popularity") or 0) > (best[key].get("popularity") or 0):
+            best[key] = t
+    top = sorted(best.values(), key=lambda t: -(t.get("popularity") or 0))[:20]
+    return [_track_row(t, i) for i, t in enumerate(top)]
+
+
+def _releases(aid):
+    """Albums, singles, EPs (no compilations or appears-on), newest first, deduplicated."""
+    out, seen, path, query = [], set(), f"artists/{aid}/albums", {"include_groups": "album,single", "limit": 50}
+    for _ in range(4):
+        data = _check(*reader_api("GET", path, **query), "Artist releases")
+        for al in data.get("items") or []:
+            if not al or not al.get("uri"):
+                continue
+            key = (_norm(al.get("name")), _release_tag(al))
+            if key in seen:                       # same release, other market
+                continue
+            seen.add(key)
+            out.append(al)
+        path, query = data.get("next"), {}
+        if not path:
+            break
+    out.sort(key=lambda al: al.get("release_date") or "", reverse=True)
+    return [format_release(al) for al in out]
+
+
+def artist_page(uri):
+    aid = uri.rsplit(":", 1)[-1]
+
+    def build():
+        a = _check(*reader_api("GET", f"artists/{aid}"), "Artist")
+        return {
+            "artist": {"name": a.get("name") or "", "uri": uri,
+                       "image": _image(a.get("images"), 160)},
+            "tracks": _top_tracks(aid, a.get("name") or ""),
+            "releases": _releases(aid),
+        }
+    return _cached(uri, build)
+
+
+def album_page(uri):
+    aid = uri.rsplit(":", 1)[-1]
+
+    def build():
+        al = _check(*reader_api("GET", f"albums/{aid}"), "Album")
+        image = _image(al.get("images"))
+        items = list((al.get("tracks") or {}).get("items") or [])
+        nxt = (al.get("tracks") or {}).get("next")
+        while nxt:
+            page = _check(*reader_api("GET", nxt), "Album tracks")
+            items += page.get("items") or []
+            nxt = page.get("next")
+        tracks = []
+        for i, t in enumerate(x for x in items if x and x.get("uri")):
+            row = _track_row({**t, "album": {"name": al.get("name"), "images": al.get("images")}}, i)
+            row["image"] = image
+            tracks.append(row)
+        artists = al.get("artists") or []
+        return {
+            "album": {"name": al.get("name") or "", "uri": uri, "tag": _release_tag(al),
+                      "artist": ", ".join(x.get("name", "") for x in artists),
+                      "artist_uri": (artists[0].get("uri") if artists else "") or "",
+                      "year": _year(al), "image": _image(al.get("images"), 160),
+                      "total": len(tracks)},
+            "tracks": tracks,
+        }
+    return _cached(uri, build)
+
+
+def track_links(uri):
+    """Artists and album of a track, for clickable names under the cover."""
+    tid = uri.rsplit(":", 1)[-1]
+    t = _check(*reader_api("GET", f"tracks/{tid}"), "Track")
+    album = t.get("album") or {}
+    return {"artists": [{"name": a.get("name", ""), "uri": a.get("uri", "")}
+                        for a in t.get("artists") or [] if a.get("uri")],
+            "album": {"name": album.get("name", ""), "uri": album.get("uri", "")}}
 
 
 # ── whole playlist (for filtering) ───────────────────────────────────────
@@ -593,6 +773,9 @@ def remote_state():
         "repeat": repeat != "off", "single": repeat == "track",
         "source": "spotify",
         "context": (data.get("context") or {}).get("uri") or "",
+        "links": {"artists": [{"name": a.get("name", ""), "uri": a.get("uri", "")}
+                              for a in item.get("artists") or [] if a.get("uri")],
+                  "album": {"name": album.get("name", ""), "uri": album.get("uri", "")}},
         "device": {"id": dev.get("id") or "", "name": dev.get("name") or "",
                    "type": dev.get("type") or "",
                    "local": dev.get("type") == "Computer" and (
@@ -627,6 +810,10 @@ def play_context(context_uri, device_id, track_uri=None, index=0, volume=None):
             raise
         # Track URI not found in the context (relinked track): use the index.
         play({"context_uri": context_uri, "offset": {"position": index}}, device_id, volume)
+
+
+def play_uris(uris, index, device_id, volume=None):
+    play({"uris": list(uris)[:100], "offset": {"position": int(index)}}, device_id, volume)
 
 
 def control(action, device_id, **query):

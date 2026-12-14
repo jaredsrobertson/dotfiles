@@ -108,7 +108,7 @@ class Mpv:
 
     # ── control ──────────────────────────────────────────────────────────
 
-    def play(self, vid, volume):
+    def play(self, vid, volume, music_sink=False):
         self.kill()
         try:
             os.remove(SOCKET)
@@ -123,7 +123,11 @@ class Mpv:
              # visionos client: YouTube attaches no pre-roll ad to it, so yt-dlp
              # reports no "available at" delay and mpv skips its 5 s wait.
              "--ytdl-raw-options-append=extractor-args=youtube:player_client=visionos",
-             f"--volume={int(volume)}",
+             # "qs-music": EasyEffects leaves it alone (preset blocklist), so it
+             # stays in the Music output; the loopback then goes through EasyEffects.
+             "--audio-client-name=qs-music",
+             *(["--audio-device=pipewire/music", "--volume=100"] if music_sink
+               else [f"--volume={int(volume)}"]),
              f"--input-ipc-server={SOCKET}", _url(vid)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL, start_new_session=True,
@@ -135,9 +139,9 @@ class Mpv:
         self._observe()
         return True
 
-    def append(self, vid, volume):
+    def append(self, vid, volume, music_sink=False):
         if not self.active():
-            return self.play(vid, volume)
+            return self.play(vid, volume, music_sink)
         return self.command("loadfile", _url(vid), "append-play") is not None
 
     def move(self, frm, to):

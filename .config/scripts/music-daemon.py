@@ -44,7 +44,8 @@ CONTROL = {
     "set_volume": player.set_volume, "play": player.play,
     "play_context": player.play_context, "queue_add": player.queue_add,
     "queue_play": player.queue_play, "queue_move": player.queue_move,
-    "transfer": player.transfer, "like": player.like,
+    "transfer": player.transfer, "like": player.like, "play_uris": player.play_uris,
+    "set_pref": player.set_pref,
 }
 BROWSE = {
     "status": player.refresh, "queue": player.queue, "devices": player.devices,
@@ -52,6 +53,8 @@ BROWSE = {
     "playlists": spotify.playlists, "playlist_tracks": spotify.playlist_tracks,
     "search": spotify.search, "yt_search": youtube.search,
     "playlist_filter": spotify.playlist_filter,
+    "artist_page": spotify.artist_page, "album_page": spotify.album_page,
+    "prefs": player.prefs,
 }
 
 control_lane = ThreadPoolExecutor(max_workers=1)

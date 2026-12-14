@@ -23,6 +23,19 @@ Singleton {
     property int recentRevision: 0              // bumps when the history changes
     property int libraryRevision: 0             // bumps when a track is liked / unliked
     property var liked: null                    // current track: true / false / null (unknown, YouTube)
+    property var links: null                    // current track: { artists: [{name, uri}], album: {name, uri} }
+    property bool musicSink: false              // "Music" PipeWire output present
+
+    // Visualizer style, saved by the daemon (prefs.json); click a visualizer to cycle.
+    readonly property var visStyles: ["bars", "mirror", "wave", "ring", "scope"]
+    property string visStyle: "bars"
+    function cycleVis() {
+        visStyle = visStyles[(visStyles.indexOf(visStyle) + 1) % visStyles.length];
+        request("set_pref", { key: "vis_style", value: visStyle });
+    }
+
+    // Artist / album pages: the player (overlay or window) opens them in its browse column.
+    signal openPage(string kind, string uri, string name)
 
     // Panel layout, shared by the overlay and the detached window.
     // At least one column stays open; focus = now playing fills the panel.
@@ -99,6 +112,10 @@ Singleton {
         SystemState.mediaLoading = true;        // instant feedback; status clears it
         request("play", { uri: uri });
     }
+    function playUris(uris, index) {
+        SystemState.mediaLoading = true;
+        request("play_uris", { uris: uris, index: index || 0 });
+    }
     function playContext(context, trackUri, index, shuffle, total) {
         SystemState.mediaLoading = true;
         request("play_context", { context: context, track_uri: trackUri || null,
@@ -131,6 +148,8 @@ Singleton {
         deviceRemote = d.device ? !!d.device.remote : false;
         canReorder = !!d.can_reorder;
         liked = d.liked === undefined ? null : d.liked;
+        links = d.links || null;
+        musicSink = !!d.music_sink;
         if (Date.now() > _volumeHoldUntil && d.volume !== undefined && d.volume !== null)
             volume = d.volume;
         _setPosition((d.position || 0) * 1000);
@@ -161,6 +180,9 @@ Singleton {
             let queued = root._outbox; root._outbox = [];
             for (let i = 0; i < queued.length; i++) daemon.write(queued[i]);
             root.refresh();
+            root.request("prefs", {}, function(p) {
+                if (p && root.visStyles.indexOf(p.vis_style) >= 0) root.visStyle = p.vis_style;
+            });
         }
         onExited: function(code) {
             root._ready = false;

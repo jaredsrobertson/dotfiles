@@ -44,6 +44,8 @@ Item {
     component Rail: Rectangle {
         id: rl
         property string icon: ""
+        property string tip: ""
+        property string tipSide: "right"
         signal expand()
         anchors.fill: parent
         radius: Config.radiusControl
@@ -64,11 +66,13 @@ Item {
             }
         }
         MouseArea { id: rlMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rl.expand() }
+        Tooltip { text: rl.tip; shown: rlMa.containsMouse; side: rl.tipSide; align: "start" }
     }
 
     component CollapseBtn: Rectangle {
         id: cb
         property string icon: "󰅁"
+        property string tip: "Collapse"
         signal clicked()
         width: 28; height: Config.inputHeight; radius: Config.radiusControl
         visible: (Music.colNow + Music.colBrowse + Music.colSide) > 1
@@ -79,6 +83,7 @@ Item {
             font.family: Theme.fontFamily; font.pixelSize: 14
         }
         MouseArea { id: cbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cb.clicked() }
+        Tooltip { text: cb.tip; shown: cbMa.containsMouse; side: "below"; align: "end" }
     }
 
     MouseArea { anchors.fill: parent; onClicked: function(mouse) { searchInput.forceActiveFocus() } }
@@ -132,6 +137,16 @@ Item {
     ListModel { id: trackModel }
     ListModel { id: spotifySearchModel }
     ListModel { id: filterModel }
+    ListModel { id: pageModel }
+
+    // Artist / album page + back stack (playlist -> artist -> album -> back -> back)
+    property var navStack: []
+    property string pageUri: ""
+    property var pageInfo: ({})
+    property var pageRows: []
+    property bool pageLoading: false
+    property string pageFilter: ""
+    property int _pageGen: 0
     ListModel { id: ytSearchModel }
     ListModel { id: ytRecentModel }
     ListModel { id: recentModel }
@@ -172,7 +187,7 @@ Item {
             // Liked Songs changed: refresh its count, and its list if open
             if (!root.active) return;
             root.loadPlaylists();
-            if (root.selectedUri === "spotify:liked" && root.playlistView === "tracks") root.openPlaylist(root.selectedUri, root.selectedName, root.trackTotal);
+            if (root.selectedUri === "spotify:liked" && root.playlistView === "tracks") root.openPlaylist(root.selectedUri, root.selectedName, root.trackTotal, false);
         }
         function onErrorRevisionChanged() { toast.show(Music.lastError) }
     }
@@ -187,7 +202,17 @@ Item {
         });
     }
 
-    function openPlaylist(uri, name, total) {
+    function _snapshot() {
+        return playlistView === "tracks"
+            ? { view: "tracks", uri: selectedUri, name: selectedName, total: trackTotal }
+            : { view: playlistView, uri: pageUri, name: pageInfo.name || "", total: 0 };
+    }
+    function _push(push) {
+        if (push && playlistView !== "list") navStack = navStack.concat([_snapshot()]);
+    }
+
+    function openPlaylist(uri, name, total, push) {
+        _push(push !== false);
         selectedUri = uri; selectedName = name; trackTotal = total;
         playlistView = "tracks";
         trackOffset = 0; hasMore = false;
@@ -197,10 +222,96 @@ Item {
         loadTracks();
     }
 
+    // Back one level: previous page, else your playlists (search text comes back)
     function backToList() {
+        if (navStack.length) {
+            let snap = navStack[navStack.length - 1];
+            navStack = navStack.slice(0, -1);
+            if (snap.view === "tracks") openPlaylist(snap.uri, snap.name, snap.total, false);
+            else openPage(snap.view, snap.uri, snap.name, false);
+            return;
+        }
         playlistView = "list";
         playlistFilter = ""; filterModel.clear();
         searchInput.text = spotifySearch;       // global search comes back
+    }
+
+    function openPage(kind, uri, name, push) {
+        _push(push !== false);
+        let gen = ++_pageGen;
+        playlistView = kind; pageUri = uri;
+        pageInfo = { name: name || "", image: "", subtitle: "" };
+        pageRows = []; pageModel.clear(); pageFilter = ""; pageLoading = true;
+        searchInput.text = "";                  // the box now filters this page
+        let row = (r, section) => ({
+            kind: r.kind || "track", name: r.name || "", uri: r.uri || "", tag: r.tag || "",
+            subtitle: r.subtitle || "", image: r.image || "", artist: r.artist || "",
+            album: r.album || "", duration: r.duration || 0, source: "spotify",
+            total: r.total || 0, position: r.position || 0, section: section });
+        if (kind === "artist") {
+            Music.request("artist_page", { uri: uri }, function(d, err) {
+                if (gen !== root._pageGen) return;
+                root.pageLoading = false;
+                if (err) { toast.show(err); return; }
+                root.pageInfo = { name: d.artist.name, image: d.artist.image, subtitle: "Artist" };
+                root.pageRows = d.tracks.map(t => row(t, "Popular"))
+                    .concat(d.releases.map(r => row(r, "Albums, singles & EPs")));
+                root.applyPageFilter();
+            });
+        } else {
+            Music.request("album_page", { uri: uri }, function(d, err) {
+                if (gen !== root._pageGen) return;
+                root.pageLoading = false;
+                if (err) { toast.show(err); return; }
+                let a = d.album;
+                root.pageInfo = { name: a.name, image: a.image, artistUri: a.artist_uri, artistName: a.artist,
+                    subtitle: [a.tag, a.artist_uri ? "%ARTIST%" : a.artist, a.year]
+                              .filter(x => x).join(" · ") };
+                root.pageRows = d.tracks.map(t => row(t, ""));
+                root.applyPageFilter();
+            });
+        }
+    }
+
+    function applyPageFilter() {
+        let words = pageFilter.toLowerCase().split(/\s+/).filter(w => w);
+        let rows = pageRows.filter(r => {
+            let hay = (r.name + " " + r.artist + " " + r.subtitle).toLowerCase();
+            return words.every(w => hay.includes(w));
+        });
+        fill(pageModel, rows);
+    }
+
+    // Artist page: songs play as a list (the top 20 from the one clicked)
+    function playFromPage(i) {
+        let r = pageModel.get(i);
+        if (r.kind !== "track") { Music.playContext(r.uri, "", 0, false, 0); return; }
+        if (playlistView === "album") { Music.playContext(pageUri, r.uri, r.position, false, 0); return; }
+        let uris = pageRows.filter(x => x.kind === "track").map(x => x.uri);
+        Music.playUris(uris, Math.max(0, uris.indexOf(r.uri)));
+    }
+
+    function playResult(i) {
+        let r = spotifySearchModel.get(i);
+        if (r.kind === "track") Music.play(r.uri);
+        else Music.playContext(r.uri, "", 0, false, 0);
+    }
+
+    function openResult(row) {
+        if (row.kind === "playlist") openPlaylist(row.uri, row.name, row.total || 0);
+        else if (row.kind === "artist" || row.kind === "album") openPage(row.kind, row.uri, row.name);
+    }
+
+    Connections {
+        target: Music
+        // Artist / album names under the cover
+        function onOpenPage(kind, uri, name) {
+            if (!root.active) return;
+            Music.focusMode = false;
+            if (!Music.colBrowse) Music.toggleColumn("browse");
+            root.tab = "spotify";
+            root.openPage(kind, uri, name);
+        }
     }
 
     function loadTracks() {
@@ -291,7 +402,10 @@ Item {
     }
 
     function searchEdited(text) {
-        if (tab === "spotify" && playlistView === "tracks") {
+        if (tab === "spotify" && (playlistView === "artist" || playlistView === "album")) {
+            pageFilter = text;
+            applyPageFilter();
+        } else if (tab === "spotify" && playlistView === "tracks") {
             playlistFilter = text; _filterGen++;
             if (text === "") { filterDebounce.stop(); filterModel.clear(); filtering = false; }
             else { filtering = true; filterDebounce.restart(); }
@@ -311,7 +425,8 @@ Item {
     }
 
     onTabChanged: {
-        searchInput.text = tab === "spotify" ? (playlistView === "tracks" ? playlistFilter : spotifySearch)
+        searchInput.text = tab === "spotify" ? (playlistView === "tracks" ? playlistFilter
+                                                : playlistView === "list" ? spotifySearch : pageFilter)
                          : tab === "youtube" ? ytSearch : recentFilter;
         searchInput.forceActiveFocus();
     }
@@ -351,7 +466,7 @@ Item {
 
     function back() {
         if (searchInput.text !== "") { searchInput.text = ""; return true; }
-        if (tab === "spotify" && playlistView === "tracks") { backToList(); return true; }
+        if (tab === "spotify" && playlistView !== "list") { backToList(); return true; }
         return false;
     }
 
@@ -432,7 +547,7 @@ Item {
             onToggleFocus: Music.focusMode = !Music.focusMode
             onToggleDetach: root.detached ? root.attachRequested() : root.detachRequested()
         }
-        Rail { visible: !Music.colNow && !Music.focusMode; icon: "󰎈"; onExpand: Music.toggleColumn("now") }
+        Rail { visible: !Music.colNow && !Music.focusMode; icon: "󰎈"; tip: "Now playing"; onExpand: Music.toggleColumn("now") }
     }
 
     Rectangle {
@@ -456,7 +571,7 @@ Item {
         anchors.topMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
         Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 
-        Rail { visible: !Music.colSide; icon: root.sideTab === "lyrics" ? "󰍬" : "󰲸"; onExpand: Music.toggleColumn("side") }
+        Rail { visible: !Music.colSide; icon: root.sideTab === "lyrics" ? "󰍬" : "󰲸"; tip: root.sideTab === "lyrics" ? "Lyrics" : "Up next"; tipSide: "left"; onExpand: Music.toggleColumn("side") }
 
     Item {
         id: side
@@ -560,7 +675,7 @@ Item {
         anchors.topMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
         Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 
-        Rail { visible: !Music.colBrowse; icon: "󰍉"; onExpand: Music.toggleColumn("browse") }
+        Rail { visible: !Music.colBrowse; icon: "󰍉"; tip: "Browse"; onExpand: Music.toggleColumn("browse") }
 
     Item {
         id: middle
@@ -633,7 +748,10 @@ Item {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter; visible: !searchInput.text
                     color: Theme.fgAlpha(Config.alphaMuted); font: searchInput.font
-                    text: root.tab === "spotify" ? (root.playlistView === "tracks" ? "Filter " + root.selectedName + "…" : "Search Spotify…")
+                    text: root.tab === "spotify"
+                          ? (root.playlistView === "tracks" ? "Filter " + root.selectedName + "…"
+                             : root.playlistView === "list" ? "Search Spotify…"
+                             : "Filter " + (root.pageInfo.name || "") + "…")
                         : root.tab === "youtube" ? "Search YouTube or paste a link…" : "Filter recently played…"
                 }
                 onTextChanged: root.searchEdited(text)
@@ -663,6 +781,9 @@ Item {
                 trackModel: trackModel
                 searchModel: spotifySearchModel
                 filterModel: filterModel
+                pageModel: pageModel
+                pageInfo: root.pageInfo
+                pageLoading: root.pageLoading
                 filterQuery: root.playlistFilter
                 filtering: root.filtering
                 searchQuery: root.spotifySearch
@@ -676,14 +797,24 @@ Item {
                 error: root.spotifyError
                 selectionVisible: root.keyNav
 
-                onPlayTrack: function(uri) { Music.play(uri) }
-                onPlayContextUri: function(uri) { Music.playContext(uri, "", 0, false, 0) }
+                onSearchPlay: function(i) { root.playResult(i) }
+                onSearchOpen: function(i) { root.openResult(spotifySearchModel.get(i)) }
+                onSearchQueue: function(i) { root.queueTrack(spotifySearchModel.get(i).uri) }
+                onPagePlay: function(i) { root.playFromPage(i) }
+                onPageOpen: function(i) { let r = pageModel.get(i); root.openPage(r.kind, r.uri, r.name) }
+                onPageQueue: function(i) { root.queueTrack(pageModel.get(i).uri) }
+                onOpenArtist: function(uri, name) { root.openPage("artist", uri, name) }
                 onPlayInPlaylist: function(uri, position) { Music.playContext(root.selectedUri, uri, position, false, 0) }
                 onQueueTrack: function(uri) { root.queueTrack(uri) }
                 onOpenPlaylist: function(uri, name, total) { root.openPlaylist(uri, name, total) }
                 onBackToList: root.backToList()
                 onLoadMore: root.loadMore()
-                onPlayAll: function(shuffle) { Music.playContext(root.selectedUri, "", 0, shuffle, root.trackTotal) }
+                onPlayAll: function(shuffle) {
+                    if (root.playlistView === "tracks") Music.playContext(root.selectedUri, "", 0, shuffle, root.trackTotal);
+                    else if (root.playlistView === "album") Music.playContext(root.pageUri, "", 0, shuffle, root.pageRows.length);
+                    else if (shuffle) Music.playContext(root.pageUri, "", 0, true, 0);      // artist: Spotify shuffles them
+                    else Music.playUris(root.pageRows.filter(x => x.kind === "track").map(x => x.uri), 0);
+                }
             }
 
             TrackList {
