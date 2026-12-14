@@ -33,18 +33,21 @@ case "${1:-}:${2:-}" in
         # the firmware's max-power profile, so it is blacklisted from
         # autoloading (/etc/modprobe.d/legion-on-demand.conf).
         # The attribute's meaning is not documented per model; on this laptop
-        # it reads 1 in Hybrid. So flip it relative to the current value and
-        # check the write took, instead of assuming 0/1 = Hybrid/Discrete.
+        # it reads 1 in Hybrid. So flip it relative to the current value
+        # instead of assuming 0/1 = Hybrid/Discrete. The firmware keeps
+        # reporting the current mode until the reboot, so the read-back is
+        # only logged (journalctl -t power-helper), not checked.
         # Takes effect on the next boot; shared with Windows/Vantage.
         cur=discrete; [[ -e /sys/bus/pci/devices/0000:00:02.0 ]] && cur=hybrid
         [[ "$2" != "$cur" ]] || exit 0
         modprobe legion_laptop || exit 3
         f="$(compgen -G '/sys/bus/platform/drivers/legion/*/gsync' | head -n1)"
-        [[ -n "$f" ]] || exit 3
-        v="$(<"$f")"
-        [[ "$v" == 0 || "$v" == 1 ]] || exit 3
-        echo $(( 1 - v )) > "$f"
-        [[ "$(<"$f")" != "$v" ]] || exit 4
+        v="$( [[ -n "$f" ]] && cat "$f")"
+        if [[ "$v" != 0 && "$v" != 1 ]] || ! echo $(( 1 - v )) > "$f"; then
+            modprobe -r legion_laptop
+            exit 4
+        fi
+        logger -t power-helper "mux $cur -> $2: gsync $v -> wrote $(( 1 - v )), reads $(cat "$f"); rebooting"
         systemctl reboot
         ;;
     conservation:0|conservation:1)
