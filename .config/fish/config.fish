@@ -14,43 +14,58 @@ set -gx BROWSER zen-browser
 # --- Path ---
 fish_add_path -g ~/.local/bin
 
-# --- Aliases ---
-alias ll='eza -la --icons --group-directories-first'
-alias lt='eza -la --icons --tree --level=2'
-alias cat='bat'
-# WARNING: rg has different flags than grep. -E/-P won't work.
-# Use /usr/bin/grep for grep-specific flags.
-alias grep='rg'
-alias du='dust'
-alias top='btop'
+# Everything below is for interactive shells only
+status is-interactive; or return
 
-# Dotfiles bare repo
-alias dotfiles='git --git-dir=$HOME/.dotfiles --work-tree=$HOME'
+# --- Abbreviations ---
+# abbr, not alias: expands on Space/Enter so the real command is visible and
+# lands in history; pasted or scripted commands keep the real tools
+# (grep stays grep, cat stays cat).
+abbr -a cat  bat
+abbr -a grep rg
+abbr -a du   dust
+abbr -a top  btop
+abbr -a ll   'eza -la --icons --group-directories-first'
+abbr -a lt   'eza -la --icons --tree --level=2'
 
 # Quick config access
-alias hyprconf='micro ~/.config/hypr/hyprland.lua'
-alias kittyconf='micro ~/.config/kitty/kitty.conf'
-alias fishconf='micro ~/.config/fish/config.fish'
+abbr -a hyprconf  'micro ~/.config/hypr/hyprland.lua'
+abbr -a kittyconf 'micro ~/.config/kitty/kitty.conf'
+abbr -a fishconf  'micro ~/.config/fish/config.fish'
+abbr -a theme     '~/.local/bin/theme-switch'
 
-# Theme
-alias theme='~/.local/bin/theme-switch'
+# Dotfiles bare repo (function: works in scripts and pipes too)
+function dotfiles --wraps git
+    git --git-dir=$HOME/.dotfiles --work-tree=$HOME $argv
+end
 
 # Power — no wall broadcast on the console during shutdown
 alias reboot='systemctl reboot --no-wall'
 alias poweroff='systemctl poweroff --no-wall'
 
+# --- tmux: attach to (or create) a session named after this directory ---
+#   t          session "<dir name>"
+#   t name     session "name"
+function t
+    set -l name (string replace -a . _ -- (basename $PWD))
+    test -n "$argv[1]"; and set name $argv[1]
+    tmux new-session -A -s $name
+end
+
 # --- Yazi wrapper (cd into directory on exit) ---
 function y
     set tmp (mktemp -t "yazi-cwd.XXXXXX")
     yazi $argv --cwd-file="$tmp"
-    if set cwd (cat -- "$tmp"); and [ -n "$cwd" ]; and [ "$cwd" != "$PWD" ]
+    if set cwd (command cat -- "$tmp"); and [ -n "$cwd" ]; and [ "$cwd" != "$PWD" ]
         cd -- "$cwd"
     end
     rm -f -- "$tmp"
 end
 
-# --- Zoxide ---
+# --- Tools ---
 zoxide init fish | source
+command -q direnv; and direnv hook fish | source
+command -q atuin; and atuin init fish --disable-up-arrow | source
 
 # --- Greeting ---
 function fish_greeting

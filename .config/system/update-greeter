@@ -1,0 +1,33 @@
+#!/bin/bash
+# =============================================================================
+# update-greeter — write SDDM greeter colors (root step of theme-switch)
+#
+# Installed root:root 755 to /usr/local/bin/update-greeter by bootstrap.sh,
+# with a passwordless sudoers rule for this one root-owned file. The source in
+# ~/.config/system is never run as root.
+#
+#   sudo update-greeter <theme.conf>
+#
+# Input is validated line by line: only the [General] header, comments, the
+# five color keys (#RRGGBB) and fontFamily (letters, digits, spaces) pass.
+# Anything else exits 2 and nothing is written.
+# =============================================================================
+
+set -eu
+PATH=/usr/sbin:/usr/bin
+
+DEST=/usr/share/sddm/themes/hypr-greeter/theme.conf
+SRC="${1:-}"
+
+[[ -f "$SRC" && -r "$SRC" ]] || exit 2
+(( $(stat -c %s -- "$SRC") <= 4096 )) || exit 2
+
+while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* || "$line" == "[General]" ]] && continue
+    [[ "$line" =~ ^(bg|fg|accent|surface2|red)=#[0-9A-Fa-f]{6}$ ]] && continue
+    [[ "$line" =~ ^fontFamily=[A-Za-z0-9\ ]{1,64}$ ]] && continue
+    exit 2
+done < "$SRC"
+
+[[ -d "${DEST%/*}" ]] || exit 3
+install -m644 -o root -g root -- "$SRC" "$DEST"

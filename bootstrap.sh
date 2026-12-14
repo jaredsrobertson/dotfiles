@@ -111,7 +111,7 @@ else
 fi
 
 # Wire bare-repo ignore + quiet status (idempotent)
-dotfiles config core.excludesFile "$HOME/.config/git/ignore"
+dotfiles config core.excludesFile "$HOME/.config/dotfiles/ignore"
 dotfiles config status.showUntrackedFiles no
 say "core.excludesFile wired"
 
@@ -119,18 +119,20 @@ say "core.excludesFile wired"
 # 2. Packages  (resilient — never aborts; reports failures at the end)
 # =============================================================================
 PKGS=(
-    hyprland hyprlock hypridle hyprpolkitagent hyprcursor
-    xdg-desktop-portal-hyprland
-    quickshell-git quickshell-overview-git
+    hyprland hyprlock hypridle hyprpolkitagent hyprcursor hyprpicker
+    xdg-desktop-portal-hyprland uwsm
+    quickshell-git quickshell-overview-git awww
     kitty fish micro fastfetch eza bat ripgrep btop zoxide jq yazi fd dust
-    wireplumber pipewire pipewire-pulse pavucontrol
+    tmux atuin direnv git-delta github-cli
+    wireplumber pipewire pipewire-pulse pavucontrol easyeffects
     mpv yt-dlp playerctl spotify-launcher cava
-    mako cliphist wl-clipboard grim slurp satty gpu-screen-recorder
+    mako libnotify cliphist wl-clipboard grim slurp satty gpu-screen-recorder
+    tesseract tesseract-data-eng
     networkmanager nm-connection-editor bluez bluez-utils kdeconnect
-    power-profiles-daemon brightnessctl ddcutil i2c-tools upower
-    inotify-tools
+    power-profiles-daemon brightnessctl ddcutil i2c-tools upower scx-scheds
+    inotify-tools solaar
     papirus-icon-theme adw-gtk3 qt6ct kvantum
-    dolphin
+    dolphin zen-browser-bin vscodium-bin
     python-pillow python-dbus python-gobject
     sddm
 )
@@ -162,7 +164,7 @@ fi
 # =============================================================================
 section "chmod scripts"
 chmod +x "$HOME/.config/scripts/"*.sh 2>/dev/null || true
-chmod +x "$HOME/.local/bin/theme-switch" 2>/dev/null || true
+chmod +x "$HOME/.local/bin/theme-switch" "$HOME/.claude/hooks/"*.sh 2>/dev/null || true
 say "ok"
 
 # =============================================================================
@@ -244,10 +246,12 @@ place_sddm() {
     say "SDDM theme + drop-in + greeter config placed"
 
     # Passwordless rule so theme-switch can update greeter colors on switch.
-    # Path is per-user (sudoers can't expand ~), self-fills per host.
+    # Points at a root-owned copy: a rule for a file in $HOME would let any
+    # process running as the user rewrite it and become root.
     # visudo -c -f validates ONLY this file; self-cleans if malformed so a bad
     # rule can never wedge sudo. Idempotent: re-running just re-validates.
-    echo "$USER ALL=(root) NOPASSWD: $HOME/.config/scripts/update-greeter.sh" \
+    sudo install -Dm755 -o root -g root "$HOME/.config/system/update-greeter" /usr/local/bin/update-greeter
+    echo "$USER ALL=(root) NOPASSWD: /usr/local/bin/update-greeter" \
         | sudo tee /etc/sudoers.d/theme-greeter >/dev/null
     sudo chmod 440 /etc/sudoers.d/theme-greeter
     if sudo visudo -c -f /etc/sudoers.d/theme-greeter >/dev/null 2>&1; then
@@ -264,7 +268,9 @@ case "$DO_SDDM" in
     false) say "skipped (--no-sddm)" ;;
     prompt)
         # On update, only re-run if files are missing; otherwise it's noise.
-        if [[ "$MODE" == "update" && -f /etc/sudoers.d/theme-greeter && -f /usr/share/sddm/themes/hypr-greeter/Main.qml ]]; then
+        if [[ "$MODE" == "update" && -f /usr/share/sddm/themes/hypr-greeter/Main.qml ]] \
+            && cmp -s "$HOME/.config/system/update-greeter" /usr/local/bin/update-greeter \
+            && sudo -n -l /usr/local/bin/update-greeter &>/dev/null; then
             say "SDDM already configured (update mode) — skipping; use --with-sddm to force"
         else
             read -rp "  Place SDDM system files now (needs sudo)? [y/N] " ans

@@ -1,0 +1,31 @@
+# Syntax checks on push: catches broken Lua (Hyprland won't load), broken QML
+# (QuickShell silently drops the component), shell and Python errors.
+name: lint
+on: [push, pull_request]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.4 shellcheck fish
+          pip install -q ruff PySide6-Essentials
+      - name: Lua
+        run: git ls-files -z '*.lua' | xargs -0 -n1 luac5.4 -p
+      - name: Shell
+        run: |
+          git ls-files -z | while IFS= read -r -d '' f; do
+            head -1 "$f" | grep -qE '^#!.*\b(ba)?sh\b' && printf '%s\0' "$f"
+          done | xargs -0 shellcheck -S error
+      - name: fish
+        run: git ls-files -z '*.fish' | xargs -0 -n1 fish --no-execute
+      - name: Python
+        run: ruff check --select E9,F63,F7,F82 $(git ls-files '*.py' .config/scripts/spotify-connect.py)
+      - name: JSON
+        run: git ls-files -z '*.json' | xargs -0 -n1 jq empty
+      - name: QML syntax
+        run: |
+          out=$(git ls-files '*.qml' | xargs pyside6-qmllint 2>&1 | grep -iE 'syntax error|expected token|unexpected token' || true)
+          [ -z "$out" ] || { echo "$out"; exit 1; }

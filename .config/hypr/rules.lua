@@ -84,17 +84,27 @@ hl.window_rule({
     center = true,
 })
 
--- Dropdown terminal — slides from top, wide centered. Placed on its special
--- workspace by the rule (like the AI browser), not by a move after launch:
--- that move targeted the *active* window and could grab the AI browser.
+-- Scratch terminals (scripts/scratch-term.sh). Matched by kitty --class, so
+-- a title change from fish or tmux never breaks them. Placed on their special
+-- workspace by the rule, not by a move after launch (a move targets the
+-- *active* window and could grab another one).
 hl.window_rule({
     name      = "dropdown-term",
-    match     = { title = "^(dropdown-term)$" },
+    match     = { class = "^(dropdown)$" },
     workspace = "special:dropdown silent",
     float     = true,
     size      = { 1800, 700 },
     center    = true,
     animation = "slidevert",
+})
+
+hl.window_rule({
+    name      = "agent-term",
+    match     = { class = "^(agent)$" },
+    workspace = "special:agent silent",
+    float     = true,
+    size      = { 1900, 1170 },
+    center    = true,
 })
 
 -- AI browser panel — lives on its own special workspace

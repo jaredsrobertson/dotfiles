@@ -4,10 +4,10 @@
 -- CRITICAL: everything here MUST live inside hl.on("hyprland.start", ...).
 --
 -- There is no exec-once in Lua. A bare top-level hl.exec_cmd() runs on EVERY
--- config parse, which includes every `hyprctl reload` — and theme-switch calls
--- reload on every theme change. Outside this handler you would spawn a second
--- QuickShell crash-loop, a second hypridle, and duplicate cliphist watchers
--- each time you pressed SUPER+T.
+-- config parse, which includes every reload (theme-switch rewrites
+-- theme/colors.lua, which the inotify watcher reloads). Outside this handler
+-- you would spawn a second QuickShell, a second hypridle, and duplicate
+-- cliphist watchers on every theme change.
 --
 -- hyprland.start fires once off the compositor start bus. Handlers registered
 -- on a later reload never fire, which is exactly exec-once semantics.
@@ -60,9 +60,9 @@ hl.on("hyprland.start", function()
     -- nvidia-powerd, scx). The Hyprland side was already read with the config.
     hl.exec_cmd(S .. "power-mode.sh restore")
 
-    -- Clipboard history
-    hl.exec_cmd("wl-paste --type text --watch cliphist store &>/dev/null")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store &>/dev/null")
+    -- Clipboard history (cliphist-store.sh drops password-manager secrets)
+    hl.exec_cmd("wl-paste --type text --watch " .. S .. "cliphist-store.sh &>/dev/null")
+    hl.exec_cmd("wl-paste --type image --watch " .. S .. "cliphist-store.sh &>/dev/null")
 
     -- Authentication agent
     hl.exec_cmd("hyprpolkitagent &>/dev/null")
@@ -73,9 +73,7 @@ hl.on("hyprland.start", function()
 
     -- Session windows
     hl.exec_cmd("kitty --title boot-terminal")
-    hl.exec_cmd("qs -c overview")
-
-    hl.exec_cmd("solaar --window=hide &>/dev/null")
+    hl.exec_cmd("quickshell -c overview")
 
     -- Update tray applet (bar's pinned update icon). It exits for good if no
     -- StatusNotifierWatcher is on the bus yet — which is why the stock XDG

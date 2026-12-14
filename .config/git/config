@@ -1,0 +1,61 @@
+# Git user config (tracked in a PUBLIC repo — no tokens, no private paths).
+# Per-machine or private settings go in ~/.config/git/local (untracked),
+# included at the end so it can override anything here.
+
+[user]
+	name = Jared Robertson
+	# GitHub noreply address: keeps the real email out of public commits.
+	email = 128831437+jaredsrobertson@users.noreply.github.com
+
+[init]
+	defaultBranch = main
+
+[core]
+	pager = delta
+	editor = micro
+
+[interactive]
+	diffFilter = delta --color-only
+
+[delta]
+	navigate = true          # n / N jump between files
+	line-numbers = true
+	side-by-side = false     # unified; toggle with `delta --side-by-side` or DELTA_FEATURES=+side-by-side
+
+[diff]
+	algorithm = histogram
+	colorMoved = default
+
+[merge]
+	conflictStyle = zdiff3
+
+[pull]
+	rebase = true
+
+[rebase]
+	autoStash = true
+
+[push]
+	autoSetupRemote = true
+
+[fetch]
+	prune = true
+
+[rerere]
+	enabled = true
+
+[credential "https://github.com"]
+	helper =
+	helper = !/usr/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !/usr/bin/gh auth git-credential
+
+[alias]
+	st = status -sb
+	lg = log --oneline --graph --decorate -20
+	amend = commit --amend --no-edit
+	undo = reset --soft HEAD~1
+
+[include]
+	path = ~/.config/git/local

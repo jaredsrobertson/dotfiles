@@ -69,6 +69,20 @@ def send_clipboard_to_device(device_id, text):
         print(f"[clipboard-bridge] ! Send error: {e}", flush=True)
 
 
+SECRET_HINT = "x-kde-passwordManagerHint"
+
+
+def clipboard_is_secret():
+    """Password managers tag copied secrets with this MIME type; never sync them."""
+    try:
+        types = subprocess.run(
+            ["wl-paste", "--list-types"], capture_output=True, text=True, timeout=3,
+        ).stdout.split()
+    except (subprocess.TimeoutExpired, OSError):
+        return True  # can't tell: don't send
+    return SECRET_HINT in types
+
+
 def watch_local_clipboard_poll():
     """Poll wl-paste every 1s for changes (simpler than --watch for text)."""
     global _last_received_from_phone
@@ -90,6 +104,9 @@ def watch_local_clipboard_poll():
                     with _lock:
                         if content == _last_received_from_phone:
                             continue
+
+                    if clipboard_is_secret():
+                        continue
 
                     # Send to all connected devices
                     devices = get_paired_device_ids()

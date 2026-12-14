@@ -125,7 +125,8 @@ case "$CMD" in
                 | awk -F, '{gsub("%","",$4); print $4}' || true
         else
             cur="$(get_pct)"; cur="${cur:-50}"
-            new=$(( cur ${sign} STEP )); (( new < 1 )) && new=1; (( new > 100 )) && new=100
+            delta=$STEP; [[ "$sign" == "-" ]] && delta=$(( -STEP ))
+            new=$(( cur + delta )); (( new < 1 )) && new=1; (( new > 100 )) && new=100
             set_pct "$new"
             echo "$new"
         fi

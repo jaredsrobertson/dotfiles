@@ -1,0 +1,24 @@
+# atuin — shell history in SQLite. Ctrl+R opens search; Up arrow stays fish's.
+# Local only (no sync). To share history with the desktop later:
+#   atuin register / atuin login, then set auto_sync = true.
+
+auto_sync = false
+update_check = false
+
+# Ctrl+R opens all history; Ctrl+R again inside cycles session/directory/host.
+filter_mode = "global"
+search_mode = "fuzzy"
+
+style = "compact"
+inline_height = 20
+show_preview = true
+
+# Enter puts the command on the prompt to edit; Tab too. Nothing runs blind.
+enter_accept = false
+
+# Never store these (built-in secrets filter also on: AWS/GitHub/Slack/Stripe keys…)
+secrets_filter = true
+history_filter = [
+    "(?i)(password|passwd|secret|token|api[_-]?key)=",
+    "^export .*(KEY|TOKEN|SECRET)",
+]

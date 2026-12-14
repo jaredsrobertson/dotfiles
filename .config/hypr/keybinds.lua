@@ -45,11 +45,12 @@ local DIRECTIONS = { "left", "right", "up", "down" }
 section("Apps")
 -- =============================================================================
 bind(MOD .. " + Q",         exec("kitty"),                                        "Terminal")
-bind(MOD .. " + grave",     exec(S .. "dropdown-term.sh"),                        "Dropdown terminal")
+bind(MOD .. " + grave",     exec(S .. "scratch-term.sh dropdown"),                "Dropdown terminal")
 bind(MOD .. " + E",         exec("dolphin"),                                      "File manager")
 bind(MOD .. " + SHIFT + E", exec("kitty -e yazi"),                                "Terminal file manager")
 bind(MOD .. " + B",         exec("MOZ_APP_REMOTINGNAME=zen-default zen-browser"), "Browser")
 bind(MOD .. " + A",         exec(S .. "ai-panel.sh"),                             "AI browser")
+bind(MOD .. " + SHIFT + A", exec(S .. "scratch-term.sh agent tmux new -As agent"), "Agent terminal")
 bind(MOD .. " + M",         qs("toggleMusic"),                                    "Music panel")
 bind(MOD .. " + SHIFT + M", hl.dsp.workspace.toggle_special("music"),             "Spotify app")
 
@@ -71,6 +72,7 @@ bind(MOD .. " + F", hl.dsp.window.fullscreen(),                 "Fullscreen")
 bind(MOD .. " + V", hl.dsp.window.float({ action = "toggle" }), "Toggle floating")
 bind(MOD .. " + P", hl.dsp.window.pseudo(),                     "Pseudotile")
 bind(MOD .. " + J", hl.dsp.layout("togglesplit"),               "Toggle split")
+bind("ALT + Tab",   hl.dsp.focus({ last = true }),               "Last window")
 
 for i, dir in ipairs(DIRECTIONS) do
     bind(MOD .. " + " .. dir, hl.dsp.focus({ direction = dir }),
@@ -129,7 +131,7 @@ end
 bind(MOD .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }), "Next / previous workspace", nil, "Super + Scroll")
 bind(MOD .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 bind(MOD .. " + D",          exec(S .. "empty-workspace.sh"),                    "Next empty workspace")
-bind(MOD .. " + TAB",        exec("qs ipc -c overview call overview toggle"),    "Overview")
+bind(MOD .. " + TAB",        exec("quickshell ipc -c overview call overview toggle"),    "Overview")
 bind(MOD .. " + S",          hl.dsp.workspace.toggle_special("magic"),           "Scratchpad")
 bind(MOD .. " + SHIFT + S",  hl.dsp.window.move({ workspace = "special:magic" }), "Move to scratchpad")
 
@@ -149,6 +151,8 @@ bind("Print",               exec(S .. "screenshot.sh region"),    "Screenshot re
 bind(MOD .. " + Print",     exec(S .. "screenshot.sh screen"),    "Screenshot screen")
 bind(MOD .. " + SHIFT + R", exec(S .. "screen-record.sh region"), "Record region (toggle)")
 bind(MOD .. " + CTRL + R",  exec(S .. "screen-record.sh screen"), "Record screen (toggle)")
+bind(MOD .. " + SHIFT + Print", exec(S .. "ocr.sh"),              "Copy text from region (OCR)")
+bind(MOD .. " + SHIFT + C", exec("hyprpicker -a"),                "Pick color")
 
 -- =============================================================================
 section("Session")

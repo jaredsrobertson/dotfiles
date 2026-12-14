@@ -464,14 +464,15 @@ reload_applications() {
 }
 
 update_login_screen() {
-    local greeter_script="$HOME/.config/scripts/update-greeter.sh"
+    # Root-owned helper (bootstrap.sh installs it with its sudoers rule).
+    local greeter_script="/usr/local/bin/update-greeter"
     [[ -x "$greeter_script" ]] || return 0
 
     local sddm_conf
     sddm_conf=$(mktemp)
     generate_sddm_conf "$sddm_conf"
 
-    sudo -n "$greeter_script" "$sddm_conf" 2>/dev/null || log_error "sudo update-greeter.sh failed"
+    sudo -n "$greeter_script" "$sddm_conf" 2>/dev/null || log_error "sudo update-greeter failed"
 
     rm -f "$sddm_conf"
     log "Updated login screen"
