@@ -59,8 +59,6 @@ Item {
         if (_started) return;
         _started = true;
         fetchStaticInfo.running = true;
-        fetchVolume.running = true;
-        fetchMicVolume.running = true;
         fetchBrightness.running = true;
         fetchWifiInfo.running = true;
         fetchPowerProfile.running = true;
@@ -148,8 +146,6 @@ Item {
     // Refresh functions (called by shell.qml IPC handler)
     // =========================================================================
 
-    function refreshVolume()       { fetchVolume.running = true }
-    function refreshMic()          { fetchMicVolume.running = true }
     function refreshBrightness()   { fetchBrightness.running = true }
     function refreshWifi()         { fetchWifiInfo.running = true }
     function refreshPowerProfile() { fetchPowerProfile.running = true }
@@ -158,7 +154,6 @@ Item {
     function refreshBluetooth()    { fetchBtState.running = true }
 
     function refreshAll() {
-        fetchVolume.running = true; fetchMicVolume.running = true;
         fetchBrightness.running = true; fetchWifiInfo.running = true;
         fetchPowerProfile.running = true; fetchPcInfo.running = true;
     }
@@ -182,25 +177,6 @@ Item {
             }
         }
     }
-
-    // =========================================================================
-    // Audio
-    // =========================================================================
-
-    Process {
-        id: fetchVolume; command: ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]
-        stdout: SplitParser { onRead: message => { let parts = message.trim().split(" "); if (parts.length >= 2) SystemState.volume = Math.round(parseFloat(parts[1]) * 100); SystemState.isMuted = message.includes("[MUTED]"); } }
-    }
-    Process {
-        id: fetchMicVolume; command: ["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"]
-        stdout: SplitParser { onRead: message => { let parts = message.trim().split(" "); if (parts.length >= 2) SystemState.micVolume = Math.round(parseFloat(parts[1]) * 100); SystemState.isMicMuted = message.includes("[MUTED]"); } }
-    }
-    Process {
-        id: audioMonitor; command: ["pactl", "subscribe"]; running: true
-        stdout: SplitParser { onRead: message => { if (message.includes("sink")) volDebounce.restart(); if (message.includes("source")) micDebounce.restart(); } }
-    }
-    Timer { id: volDebounce; interval: 80; repeat: false; onTriggered: fetchVolume.running = true }
-    Timer { id: micDebounce; interval: 80; repeat: false; onTriggered: fetchMicVolume.running = true }
 
     // =========================================================================
     // Brightness (via brightness.sh — backend-agnostic)
@@ -293,7 +269,7 @@ Item {
 
     Process {
         id: fetchPcInfo
-        command: ["bash", "-c", "~/.config/scripts/sysinfo.sh '" + SystemState.netDevice + "'" + (root.gpuActive ? " gpu" : "")]
+        command: [Config.scriptsDir + "/sysinfo.sh", SystemState.netDevice].concat(root.gpuActive ? ["gpu"] : [])
         stdout: StdioCollector {
             onStreamFinished: {
                 let now = Date.now() / 1000; let newRx = -1; let newTx = -1;

@@ -72,7 +72,7 @@ PanelWindow {
 
     Process {
         id: loadHistory
-        command: ["bash", "-c", "cat $HOME" + _historyFile + " 2>/dev/null | tail -50"]
+        command: ["tail", "-n", "50", Config.homeDir + _historyFile]
         stdout: StdioCollector {
             onStreamFinished: {
                 let lines = text.trim().split('\n');

@@ -3,8 +3,8 @@ import Quickshell.Io
 import "../../globals"
 
 BarButton {
-    glyph: SystemState.isMuted ? "󰝟" : "󰓃"
-    glyphColor: SystemState.isMuted ? Theme.red : Theme.fgAlpha(Config.alphaBarIcon)
+    glyph: Sound.muted ? "󰝟" : "󰓃"
+    glyphColor: Sound.muted ? Theme.red : Theme.fgAlpha(Config.alphaBarIcon)
     menuPage: "volume"
     onRightClicked: muteProcess.running = true
 

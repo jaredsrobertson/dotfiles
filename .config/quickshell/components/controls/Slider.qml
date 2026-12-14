@@ -4,7 +4,7 @@ import "../../globals"
 // Reusable horizontal track+fill slider (no thumb). Used by the volume,
 // brightness and mic controls.
 //
-// The PARENT owns the value binding (`value: SystemState.volume`); this just
+// The PARENT owns the value binding (`value: Sound.volume`); this just
 // renders the fill and reports drag:
 //   moved(v)      — fires live on every drag pixel, for instant visual feedback
 //   committed(v)  — fires after `commitMs` of stillness (0 = commit immediately;

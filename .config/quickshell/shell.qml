@@ -61,7 +61,6 @@ ShellRoot {
         themesVisible = persist.pThemesVisible;
         musicVisible = persist.pMusicVisible;
         musicDetached = persist.pMusicDetached;
-        readBarPosition.running = true;
         monitors.start();
         Music.refresh();                 // starts the music daemon
         _initialized = true;
@@ -102,14 +101,14 @@ ShellRoot {
     // Persistent State — bar position + home dir
     // =========================================================================
 
-    Process {
-        id: readBarPosition
-        command: ["bash", "-c", "cat $HOME/.local/state/quickshell/bar-position 2>/dev/null || echo top"]
-        stdout: SplitParser { onRead: message => { let pos = message.trim(); if (pos === "top" || pos === "bottom") Config.barPosition = pos; } }
-    }
-    Process {
-        id: writeBarPosition; property string pos: "top"
-        command: ["bash", "-c", "mkdir -p $HOME/.local/state/quickshell && echo " + pos + " > $HOME/.local/state/quickshell/bar-position"]
+    // Read once at startup (before the first frame), written on flip.
+    // The state dir is created by the quickshell unit (ExecStartPre).
+    FileView {
+        id: barPositionFile
+        path: Config.stateDir + "/bar-position"
+        blockLoading: true
+        printErrors: false
+        onLoaded: { let pos = text().trim(); if (pos === "top" || pos === "bottom") Config.barPosition = pos; }
     }
 
     Process { id: themeProcess }
@@ -142,8 +141,7 @@ ShellRoot {
         function toggleBarPosition(): void {
             barVisible = false;
             Config.toggleBarPosition();
-            writeBarPosition.pos = Config.barPosition;
-            writeBarPosition.running = true;
+            barPositionFile.setText(Config.barPosition + "\n");
             barRepositionTimer.start();
         }
         function cycleTheme(): void { themeProcess.command = [Config.homeDir + "/.local/bin/theme-switch", "next"]; themeProcess.running = true; }
@@ -207,12 +205,10 @@ ShellRoot {
         function mediaNext(): void    { Music.next() }
         function mediaPrev(): void    { Music.prev() }
 
-        function setOsdVolume(vol: int, isMuted: bool): void { SystemState.volume = vol; SystemState.isMuted = isMuted; osdPopup.showVolume(vol, isMuted); }
+        function setOsdVolume(vol: int, isMuted: bool): void { osdPopup.showVolume(vol, isMuted) }
         function setOsdBrightness(bright: int): void { SystemState.brightness = bright; osdPopup.showBrightness(bright); }
         function toggleOsdCapsLock(): void { osdPopup.toggleCapsLock() }
 
-        function refreshVolume(): void       { monitors.refreshVolume() }
-        function refreshMic(): void          { monitors.refreshMic() }
         function refreshBrightness(): void   { monitors.refreshBrightness() }
         function refreshWifi(): void         { monitors.refreshWifi() }
         function refreshPowerProfile(): void { monitors.refreshPowerProfile() }

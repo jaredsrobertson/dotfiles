@@ -18,10 +18,6 @@ QtObject {
     property bool themeSwitching: false
 
     // --- Audio ---
-    property int volume: 50
-    property bool isMuted: false
-    property int micVolume: 50
-    property bool isMicMuted: false
 
     // --- Brightness ---
     property int brightness: 50

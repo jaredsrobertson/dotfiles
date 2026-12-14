@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Io
 import "../../globals"
 
 // Self-contained volume control: mute icon + label + percentage + draggable slider
@@ -12,11 +11,11 @@ Column {
         width: parent.width; height: volIcon.implicitHeight
         Text {
             id: volIcon
-            text: SystemState.isMuted ? "󰝟" : "󰓃"
-            color: SystemState.isMuted ? Theme.red : Theme.fg
+            text: Sound.muted ? "󰝟" : "󰓃"
+            color: Sound.muted ? Theme.red : Theme.fg
             font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
             anchors.verticalCenter: parent.verticalCenter
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: toggleMuteProcess.running = true }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Sound.toggleMute() }
         }
         Text {
             text: "Volume"; color: Theme.fg
@@ -24,7 +23,7 @@ Column {
             anchors.left: volIcon.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
         }
         Text {
-            text: SystemState.volume + "%"; color: Theme.fgAlpha(Config.alphaMeta)
+            text: Sound.volume + "%"; color: Theme.fgAlpha(Config.alphaMeta)
             font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
         }
@@ -32,12 +31,8 @@ Column {
 
     Slider {
         width: parent.width
-        value: SystemState.volume
-        fillColor: SystemState.isMuted ? Theme.red : Theme.accent
-        onMoved: function(v) { SystemState.volume = v }
-        onCommitted: function(v) { setVolProcess.targetVol = v; setVolProcess.running = true }
+        value: Sound.volume
+        fillColor: Sound.muted ? Theme.red : Theme.accent
+        onMoved: function(v) { Sound.setVolume(v) }
     }
-
-    Process { id: toggleMuteProcess; command: ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"] }
-    Process { id: setVolProcess; property int targetVol: 50; command: ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", (targetVol / 100).toFixed(2)] }
 }

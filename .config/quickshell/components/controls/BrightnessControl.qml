@@ -49,7 +49,7 @@ Column {
         commitMs: 80
         onMoved: function(v) { SystemState.brightness = v }
         onCommitted: function(v) {
-            setBrightProcess.command = ["bash", "-c", "~/.config/scripts/brightness.sh set " + v];
+            setBrightProcess.command = [Config.scriptsDir + "/brightness.sh", "set", String(v)];
             setBrightProcess.running = true;
         }
     }
