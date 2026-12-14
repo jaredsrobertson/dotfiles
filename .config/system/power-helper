@@ -1,0 +1,42 @@
+#!/bin/bash
+# =============================================================================
+# power-helper — the root-only steps of scripts/power-mode.sh and the GPU
+# restart button. Installed to /usr/local/bin/power-helper (root:root 755) by
+# bootstrap.sh, with a passwordless sudoers rule for this one file.
+#
+# Accepts only the exact values below; anything else exits 2.
+#
+#   power-helper profile low-power|balanced|performance|max-power
+#   power-helper powerd on|off               nvidia-powerd (Dynamic Boost)
+#   power-helper scx powersave|auto|gaming   scx_lavd via scx_loader
+#   power-helper mux hybrid|discrete         set the MUX, then reboot
+#   power-helper conservation 0|1            charge limit (ideapad_acpi)
+# =============================================================================
+
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+
+case "${1:-}:${2:-}" in
+    profile:low-power|profile:balanced|profile:performance|profile:max-power)
+        grep -qw -- "$2" /sys/firmware/acpi/platform_profile_choices || exit 3
+        echo "$2" > /sys/firmware/acpi/platform_profile
+        ;;
+    powerd:on)  systemctl start nvidia-powerd.service ;;
+    powerd:off) systemctl stop  nvidia-powerd.service ;;
+    scx:powersave|scx:auto|scx:gaming)
+        command -v scxctl >/dev/null || exit 0
+        scxctl switch -s lavd -m "$2" 2>/dev/null || scxctl start -s lavd -m "$2"
+        ;;
+    mux:hybrid|mux:discrete)
+        # LenovoLegionLinux "Hybrid Mode (GSync)": 1 = dGPU only (Discrete),
+        # 0 = Hybrid. Takes effect on the next boot, shared with Windows/Vantage.
+        f="$(compgen -G '/sys/bus/platform/drivers/legion/*/gsync' | head -n1)"
+        [[ -n "$f" ]] || exit 3
+        [[ "$2" == discrete ]] && echo 1 > "$f" || echo 0 > "$f"
+        systemctl reboot
+        ;;
+    conservation:0|conservation:1)
+        echo "$2" > /sys/bus/platform/drivers/ideapad_acpi/VPC2004:00/conservation_mode
+        ;;
+    *) exit 2 ;;
+esac

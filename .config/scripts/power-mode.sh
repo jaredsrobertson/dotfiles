@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# =============================================================================
+# power-mode.sh — Power modes, Gaming, and the unplug rule
+#
+#   power-mode.sh low|balanced|max   switch mode (ends Gaming if it was on)
+#   power-mode.sh gaming-on          Max Power + Gaming extras + DND
+#   power-mode.sh gaming-off         back to the mode before Gaming, DND off
+#   power-mode.sh unplugged          Gaming off; Max Power -> Balanced
+#   power-mode.sh restore            login: re-apply the saved mode (no reload)
+#   power-mode.sh status             key=value lines for QuickShell (Power.qml)
+#
+# Each mode sets every layer at once:
+#   | layer                 | low         | balanced | max                  |
+#   | power-profiles-daemon | power-saver | balanced | performance          |
+#   | firmware profile      | low-power   | balanced | max-power (Extreme)  |
+#   | nvidia-powerd         | stopped     | stopped  | running              |
+#   | scx_lavd mode         | powersave   | auto     | auto (gaming: gaming)|
+#   | panel / blur / anim   | 60 Hz, off, faster (hypr/power.lua)           |
+#
+# Root steps go through /usr/local/bin/power-helper (sudo -n, passwordless
+# rule installed by bootstrap). If the helper isn't installed those steps are
+# skipped and the rest still works.
+#
+# State: ~/.local/state/quickshell/power-mode (persists), gaming flag and the
+# pre-Gaming mode in $XDG_RUNTIME_DIR (cleared at logout/reboot).
+# =============================================================================
+
+set -u
+
+STATE_DIR="$HOME/.local/state/quickshell"
+MODE_FILE="$STATE_DIR/power-mode"
+RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+GAMING_FILE="$RUN_DIR/gaming-mode"
+PREV_FILE="$RUN_DIR/gaming-prev-mode"
+
+helper() { sudo -n /usr/local/bin/power-helper "$@" >/dev/null 2>&1; }
+
+current_mode() {
+    local m
+    m="$(head -n1 "$MODE_FILE" 2>/dev/null)"
+    case "$m" in low|balanced|max) echo "$m" ;; *) echo balanced ;; esac
+}
+
+write_mode() {
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$1" > "$MODE_FILE.tmp" && mv "$MODE_FILE.tmp" "$MODE_FILE"
+}
+
+# Apply every non-Hyprland layer for a mode.
+apply_system() {
+    local mode="$1" ppd scx
+    case "$mode" in
+        low)      ppd=power-saver; scx=powersave ;;
+        balanced) ppd=balanced;    scx=auto ;;
+        max)      ppd=performance; scx=auto ;;
+    esac
+    [[ -e "$GAMING_FILE" ]] && scx=gaming
+
+    powerprofilesctl set "$ppd" 2>/dev/null
+    # Firmware Extreme on top of ppd's "performance". The firmware may refuse
+    # it on battery; ppd's performance stays in effect then.
+    [[ "$mode" == max ]] && helper profile max-power
+
+    if [[ "$mode" == max ]]; then helper powerd on; else helper powerd off; fi
+    helper scx "$scx"
+}
+
+reload_hypr() { hyprctl reload >/dev/null 2>&1; }
+
+set_mode() {
+    local new="$1" old reload=false
+    old="$(current_mode)"
+
+    # Picking a mode by hand ends Gaming.
+    if [[ -e "$GAMING_FILE" ]]; then
+        rm -f "$GAMING_FILE" "$PREV_FILE"
+        makoctl mode -r do-not-disturb >/dev/null 2>&1
+        reload=true
+    fi
+
+    write_mode "$new"
+    apply_system "$new"
+    # Hyprland side only differs for Low Power (60 Hz, no blur, faster anims).
+    [[ "$old" != "$new" && ( "$old" == low || "$new" == low ) ]] && reload=true
+    $reload && reload_hypr
+}
+
+gaming_on() {
+    [[ -e "$GAMING_FILE" ]] && return
+    current_mode > "$PREV_FILE"
+    touch "$GAMING_FILE"
+    makoctl mode -a do-not-disturb >/dev/null 2>&1
+    write_mode max
+    apply_system max
+    reload_hypr
+}
+
+gaming_off() {
+    [[ -e "$GAMING_FILE" ]] || return
+    local prev
+    prev="$(head -n1 "$PREV_FILE" 2>/dev/null)"
+    case "$prev" in low|balanced|max) ;; *) prev=balanced ;; esac
+    rm -f "$GAMING_FILE" "$PREV_FILE"
+    makoctl mode -r do-not-disturb >/dev/null 2>&1
+    write_mode "$prev"
+    apply_system "$prev"
+    reload_hypr
+}
+
+status() {
+    echo "mode=$(current_mode)"
+    [[ -e "$GAMING_FILE" ]] && echo "gaming=1" || echo "gaming=0"
+    # MUX: Intel iGPU visible on PCI = Hybrid. Switchable from Linux only with
+    # the LenovoLegionLinux module loaded (its gsync attribute).
+    [[ -e /sys/bus/pci/devices/0000:00:02.0 ]] && echo "mux=hybrid" || echo "mux=discrete"
+    compgen -G "/sys/bus/platform/drivers/legion/*/gsync" >/dev/null && echo "mux_switchable=1" || echo "mux_switchable=0"
+}
+
+case "${1:-}" in
+    low|balanced|max) set_mode "$1" ;;
+    gaming-on)        gaming_on ;;
+    gaming-off)       gaming_off ;;
+    unplugged)
+        gaming_off
+        [[ "$(current_mode)" == max ]] && set_mode balanced
+        ;;
+    restore)          rm -f "$GAMING_FILE" "$PREV_FILE"; apply_system "$(current_mode)" ;;
+    status)           status ;;
+    *) echo "usage: power-mode.sh low|balanced|max|gaming-on|gaming-off|unplugged|restore|status" >&2; exit 2 ;;
+esac

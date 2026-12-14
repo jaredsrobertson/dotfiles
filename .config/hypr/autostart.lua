@@ -56,6 +56,10 @@ hl.on("hyprland.start", function()
     -- journal (journalctl --user -t hypridle) instead of /dev/null.
     hl.exec_cmd("systemd-cat -t hypridle hypridle")
 
+    -- Power mode: re-apply the saved mode's system side (ppd profile,
+    -- nvidia-powerd, scx). The Hyprland side was already read with the config.
+    hl.exec_cmd(S .. "power-mode.sh restore")
+
     -- Clipboard history
     hl.exec_cmd("wl-paste --type text --watch cliphist store &>/dev/null")
     hl.exec_cmd("wl-paste --type image --watch cliphist store &>/dev/null")

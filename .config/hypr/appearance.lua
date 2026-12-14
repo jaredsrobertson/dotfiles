@@ -166,30 +166,33 @@ hl.curve("quick",     { type = "bezier", points = { { 0.15, 0 },   { 0.1, 1 } } 
 -- subtle pop that reads as immediate.
 -- =============================================================================
 
+-- Low Power runs every animation faster (power.lua animScale, 0.7).
+local ANIM = require("power").animScale()
+
 -- Windows: 300ms uniform -> 240ms in / 130ms out, spring-driven.
-hl.animation({ leaf = "windowsIn",   enabled = true, speed = 2.4, spring = "snappy", style = "popin 88%" })
-hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.3, bezier = "quick",  style = "popin 92%" })
+hl.animation({ leaf = "windowsIn",   enabled = true, speed = 2.4 * ANIM, spring = "snappy", style = "popin 88%" })
+hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.3 * ANIM, bezier = "quick",  style = "popin 92%" })
 -- Tiling rearrange when a window opens/closes/moves. Critically damped so
 -- neighbouring windows do not wobble into place.
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.0, spring = "crisp" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.0 * ANIM, spring = "crisp" })
 
 -- Fades. Split in/out; both well under the ~200ms perceptual "instant" line.
-hl.animation({ leaf = "fadeIn",  enabled = true, speed = 1.5, bezier = "quick" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.1, bezier = "quick" })
+hl.animation({ leaf = "fadeIn",  enabled = true, speed = 1.5 * ANIM, bezier = "quick" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.1 * ANIM, bezier = "quick" })
 
 -- Layer surfaces — this is the QuickShell bar, launcher, and every overlay
 -- (keybinds, clipboard, themes, music). Previously UNSET, so all of it ran on
 -- Hyprland defaults while the rest of the config was tuned. Given how much of
 -- this desktop is QuickShell, this is the biggest felt change in the file.
-hl.animation({ leaf = "layersIn",      enabled = true, speed = 1.9, bezier = "md3_decel", style = "popin 90%" })
-hl.animation({ leaf = "layersOut",     enabled = true, speed = 1.3, bezier = "quick",     style = "popin 93%" })
-hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.5, bezier = "quick" })
-hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.1, bezier = "quick" })
+hl.animation({ leaf = "layersIn",      enabled = true, speed = 1.9 * ANIM, bezier = "md3_decel", style = "popin 90%" })
+hl.animation({ leaf = "layersOut",     enabled = true, speed = 1.3 * ANIM, bezier = "quick",     style = "popin 93%" })
+hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.5 * ANIM, bezier = "quick" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.1 * ANIM, bezier = "quick" })
 
 -- Workspace switching. 350ms -> 230ms; expo keeps the fast start that makes
 -- a slide read as responsive rather than as a transition you wait through.
-hl.animation({ leaf = "workspaces",       enabled = true, speed = 2.3, bezier = "expo",      style = "slide" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 2.0, bezier = "md3_decel", style = "slidevert" })
+hl.animation({ leaf = "workspaces",       enabled = true, speed = 2.3 * ANIM, bezier = "expo",      style = "slide" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 2.0 * ANIM, bezier = "md3_decel", style = "slidevert" })
 
 -- border_size = 0, so border and borderangle animate nothing. borderangle in
 -- particular is a continuous loop when enabled. Explicitly off.

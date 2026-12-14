@@ -11,7 +11,6 @@ Column {
 
     // --- Toggle state ---
     property bool dndEnabled: false
-    property bool caffeineEnabled: false
     property string transparencyMode: "solid"
     property string wallpaperMode: "solid"
     property bool notifsExpanded: false
@@ -20,7 +19,6 @@ Column {
     // so hotkey changes show up here too.
     Component.onCompleted: {
         fetchDnd.running = true;
-        fetchCaffeine.running = true;
     }
 
     function nextTransparency(mode) {
@@ -91,14 +89,11 @@ Column {
 
         ToggleChip {
             cellWidth: toggleGrid.cellW
-            active: allRoot.caffeineEnabled
-            icon: allRoot.caffeineEnabled ? "󰛊" : "󰾪"
-            label: "Keep Awake"
-            sublabel: allRoot.caffeineEnabled ? "Screen stays on" : "Off"
-            onClicked: {
-                if (allRoot.caffeineEnabled) enableIdleProcess.running = true;
-                else disableIdleProcess.running = true;
-            }
+            active: Power.stayAwake
+            icon: Power.stayAwake ? "󰅶" : "󰾪"
+            label: "Stay Awake"
+            sublabel: Power.stayAwake ? "Until unplugged" : "Off"
+            onClicked: Power.stayAwake = !Power.stayAwake
         }
 
         ToggleChip {
@@ -295,13 +290,6 @@ Column {
     }
     Process { id: toggleDndProcess; onExited: function(ec) { if (ec === 0) allRoot.dndEnabled = !allRoot.dndEnabled; } }
 
-    Process {
-        id: fetchCaffeine
-        command: ["bash", "-c", "pgrep -x hypridle >/dev/null 2>&1 && echo running || echo stopped"]
-        stdout: SplitParser { onRead: message => { allRoot.caffeineEnabled = message.trim() === "stopped"; } }
-    }
-    Process { id: disableIdleProcess; command: ["pkill", "-x", "hypridle"]; onExited: { allRoot.caffeineEnabled = true } }
-    Process { id: enableIdleProcess; command: ["bash", "-c", "systemd-cat -t hypridle hypridle &"]; onExited: { allRoot.caffeineEnabled = false } }
 
     // Mode files: watched, so the chips follow hotkeys and theme-switch too.
     // Empty text (mid-truncate write) keeps the previous value. The toggle

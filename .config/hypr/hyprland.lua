@@ -53,4 +53,5 @@ require("transparency")  -- after appearance: overrides its opacity/blur base
 require("hosts." .. HOST)
 require("keybinds")
 require("rules")
+require("power").apply()    -- last: Low Power overrides blur, Gaming adds rules
 require("autostart")

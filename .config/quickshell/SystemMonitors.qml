@@ -32,16 +32,16 @@ Item {
     // Battery notification state
     property int lastNotifiedThreshold: -1
     readonly property int battWarnThreshold: {
-        switch (SystemState.powerProfile) {
-            case "performance": return 35;
-            case "balanced":    return 25;
+        switch (Power.mode) {
+            case "max":      return 35;
+            case "balanced": return 25;
             default:            return 20;
         }
     }
     readonly property int battCritThreshold: {
-        switch (SystemState.powerProfile) {
-            case "performance": return 20;
-            case "balanced":    return 15;
+        switch (Power.mode) {
+            case "max":      return 20;
+            case "balanced": return 15;
             default:            return 10;
         }
     }
@@ -376,10 +376,10 @@ Item {
                 let level = SystemState.battPercent;
                 if (SystemState.isCharging || level > battWarnThreshold) { lastNotifiedThreshold = -1; }
                 else if (level > 0 && level <= battCritThreshold && lastNotifiedThreshold !== battCritThreshold) {
-                    batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery", "Battery Critical", level + "% remaining (" + SystemState.powerProfile + ")"];
+                    batteryNotify.command = ["notify-send", "--urgency=critical", "--app-name=Battery", "Battery Critical", level + "% remaining (" + Power.mode + ")"];
                     batteryNotify.running = true; lastNotifiedThreshold = battCritThreshold;
                 } else if (level > battCritThreshold && level <= battWarnThreshold && lastNotifiedThreshold !== battWarnThreshold) {
-                    batteryNotify.command = ["notify-send", "--app-name=Battery", "Battery Low", level + "% remaining (" + SystemState.powerProfile + ")"];
+                    batteryNotify.command = ["notify-send", "--app-name=Battery", "Battery Low", level + "% remaining (" + Power.mode + ")"];
                     batteryNotify.running = true; lastNotifiedThreshold = battWarnThreshold;
                 }
             }

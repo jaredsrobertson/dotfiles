@@ -75,7 +75,8 @@ for _, output in ipairs({ "eDP-1", "eDP-2" }) do
         output   = output,
         -- `highrr` = highest refresh at the best resolution. Plain `preferred`
         -- picks the EDID preferred-mode flag, which on this panel is 60Hz.
-        mode     = "highrr",
+        -- Low Power: "preferred" = 60 Hz on this panel (hypr/power.lua).
+        mode     = require("power").panelMode(),
         position = "auto",
         scale    = 1.33,
     })

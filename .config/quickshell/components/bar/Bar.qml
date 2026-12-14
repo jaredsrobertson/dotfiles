@@ -23,6 +23,13 @@ PanelWindow {
     implicitHeight: Config.barHeight
     color: "transparent"
 
+    // Stay awake / Gaming: block idle dim/lock/suspend while this window is
+    // mapped. hypridle keeps running, so lid close still locks + suspends.
+    IdleInhibitor {
+        window: root
+        enabled: Power.stayAwake || Power.gaming
+    }
+
     // LEFT: Media (conditional)
     Media {
         anchors.left: parent.left
@@ -63,6 +70,15 @@ PanelWindow {
 
         Network {
             anchors.verticalCenter: parent.verticalCenter
+        }
+
+        // Stay awake / Gaming indicator (opens the battery page)
+        BarButton {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Power.stayAwake || Power.gaming
+            glyph: Power.gaming ? "󰊴" : "󰅶"
+            glyphColor: Theme.accent
+            menuPage: "battery"
         }
 
         Battery {

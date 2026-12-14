@@ -123,4 +123,51 @@ Column {
     // =========================================================================
 
     PowerProfileChips { width: parent.width }
+
+    Grid {
+        id: powerToggles
+        width: parent.width
+        columns: 2
+        rowSpacing: 6
+        columnSpacing: 6
+        property real cellW: (width - columnSpacing) / 2
+
+        ToggleChip {
+            cellWidth: powerToggles.cellW
+            active: Power.gaming
+            icon: "󰊴"
+            label: "Gaming"
+            sublabel: Power.gaming ? "Max Power · VRR · DND" : "Off"
+            onClicked: Power.setGaming(!Power.gaming)
+        }
+
+        ToggleChip {
+            cellWidth: powerToggles.cellW
+            active: Power.stayAwake
+            icon: Power.stayAwake ? "󰅶" : "󰾪"
+            label: "Stay Awake"
+            sublabel: Power.stayAwake ? "Until unplugged" : "Off"
+            onClicked: Power.stayAwake = !Power.stayAwake
+        }
+    }
+
+    // GPU MUX: reboot into the other mode. Two clicks (the second within 4 s)
+    // because it restarts the laptop.
+    ToggleChip {
+        id: gpuRestart
+        visible: Power.muxSwitchable
+        cellWidth: parent.width
+        property bool armed: false
+        readonly property string target: Power.mux === "hybrid" ? "Discrete" : "Hybrid"
+        active: armed
+        icon: "󰢮"
+        label: "Restart in " + target
+        sublabel: armed ? "Click again to restart now"
+                        : (target === "Discrete" ? "NVIDIA renders + drives the display" : "Intel display, NVIDIA sleeps · better battery")
+        onClicked: {
+            if (armed) { armed = false; Power.restartGpu(); }
+            else { armed = true; disarm.restart(); }
+        }
+        Timer { id: disarm; interval: 4000; onTriggered: gpuRestart.armed = false }
+    }
 }

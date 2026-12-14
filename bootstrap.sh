@@ -274,6 +274,36 @@ case "$DO_SDDM" in
 esac
 
 # =============================================================================
+# 8b. Power helper (laptops, sudo): root steps of power-mode.sh + GPU restart
+# =============================================================================
+place_power() {
+    local SRC="$HOME/.config/system/power-helper"
+    [[ -f "$SRC" ]] || { warn "$SRC missing — skipping"; return; }
+    sudo install -Dm755 -o root -g root "$SRC" /usr/local/bin/power-helper
+    # Passwordless for this one root-owned file. visudo -c validates only this
+    # file; a bad rule is removed so it can never wedge sudo.
+    echo "$USER ALL=(root) NOPASSWD: /usr/local/bin/power-helper" \
+        | sudo tee /etc/sudoers.d/power-helper >/dev/null
+    sudo chmod 440 /etc/sudoers.d/power-helper
+    if sudo visudo -c -f /etc/sudoers.d/power-helper >/dev/null 2>&1; then
+        say "power-helper + sudoers rule installed ($USER)"
+    else
+        sudo rm -f /etc/sudoers.d/power-helper
+        warn "power-helper sudoers rule failed visudo — removed (root power steps skipped)"
+    fi
+}
+
+section "Power helper"
+if ! compgen -G "/sys/class/power_supply/BAT*" >/dev/null; then
+    say "no battery — skipped"
+elif cmp -s "$HOME/.config/system/power-helper" /usr/local/bin/power-helper && [[ -f /etc/sudoers.d/power-helper ]]; then
+    say "up to date"
+else
+    read -rp "  Install/update power-helper (needs sudo)? [y/N] " ans
+    if [[ "$ans" =~ ^[Yy]$ ]]; then place_power; else say "skipped"; fi
+fi
+
+# =============================================================================
 # 9. Reload running session (update only — fresh has no session yet)
 # =============================================================================
 if [[ "$MODE" == "update" ]]; then
