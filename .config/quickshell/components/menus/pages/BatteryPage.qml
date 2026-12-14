@@ -124,6 +124,20 @@ Column {
 
     PowerProfileChips { width: parent.width }
 
+    // Idle profile: what happens when the laptop is left alone
+    Text {
+        width: parent.width
+        text: {
+            if (Power.stayAwake || Power.gaming) return "Idle: stays awake";
+            return Power.idleProfile === "home"
+                ? "Idle: Home  ·  lock at 60 min  ·  sleep at 2 h"
+                : "Idle: Away  ·  lock at 7 min  ·  sleep at 30 min";
+        }
+        color: Theme.fgAlpha(Config.alphaMeta)
+        font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
+        elide: Text.ElideRight
+    }
+
     Grid {
         id: powerToggles
         width: parent.width

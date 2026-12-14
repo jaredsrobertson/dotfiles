@@ -58,6 +58,31 @@ Column {
         color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
     }
 
+    // Trusted network = Home idle profile while plugged in (idle-gate.sh)
+    Item {
+        visible: root.wifiUp && Power.onWifi
+        width: parent.width; height: 22
+        Text {
+            text: "Trusted network  ·  longer idle when plugged in"
+            color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - trustTrack.width - 8; elide: Text.ElideRight
+        }
+        Rectangle {
+            id: trustTrack; width: 38; height: 18; radius: 9
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            color: Power.wifiTrusted ? Theme.green : Theme.fgAlpha(Config.alphaMuted)
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
+            Rectangle {
+                width: 14; height: 14; radius: 7; color: Theme.bg
+                anchors.verticalCenter: parent.verticalCenter
+                x: Power.wifiTrusted ? trustTrack.width - width - 2 : 2
+                Behavior on x { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutBack } }
+            }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Power.toggleTrust() }
+        }
+    }
+
     // --- Live Speed (primary interface — eth or wifi) ---
     Row {
         width: parent.width; spacing: 0
