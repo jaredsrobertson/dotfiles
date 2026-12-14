@@ -27,7 +27,7 @@ Singleton {
     property bool musicSink: false              // "Music" PipeWire output present
 
     // Visualizer style, saved by the daemon (prefs.json); click a visualizer to cycle.
-    readonly property var visStyles: ["bars", "mirror", "wave", "ring", "scope"]
+    readonly property var visStyles: ["bars", "mirror", "wave", "ring"]
     property string visStyle: "bars"
     function cycleVis() {
         visStyle = visStyles[(visStyles.indexOf(visStyle) + 1) % visStyles.length];

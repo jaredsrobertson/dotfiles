@@ -7,10 +7,9 @@ import "../../globals"
 //   mirror  spectrum bars from the center, up and down
 //   wave    smooth filled curve through the spectrum
 //   ring    spectrum bars around a circle (NowPlaying puts the cover inside)
-//   scope   oscilloscope: the raw waveform, steadied on a zero crossing
-// Spectrum: cava (64 bars, 30 fps). Scope: scripts/music/scope.py (pacat).
-// Both listen to the "Music" output when it exists (before the music volume,
-// music only), else to the default output. They run only while `running`.
+// cava (64 bars, 30 fps) listens to the "Music" output when it exists (before
+// the music volume, music only), else to the default output. Runs only while
+// `running`.
 Item {
     id: root
 
@@ -20,18 +19,16 @@ Item {
     property real spacing: 2
     property real ringInner: Math.min(width, height) * 0.36   // ring: cover radius
     property var levels: []          // spectrum, 0..100
-    property var samples: []         // scope, -100..100
     readonly property int bars: 64
-    readonly property bool spectrum: style !== "scope"
 
     signal clicked()
 
-    onRunningChanged: if (!running) { levels = []; samples = []; canvas.requestPaint(); }
-    onStyleChanged: { levels = []; samples = []; canvas.requestPaint(); }
+    onRunningChanged: if (!running) { levels = []; canvas.requestPaint(); }
+    onStyleChanged: { levels = []; canvas.requestPaint(); }
 
     Process {
         id: cava
-        running: root.running && root.spectrum
+        running: root.running
         command: ["cava", "-p", Config.scriptsDir + "/music/" + (Music.musicSink ? "cava-music.conf" : "cava.conf")]
         stdout: SplitParser {
             onRead: data => {
@@ -40,22 +37,6 @@ Item {
                 for (let i = 0; i < root.bars; i++) out[i] = parseInt(parts[i]) || 0;
                 root.levels = out;
                 if (root.style !== "bars" && root.style !== "mirror") canvas.requestPaint();
-            }
-        }
-    }
-
-    Process {
-        id: scope
-        running: root.running && root.style === "scope"
-        command: ["python3", "-u", Config.scriptsDir + "/music/scope.py",
-                  Music.musicSink ? "music.monitor" : "@DEFAULT_MONITOR@"]
-        stdout: SplitParser {
-            onRead: data => {
-                let parts = data.split(";");
-                let out = new Array(parts.length);
-                for (let i = 0; i < parts.length; i++) out[i] = parseInt(parts[i]) || 0;
-                root.samples = out;
-                canvas.requestPaint();
             }
         }
     }
@@ -81,7 +62,7 @@ Item {
         }
     }
 
-    // --- wave / ring / scope: drawn ---
+    // --- wave / ring: drawn ---
     Canvas {
         id: canvas
         anchors.fill: parent
@@ -129,19 +110,6 @@ Item {
                     ctx.lineTo(cx + r1 * Math.cos(ang), cy + r1 * Math.sin(ang));
                     ctx.stroke();
                 }
-            } else if (root.style === "scope") {
-                let sm = root.samples, mid = h / 2;
-                ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, 0.18); ctx.lineWidth = 1;
-                ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
-                if (sm.length < 2) return;
-                let dx = w / (sm.length - 1);
-                ctx.beginPath();
-                for (let i = 0; i < sm.length; i++) {
-                    let y = mid - (sm[i] / 100) * (h / 2 - 2);
-                    if (i === 0) ctx.moveTo(0, y); else ctx.lineTo(i * dx, y);
-                }
-                ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, 1); ctx.lineWidth = 2;
-                ctx.lineJoin = "round"; ctx.stroke();
             }
         }
     }
