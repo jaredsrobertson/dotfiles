@@ -10,8 +10,8 @@
 -- `hyprctl reload` only when the config side changes (to/from Low Power,
 -- gaming on/off).
 --
---   panelMode()  internal panel mode: Low Power = "preferred" (60 Hz on this
---                panel), else "highrr" (240 Hz). Used by hosts/laptop.lua.
+--   lowPower()   true in Low Power. hosts/laptop.lua picks the panel mode
+--                from it (60 Hz vs highest refresh).
 --   animScale()  animation speed factor; < 1 = faster. Used by appearance.lua.
 --   apply()      Low Power: blur + shadows off (after transparency.lua).
 --                Gaming: tearing for fullscreen windows, VRR fullscreen-only.
@@ -39,8 +39,8 @@ function M.gaming()
     return true
 end
 
-function M.panelMode()
-    return M.mode() == "low" and "preferred" or "highrr"
+function M.lowPower()
+    return M.mode() == "low"
 end
 
 function M.animScale()

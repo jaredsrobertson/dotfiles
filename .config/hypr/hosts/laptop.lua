@@ -75,8 +75,9 @@ for _, output in ipairs({ "eDP-1", "eDP-2" }) do
         output   = output,
         -- `highrr` = highest refresh at the best resolution. Plain `preferred`
         -- picks the EDID preferred-mode flag, which on this panel is 60Hz.
-        -- Low Power: "preferred" = 60 Hz on this panel (hypr/power.lua).
-        mode     = require("power").panelMode(),
+        -- Low Power (hypr/power.lua): 60 Hz, named explicitly. "preferred"
+        -- is not 60 Hz on this panel once Intel drives it (Hybrid).
+        mode     = require("power").lowPower() and "2560x1600@60" or "highrr",
         position = "auto",
         scale    = 1.33,
     })
