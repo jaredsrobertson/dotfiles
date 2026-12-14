@@ -97,9 +97,10 @@ PanelWindow {
     // Apps come from Quickshell's own desktop-entry index: no Python parse on
     // first open, and it tracks .desktop changes live, so installs/removals
     // show up without restarting QuickShell. Applications already exclude
-    // Hidden/NoDisplay entries. Launch path is unchanged (execString with
-    // field codes stripped; runInTerminal -> kitty), because
-    // DesktopEntry.execute() ignores runInTerminal and field codes.
+    // Hidden/NoDisplay entries. Launch (see launch()): GUI apps by desktop id
+    // through uwsm when the session runs under it, else execString with field
+    // codes stripped; runInTerminal -> kitty. DesktopEntry.execute() is not
+    // used: it ignores runInTerminal and keeps apps in QuickShell's unit.
     function buildAppCache() {
         let apps = DesktopEntries.applications.values;
         let cache = [];
@@ -108,6 +109,7 @@ PanelWindow {
             if (!a || !a.name) continue;
             cache.push({
                 label: a.name,
+                id: a.id || "",
                 exec: (a.execString || "").replace(/ %[fFuUdDnNickvm]/g, ""),
                 terminal: a.runInTerminal === true
             });
@@ -135,7 +137,7 @@ PanelWindow {
                 for (let i = 0; i < _appCache.length; i++) {
                     if (_appCache[i].label === _history[h] && !shown[_history[h]]) {
                         shown[_history[h]] = true;
-                        resultsModel.append({ kind: "app", label: _appCache[i].label, sublabel: "", glyph: "", actionData: _appCache[i].exec, flag: _appCache[i].terminal });
+                        resultsModel.append({ kind: "app", label: _appCache[i].label, sublabel: "", glyph: "", actionData: _appCache[i].exec, flag: _appCache[i].terminal, desktopId: _appCache[i].id });
                         break;
                     }
                 }
@@ -147,7 +149,7 @@ PanelWindow {
             remaining.sort(function(a, b) { return a.label.localeCompare(b.label); });
             let limit = Math.min(remaining.length, 50 - resultsModel.count);
             for (let i = 0; i < limit; i++) {
-                resultsModel.append({ kind: "app", label: remaining[i].label, sublabel: "", glyph: "", actionData: remaining[i].exec, flag: remaining[i].terminal });
+                resultsModel.append({ kind: "app", label: remaining[i].label, sublabel: "", glyph: "", actionData: remaining[i].exec, flag: remaining[i].terminal, desktopId: remaining[i].id });
             }
         } else {
             let filtered = [];
@@ -161,7 +163,7 @@ PanelWindow {
             });
             let limit = Math.min(filtered.length, 50);
             for (let i = 0; i < limit; i++) {
-                resultsModel.append({ kind: "app", label: filtered[i].label, sublabel: "", glyph: "", actionData: filtered[i].exec, flag: filtered[i].terminal });
+                resultsModel.append({ kind: "app", label: filtered[i].label, sublabel: "", glyph: "", actionData: filtered[i].exec, flag: filtered[i].terminal, desktopId: filtered[i].id });
             }
         }
     }
@@ -181,7 +183,7 @@ PanelWindow {
         for (let i = 0; i < commandList.length; i++) {
             let c = commandList[i];
             if (q === "" || c.label.toLowerCase().includes(q)) {
-                resultsModel.append({ kind: "command", label: c.label, sublabel: "", glyph: c.glyph, actionData: c.cmd, flag: false });
+                resultsModel.append({ kind: "command", label: c.label, sublabel: "", glyph: c.glyph, actionData: c.cmd, flag: false, desktopId: "" });
             }
         }
     }
@@ -235,7 +237,7 @@ PanelWindow {
                     else if (/\.(pdf|doc|docx|odt|txt|md)$/i.test(path)) glyph = "󰈙";
                     else if (/\.(zip|tar|gz|xz|7z|rar)$/i.test(path)) glyph = "󰗄";
                     else if (/\.(py|js|ts|rs|go|c|cpp|h|sh|qml|json|yaml|toml|conf)$/i.test(path)) glyph = "󰲋";
-                    resultsModel.append({ kind: "file", label: filename, sublabel: path, glyph: glyph, actionData: path, flag: false });
+                    resultsModel.append({ kind: "file", label: filename, sublabel: path, glyph: glyph, actionData: path, flag: false, desktopId: "" });
                 }
             }
         }
@@ -245,6 +247,17 @@ PanelWindow {
     // Activate — dispatch by kind
     // =========================================================================
 
+    // Detached (setsid -f) so the launcher's Process returns at once. Under
+    // uwsm (hypr/session.lua exports DOTFILES_UWSM) each app gets its own
+    // unit; otherwise it would live and die with QuickShell's unit.
+    readonly property bool _uwsm: (Quickshell.env("DOTFILES_UWSM") || "") !== ""
+    function launch(argv) {
+        let pre = root._uwsm ? ["setsid", "-f", "uwsm", "app", "--"]
+                             : ["setsid", "-f", "systemd-run", "--user", "--scope", "--quiet", "--collect", "--"];
+        launchProcess.command = pre.concat(argv);
+        launchProcess.running = true;
+    }
+
     function activateItem(index) {
         if (index < 0 || index >= resultsModel.count) return;
         let item = resultsModel.get(index);
@@ -252,17 +265,16 @@ PanelWindow {
         if (item.kind === "app") {
             recordLaunch(item.label);
             ShellBus.call("closeLauncher", "");
-            if (item.flag) { launchProcess.command = ["kitty", "-e", "bash", "-c", item.actionData]; }
-            else { launchProcess.command = ["bash", "-c", "exec $1 &", "bash", item.actionData]; }
-            launchProcess.running = true;
+            if (item.flag) launch(["kitty", "-e", "bash", "-c", item.actionData]);
+            else if (root._uwsm && item.desktopId) launch([item.desktopId.endsWith(".desktop") ? item.desktopId : item.desktopId + ".desktop"]);
+            else launch(["bash", "-c", item.actionData]);
         } else if (item.kind === "command") {
             ShellBus.call("closeLauncher", "");
             launchProcess.command = ["bash", "-c", item.actionData];
             launchProcess.running = true;
         } else if (item.kind === "file") {
             ShellBus.call("closeLauncher", "");
-            launchProcess.command = ["xdg-open", item.actionData];
-            launchProcess.running = true;
+            launch(["xdg-open", item.actionData]);
         }
     }
 

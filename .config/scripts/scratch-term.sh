@@ -29,7 +29,9 @@ if exists; then
     exit 0
 fi
 
-kitty --class "$NAME" "$@" &
+# Own systemd unit under uwsm (DOTFILES_UWSM is set by hypr/session.lua).
+# shellcheck disable=SC2086
+${DOTFILES_UWSM:+uwsm app --} kitty --class "$NAME" "$@" &
 
 # Reveal once mapped (cold kitty start can take a few hundred ms).
 for _ in $(seq 1 25); do

@@ -1,0 +1,14 @@
+# Started by hypr/autostart.lua after the environment import (not enabled:
+# enabling would let uwsm start it before Hyprland's env reaches systemd).
+# Clipboard history watcher. Instances: cliphist@text, cliphist@image.
+# cliphist-store.sh drops password-manager secrets before cliphist sees them.
+[Unit]
+Description=Clipboard history (%i)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/wl-paste --type %i --watch %h/.config/scripts/cliphist-store.sh
+Restart=on-failure
+RestartSec=2

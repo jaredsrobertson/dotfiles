@@ -1,0 +1,13 @@
+# Started by hypr/autostart.lua after the environment import (not enabled:
+# enabling would let uwsm start it before Hyprland's env reaches systemd).
+[Unit]
+Description=QuickShell workspace overview (SUPER+Tab)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/quickshell -c overview
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5

@@ -1,0 +1,13 @@
+# Started by hypr/autostart.lua after the environment import (not enabled:
+# enabling would let uwsm start it before Hyprland's env reaches systemd).
+# Update tray applet (bar's pinned update icon). It exits for good if no
+# StatusNotifierWatcher exists yet; QuickShell is the watcher, so wait for it.
+[Unit]
+Description=Update notifier tray applet
+PartOf=graphical-session.target
+After=graphical-session.target quickshell.service
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sh -c 'for i in $(seq 100); do busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && exit 0; sleep 0.1; done; exit 1'
+ExecStart=/bin/sh -c 'for c in cachy-update arch-update; do command -v "$c" >/dev/null && exec "$c" --tray; done; exit 1'

@@ -37,6 +37,9 @@ local function bind(keys, dispatcher, label, opts, shown)
 end
 
 local function exec(cmd) return hl.dsp.exec_cmd(cmd) end
+-- GUI apps get their own unit under uwsm (session.lua); scripts/IPC stay plain
+local app = require("session").app
+local function run(cmd) return exec(app(cmd)) end
 local function qs(method) return exec("quickshell ipc call shell " .. method) end
 
 local DIRECTIONS = { "left", "right", "up", "down" }
@@ -44,12 +47,12 @@ local DIRECTIONS = { "left", "right", "up", "down" }
 -- =============================================================================
 section("Apps")
 -- =============================================================================
-bind(MOD .. " + Q",         exec("kitty"),                                        "Terminal")
+bind(MOD .. " + Q",         run("kitty"),                                         "Terminal")
 bind(MOD .. " + grave",     exec(S .. "scratch-term.sh dropdown"),                "Dropdown terminal")
 bind(MOD .. " + Z",         exec(S .. "scratch-term.sh tmux tmux new -As scratch"), "Tmux")
-bind(MOD .. " + E",         exec("dolphin"),                                      "File manager")
-bind(MOD .. " + SHIFT + E", exec("kitty -e yazi"),                                "Terminal file manager")
-bind(MOD .. " + B",         exec("MOZ_APP_REMOTINGNAME=zen-default zen-browser"), "Browser")
+bind(MOD .. " + E",         run("dolphin"),                                       "File manager")
+bind(MOD .. " + SHIFT + E", run("kitty -e yazi"),                                 "Terminal file manager")
+bind(MOD .. " + B",         run("env MOZ_APP_REMOTINGNAME=zen-default zen-browser"), "Browser")
 bind(MOD .. " + A",         exec(S .. "ai-panel.sh"),                             "AI browser")
 bind(MOD .. " + M",         qs("toggleMusic"),                                    "Music panel")
 bind(MOD .. " + SHIFT + M", hl.dsp.workspace.toggle_special("music"),             "Spotify app")

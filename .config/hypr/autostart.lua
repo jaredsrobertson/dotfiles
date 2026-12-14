@@ -1,83 +1,54 @@
 -- =============================================================================
--- autostart.lua — startup processes
+-- autostart.lua — session start
 --
--- CRITICAL: everything here MUST live inside hl.on("hyprland.start", ...).
+-- Everything here lives inside hl.on("hyprland.start", ...): there is no
+-- exec-once in Lua, and a bare hl.exec_cmd() runs on EVERY config parse
+-- (every reload, including each theme switch).
 --
--- There is no exec-once in Lua. A bare top-level hl.exec_cmd() runs on EVERY
--- config parse, which includes every reload (theme-switch rewrites
--- theme/colors.lua, which the inotify watcher reloads). Outside this handler
--- you would spawn a second QuickShell, a second hypridle, and duplicate
--- cliphist watchers on every theme change.
---
--- hyprland.start fires once off the compositor start bus. Handlers registered
--- on a later reload never fire, which is exactly exec-once semantics.
---
--- Long bracket strings ([==[ ... ]==]) are used for the shell one-liners so the
--- embedded quotes and $ need no escaping. Commands run under /bin/sh -c.
+-- Long-running daemons are systemd user units (~/.config/systemd/user, plus
+-- the units hypridle and hyprpolkitagent ship): restart on failure, logs in
+-- the journal (journalctl --user -u <unit>), stopped with the session
+-- (PartOf=graphical-session.target). Started explicitly below, after the
+-- environment import, so they see the same env as Hyprland's children, with
+-- or without uwsm. (awww, mako, notification-logger and the KDE Connect
+-- bridge are also enabled by bootstrap; starting them again is a no-op.)
 -- =============================================================================
 
 local HOME = os.getenv("HOME")
 local S    = HOME .. "/.config/scripts/"
-local BIN  = HOME .. "/.local/bin/"
+local app  = require("session").app
+
+local UNITS = table.concat({
+    "quickshell", "quickshell-overview",
+    "mako", "notification-logger", "kdeconnect-clipboard-bridge",
+    "hypridle", "hyprpolkitagent",
+    "cliphist@text", "cliphist@image",
+    "easyeffects", "cachy-update-tray",
+}, " ")
 
 hl.on("hyprland.start", function()
     -- Login lock (autologin setups): FIRST, before anything else is on screen.
     -- No-op unless scripts/setup-autologin.sh enabled it on this machine.
     hl.exec_cmd(S .. "login-lock.sh")
 
-    -- Session / portal setup (must run first — services need WAYLAND_DISPLAY).
-    -- XDG_CURRENT_DESKTOP is already exported by env.lua's hl.env(..., true);
-    -- WAYLAND_DISPLAY is set by Hyprland itself, so it still needs this.
-    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
-    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
-
-    -- Ensure persistent state directory exists
-    hl.exec_cmd("mkdir -p " .. HOME .. "/.local/state/quickshell")
-
-    -- Wallpaper daemon (systemd handles restart)
-    hl.exec_cmd("systemctl --user start awww-daemon")
-
-    -- Apply current theme (sets wallpaper, generates configs, reads persisted
-    -- wallpaper mode). Note the guard now checks for theme/colors.LUA — the
-    -- hyprlang colors.conf is no longer what the config reads.
-    hl.exec_cmd([==[bash -c '[ -f ~/.local/state/quickshell/theme-wallpaper.png ] && [ -f ~/.config/hypr/theme/colors.lua ] || ~/.local/bin/theme-switch "$(cat ~/.config/themes/.current 2>/dev/null || echo tokyo-night)"' &>/dev/null]==])
-
-    -- Status bar (restart on crash, min 5s between restarts).
-    -- Copies staged Theme.qml before each launch so QS always boots with the
-    -- latest theme. SIGTERM/SIGINT trap ensures clean exit during shutdown
-    -- (prevents a respawn fight with systemd).
-    hl.exec_cmd([==[bash -c 'RUNNING=true; trap "RUNNING=false; pkill -x quickshell 2>/dev/null; exit 0" SIGTERM SIGINT SIGHUP; while $RUNNING; do [ -f ~/.local/state/quickshell/Theme.qml.staged ] && cp ~/.local/state/quickshell/Theme.qml.staged ~/.config/quickshell/globals/Theme.qml; S=$(date +%s); quickshell 2>/dev/null; $RUNNING || exit 0; E=$(($(date +%s) - S)); [ $E -lt 5 ] && sleep $((5 - E)); done' &>/dev/null]==])
-
-    -- Notifications + history logger (systemd handles restart)
-    hl.exec_cmd("systemctl --user start mako")
-    hl.exec_cmd("systemctl --user start notification-logger")
-
-    -- Idle management. systemd-cat sends hypridle + hyprlock output to the
-    -- journal (journalctl --user -t hypridle) instead of /dev/null.
-    hl.exec_cmd("systemd-cat -t hypridle hypridle")
+    -- One ordered chain:
+    --   1. hand Hyprland's environment (WAYLAND_DISPLAY, QT_*, cursor, …) to
+    --      systemd + dbus, so units see what Hyprland children see
+    --   2. wallpaper daemon, then (first boot only) generate theme files —
+    --      theme-switch paints the wallpaper, so awww must be up first
+    --   3. start the other units
+    hl.exec_cmd([==[sh -c '
+        dbus-update-activation-environment --systemd --all
+        systemctl --user start awww-daemon
+        [ -f ~/.local/state/quickshell/theme-wallpaper.png ] && [ -f ~/.config/hypr/theme/colors.lua ] \
+            || ~/.local/bin/theme-switch "$(cat ~/.config/themes/.current 2>/dev/null || echo tokyo-night)"
+        systemctl --user start --no-block ]==] .. UNITS .. [==[
+    ' >/dev/null 2>&1]==])
 
     -- Power mode: re-apply the saved mode's system side (ppd profile,
     -- nvidia-powerd, scx). The Hyprland side was already read with the config.
     hl.exec_cmd(S .. "power-mode.sh restore")
 
-    -- Clipboard history (cliphist-store.sh drops password-manager secrets)
-    hl.exec_cmd("wl-paste --type text --watch " .. S .. "cliphist-store.sh &>/dev/null")
-    hl.exec_cmd("wl-paste --type image --watch " .. S .. "cliphist-store.sh &>/dev/null")
-
-    -- Authentication agent
-    hl.exec_cmd("hyprpolkitagent &>/dev/null")
-
-    -- Speaker DSP in the background, no window. Presets and per-device
-    -- autoload live in ~/.local/share/easyeffects.
-    hl.exec_cmd("easyeffects --service-mode --hide-window &>/dev/null")
-
-    -- Session windows
-    hl.exec_cmd("kitty --title boot-terminal")
-    hl.exec_cmd("quickshell -c overview")
-
-    -- Update tray applet (bar's pinned update icon). It exits for good if no
-    -- StatusNotifierWatcher is on the bus yet — which is why the stock XDG
-    -- autostart entry fails at login — so wait (max 10s) for QuickShell (the
-    -- tray host/watcher) to claim the name first.
-    hl.exec_cmd([==[sh -c 'for i in $(seq 100); do busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && break; sleep 0.1; done; for c in cachy-update arch-update; do command -v "$c" >/dev/null 2>&1 && exec "$c" --tray; done' >/dev/null 2>&1]==])
+    -- Session window
+    hl.exec_cmd(app("kitty --title boot-terminal"))
 end)

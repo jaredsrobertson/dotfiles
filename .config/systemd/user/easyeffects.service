@@ -1,0 +1,13 @@
+# Started by hypr/autostart.lua after the environment import (not enabled:
+# enabling would let uwsm start it before Hyprland's env reaches systemd).
+[Unit]
+Description=EasyEffects speaker DSP (no window)
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service wireplumber.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/easyeffects --service-mode --hide-window
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5

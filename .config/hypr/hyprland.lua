@@ -48,6 +48,7 @@ local HOST = isLaptop() and "laptop" or "desktop"
 
 -- Order matters: palette must resolve before appearance uses it.
 require("env")
+require("session")       -- uwsm detection; keybinds/autostart use .app()
 require("appearance")
 require("transparency")  -- after appearance: overrides its opacity/blur base
 require("hosts." .. HOST)

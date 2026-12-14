@@ -389,46 +389,4 @@ Item {
     }
     Process { id: batteryNotify }
 
-    // =========================================================================
-    // Live theme reload
-    // =========================================================================
-
-    // theme-switch writes resolved-colors.json (tmp + rename, post --accent
-    // override) in the same ~1 ms commit as kitty, wallpaper and Hyprland, so
-    // QuickShell follows a file watch instead of an IPC process + jq. All
-    // colors are assigned in one JS block, so they land on the same frame.
-    // themeSwitching pauses every color Behavior for the switch: everything
-    // snaps together instead of easing over 80-250 ms.
-    readonly property var _themeKeys: ({
-        "themeName": "themeName", "themeId": "themeId", "bg": "bg", "fg": "fg",
-        "cursor": "cursor", "selection_bg": "selectionBg", "selection_fg": "selectionFg",
-        "accent": "accent", "accent_alt": "accentAlt",
-        "surface0": "surface0", "surface1": "surface1", "surface2": "surface2",
-        "red": "red", "green": "green", "yellow": "yellow", "blue": "blue",
-        "magenta": "magenta", "cyan": "cyan", "orange": "orange"
-    })
-
-    FileView {
-        id: themeColorsFile
-        path: Config.stateDir + "/resolved-colors.json"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: {
-            let c;
-            try { c = JSON.parse(text()); } catch (e) { return; }
-            if (!c || !c.themeId) return;
-            SystemState.themeSwitching = true;
-            for (let k in root._themeKeys) {
-                if (c[k] !== undefined) Theme[root._themeKeys[k]] = c[k];
-            }
-            themeSwitchingEnd.restart();
-        }
-    }
-    // Long enough for the new colors to render before hover easing returns.
-    Timer { id: themeSwitchingEnd; interval: 300; repeat: false; onTriggered: SystemState.themeSwitching = false }
-
-    // Kept for the IPC entry point (shell.qml reloadTheme); the watch above
-    // normally makes this unnecessary.
-    function reloadTheme(themeId) { themeColorsFile.reload() }
 }

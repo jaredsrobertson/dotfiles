@@ -71,7 +71,15 @@ ShellRoot {
     // Components
     // =========================================================================
 
-    Bar { visible: barVisible }
+    // One bar per monitor (desktop, external display on the laptop)
+    Variants {
+        model: Quickshell.screens
+        Bar {
+            required property var modelData
+            screen: modelData
+            visible: barVisible
+        }
+    }
     UnifiedMenu { id: menu; visible: menuVisible }
     LauncherMenu { id: launcher; visible: launcherVisible }
     KeybindsOverlay { id: keybindsOverlay; visible: keybindsVisible }
@@ -213,7 +221,7 @@ ShellRoot {
         function refreshBluetooth(): void    { monitors.refreshBluetooth() }
         function refreshAll(): void          { monitors.refreshAll() }
 
-        function reloadTheme(themeId: string): void { monitors.reloadTheme(themeId) }
+        function reloadTheme(themeId: string): void { Theme.reload() }
     }
 
     Timer { id: barRepositionTimer; interval: 50; repeat: false; onTriggered: barVisible = true }

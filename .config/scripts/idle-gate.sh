@@ -11,6 +11,7 @@
 #   idle-gate.sh undim                  restore brightness only if dimmed
 #   idle-gate.sh lock    <home|away>    loginctl lock-session
 #   idle-gate.sh off     <home|away>    screen off (+ charge limit on AC)
+#   idle-gate.sh lockoff <home|away>    lock, then screen off (Home: same minute)
 #   idle-gate.sh on                     screen on  (+ charge limit off)
 #   idle-gate.sh suspend <home|away>    systemctl suspend
 #   idle-gate.sh sleep                  before suspend: charge limit on AC
@@ -59,6 +60,8 @@ is() { [[ "$(profile)" == "$1" ]]; }
 
 charge_limit() { sudo -n /usr/local/bin/power-helper conservation "$1" >/dev/null 2>&1; }
 
+screen_off() { "$S/dpms.sh" off; touch "$OFF_MARK"; on_ac && charge_limit 1; }
+
 toggle_trust() {
     local u; u="$(wifi_uuid)"
     [[ -n "$u" ]] || exit 1
@@ -75,7 +78,8 @@ case "${1:-}" in
     dim)     is "${2:-}" && { "$S/brightness.sh" dim; touch "$DIM_MARK"; } ;;
     undim)   [[ -e "$DIM_MARK" ]] && { rm -f "$DIM_MARK"; "$S/brightness.sh" restore; } ;;
     lock)    is "${2:-}" && loginctl lock-session ;;
-    off)     is "${2:-}" && { "$S/dpms.sh" off; touch "$OFF_MARK"; on_ac && charge_limit 1; } ;;
+    off)     is "${2:-}" && screen_off ;;
+    lockoff) is "${2:-}" && { loginctl lock-session; sleep 1; screen_off; } ;;
     on)      [[ -e "$OFF_MARK" ]] && { rm -f "$OFF_MARK"; "$S/dpms.sh" on; charge_limit 0; } ;;
     suspend) is "${2:-}" && systemctl suspend ;;
     sleep)   on_ac && charge_limit 1 ;;
@@ -86,6 +90,6 @@ case "${1:-}" in
         [[ -n "$(wifi_uuid)" ]] && echo "wifi=1" || echo "wifi=0"
         trusted && echo "trusted=1" || echo "trusted=0"
         ;;
-    *) echo "usage: idle-gate.sh dim|lock|off|suspend <home|away> | undim|on|sleep|wake|trust|status" >&2; exit 2 ;;
+    *) echo "usage: idle-gate.sh dim|lock|off|lockoff|suspend <home|away> | undim|on|sleep|wake|trust|status" >&2; exit 2 ;;
 esac
 exit 0

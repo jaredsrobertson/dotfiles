@@ -194,7 +194,7 @@ if [[ -x "$HOME/.local/bin/theme-switch" ]]; then
     "$HOME/.local/bin/theme-switch" --seed && say "seeded theme config + resolved-colors.json" \
         || warn "theme seed failed (run 'theme-switch --seed' after review)"
 else
-    warn "theme-switch missing — color source + Theme.qml absent on first boot"
+    warn "theme-switch missing — color files absent on first boot (QuickShell uses its defaults)"
 fi
 
 # =============================================================================
@@ -217,6 +217,8 @@ fi
 # 7. User services (idempotent)
 # =============================================================================
 section "User services"
+# Enabled for graphical-session.target. The other session units
+# (quickshell, cliphist@, easyeffects, …) are started by hypr/autostart.lua.
 USER_SERVICES=(
     awww-daemon mako
     notification-logger kdeconnect-clipboard-bridge
@@ -315,10 +317,10 @@ fi
 # =============================================================================
 if [[ "$MODE" == "update" ]]; then
     section "Reload session"
-    if pgrep -x quickshell &>/dev/null; then
-        pkill -x quickshell 2>/dev/null && say "restarted quickshell (autostart respawns it)" || true
+    if systemctl --user is-active --quiet quickshell; then
+        systemctl --user restart quickshell && say "restarted quickshell" || true
     else
-        say "quickshell not running — nothing to reload"
+        say "quickshell unit not running — starts at next login"
     fi
     if pgrep -x Hyprland &>/dev/null || pgrep -x hyprland &>/dev/null; then
         hyprctl reload &>/dev/null && say "hyprctl reload" || true

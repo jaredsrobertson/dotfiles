@@ -8,7 +8,6 @@
 .config/hypr/theme/
 .config/kitty/current-theme.conf
 .config/mako/config
-.config/quickshell/globals/Theme.qml
 .config/themes/.current
 
 # Runtime state

@@ -32,7 +32,9 @@ if exists; then
 fi
 
 # Launch — reuses running Zen instance
-MOZ_APP_REMOTINGNAME=ai-browser zen-browser -P "AI" "https://claude.ai" &>/dev/null &
+# Own systemd unit under uwsm (DOTFILES_UWSM is set by hypr/session.lua).
+# shellcheck disable=SC2086
+${DOTFILES_UWSM:+uwsm app --} env MOZ_APP_REMOTINGNAME=ai-browser zen-browser -P "AI" "https://claude.ai" &>/dev/null &
 
 # Wait for the window to map, then reveal it. The window rule places it on
 # special:ai silently, so this toggle is what actually shows it.
