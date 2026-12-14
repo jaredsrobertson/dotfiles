@@ -10,8 +10,7 @@ Column {
 
     // Online over either medium — drives the connection-details visibility so
     // an ethernet desktop still shows Speed Test + DNS.
-    readonly property bool online: (SystemState.primaryNet === "eth" && SystemState.ethState === "connected")
-                                   || SystemState.wifiState === "connected"
+    readonly property bool online: Net.online
 
     Component.onDestruction: if (btSection) btSection.clearDiscovered()
 

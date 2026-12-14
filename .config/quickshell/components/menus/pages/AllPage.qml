@@ -48,27 +48,24 @@ Column {
 
         ToggleChip {
             cellWidth: toggleGrid.cellW
-            active: SystemState.isRadioEnabled && SystemState.wifiState === "connected"
-            icon: SystemState.wifiState === "connected" ? "󰤨" : "󰤭"
+            active: Net.radioOn && Net.wifiUp
+            icon: Net.wifiUp ? "󰤨" : "󰤭"
             label: "WiFi"
-            sublabel: SystemState.wifiState === "connected" ? SystemState.wifiSsid : (SystemState.isRadioEnabled ? "Disconnected" : "Off")
-            onClicked: toggleWifiProcess.running = true
+            sublabel: Net.wifiUp ? Net.ssid : (Net.radioOn ? "Disconnected" : "Off")
+            onClicked: Net.setRadio(!Net.radioOn)
         }
 
         ToggleChip {
             cellWidth: toggleGrid.cellW
-            active: SystemState.btPowered
-            icon: SystemState.btPowered ? "󰂯" : "󰂲"
+            active: Bt.powered
+            icon: Bt.powered ? "󰂯" : "󰂲"
             label: "Bluetooth"
             sublabel: {
-                if (!SystemState.btPowered) return "Off";
-                if (SystemState.btConnected.length > 0) return SystemState.btConnected[0].name;
+                if (!Bt.powered) return "Off";
+                if (Bt.connected.length > 0) return Bt.label(Bt.connected[0]);
                 return "No devices";
             }
-            onClicked: {
-                toggleBtProcess.target = !SystemState.btPowered;
-                toggleBtProcess.running = true;
-            }
+            onClicked: Bt.setPowered(!Bt.powered)
         }
 
         ToggleChip {
@@ -313,21 +310,4 @@ Column {
         onExited: wallpaperModeFile.reload()
     }
 
-    Process { id: toggleWifiProcess; command: ["nmcli", "radio", "wifi", SystemState.isRadioEnabled ? "off" : "on"] }
-    // bluetoothctl power returns after the adapter confirms, so exit 0 means
-    // the new state is real: show it now, verify shortly after.
-    Process {
-        id: toggleBtProcess
-        property bool target: true
-        command: ["bluetoothctl", "power", target ? "on" : "off"]
-        onExited: function(ec) {
-            if (ec === 0) SystemState.btPowered = target;
-            btRefreshTimer.restart();
-        }
-    }
-    Timer { id: btRefreshTimer; interval: 1000; repeat: false; onTriggered: { btPowerCheck.running = true; } }
-    Process {
-        id: btPowerCheck; command: ["bluetoothctl", "show"]
-        stdout: StdioCollector { onStreamFinished: { SystemState.btPowered = text.includes("Powered: yes"); } }
-    }
 }

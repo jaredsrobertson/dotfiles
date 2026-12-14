@@ -124,9 +124,9 @@ Singleton {
 
     // Network changes move Home <-> Away.
     Connections {
-        target: SystemState
-        function onWifiSsidChanged() { readIdle.running = true }
-        function onWifiStateChanged() { readIdle.running = true }
+        target: Net
+        function onSsidChanged() { readIdle.running = true }
+        function onWifiUpChanged() { readIdle.running = true }
     }
 
     Component.onCompleted: refresh()

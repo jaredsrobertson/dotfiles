@@ -14,8 +14,7 @@ Column {
     property string _connName: ""
 
     // Online over either medium (eth primary or wifi connected).
-    readonly property bool online: (SystemState.primaryNet === "eth" && SystemState.ethState === "connected")
-                                   || SystemState.wifiState === "connected"
+    readonly property bool online: Net.online
 
     readonly property var dnsProviders: [
         { label: "Auto (DHCP)",  value: "default",    dns: "" },
@@ -175,12 +174,13 @@ Column {
     // Processes
     Process {
         id: fetchDns
+        // Device name passed as $1, never spliced into the script.
         command: ["bash", "-c",
-            "CONN=$(nmcli -t -f GENERAL.CONNECTION device show " + SystemState.netDevice +
-            " 2>/dev/null | cut -d: -f2-); [ -z \"$CONN\" ] || [ \"$CONN\" = \"--\" ] && exit 0; " +
-            "echo conn=$CONN; DNS=$(nmcli -g ipv4.dns connection show \"$CONN\" 2>/dev/null); " +
-            "IGNORE=$(nmcli -g ipv4.ignore-auto-dns connection show \"$CONN\" 2>/dev/null); " +
-            "echo dns=$DNS; echo ignore=$IGNORE"]
+            'CONN=$(nmcli -t -f GENERAL.CONNECTION device show "$1" 2>/dev/null | cut -d: -f2-); ' +
+            '{ [ -z "$CONN" ] || [ "$CONN" = "--" ]; } && exit 0; ' +
+            'echo "conn=$CONN"; echo "dns=$(nmcli -g ipv4.dns connection show "$CONN" 2>/dev/null)"; ' +
+            'echo "ignore=$(nmcli -g ipv4.ignore-auto-dns connection show "$CONN" 2>/dev/null)"',
+            "bash", Net.device]
         stdout: StdioCollector {
             onStreamFinished: {
                 let conn = "", dns = "", ignore = ""

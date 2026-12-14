@@ -17,36 +17,12 @@ QtObject {
     // Behavior is gated on it, so a theme switch snaps instead of easing.
     property bool themeSwitching: false
 
-    // --- Audio ---
-
     // --- Brightness ---
     property int brightness: 50
 
-    // --- Network ---
-    property string wifiDevice: "wlan0"
-    property string wifiState: "disconnected"
-    property string wifiSsid: ""
-    property string wifiSignal: ""
-    property string localIp: ""
-    property bool isRadioEnabled: true
-
-    // --- Ethernet (detected by SystemMonitors) ---
-    property string ethDevice: ""
-    property string ethState: "disconnected"   // "connected" / "disconnected" / ""
-
-    // --- Primary interface routing ---
-    // netDevice = the interface used for live net-speed stats + sysinfo.sh.
-    // primaryNet = "eth" | "wifi" | "none" — drives the bar glyph.
-    property string netDevice: ""
-    property string primaryNet: "none"
-
-    // --- Network details (polled via sysinfo.sh) ---
+    // --- Network speed of the primary link (Net.device, via sysinfo.sh) ---
     property real netDownSpeed: 0     // bytes/sec (calculated from delta)
     property real netUpSpeed: 0       // bytes/sec (calculated from delta)
-
-    // --- Bluetooth ---
-    property bool btPowered: false
-    property var btConnected: []      // [{mac, name, battery, icon}]
 
     // --- Battery (reactive via UPower) ---
     property var battDevice: UPower.displayDevice

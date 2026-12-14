@@ -1,9 +1,9 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "../../../../globals"
 import "../../../controls"
 
+// Wi-Fi + primary connection (Net = NetworkManager via Quickshell.Networking).
 Column {
     id: root
     width: parent ? parent.width : 100
@@ -11,11 +11,14 @@ Column {
 
     property bool scanListExpanded: false
 
-    // Reflects the PRIMARY interface (ethernet wins over wifi) so an
-    // ethernet-only machine no longer reads "Disconnected" in the header.
-    readonly property bool ethUp: SystemState.primaryNet === "eth" && SystemState.ethState === "connected"
-    readonly property bool wifiUp: SystemState.wifiState === "connected"
+    // Reflects the PRIMARY link (ethernet wins over wifi), like the bar icon.
+    readonly property bool ethUp: Net.primary === "eth" && Net.ethUp
+    readonly property bool wifiUp: Net.wifiUp
     readonly property bool anyUp: ethUp || wifiUp
+
+    // Scan only while this section exists (the page unloads when hidden).
+    Component.onCompleted: Net.setScanning(true)
+    Component.onDestruction: Net.setScanning(false)
 
     // =========================================================================
     // Header — primary connection + wifi radio toggle
@@ -32,29 +35,30 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
-            text: root.wifiUp ? SystemState.wifiSsid : (root.ethUp ? "Ethernet" : "Disconnected")
+            text: root.wifiUp ? Net.ssid : (root.ethUp ? "Ethernet" : "Disconnected")
             color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
             anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
             width: parent.width - 80
         }
         Rectangle {
             id: toggleTrack; width: 38; height: 18; radius: 9; anchors.verticalCenter: parent.verticalCenter
-            color: SystemState.isRadioEnabled ? Theme.green : Theme.fgAlpha(Config.alphaMuted)
+            visible: Net.wifi !== null
+            color: Net.radioOn ? Theme.green : Theme.fgAlpha(Config.alphaMuted)
             Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
             Rectangle {
                 width: 14; height: 14; radius: 7; color: Theme.bg
                 anchors.verticalCenter: parent.verticalCenter
-                x: SystemState.isRadioEnabled ? toggleTrack.width - width - 2 : 2
+                x: Net.radioOn ? toggleTrack.width - width - 2 : 2
                 Behavior on x { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutBack } }
             }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: toggleRadioProcess.running = true }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Net.setRadio(!Net.radioOn) }
         }
     }
 
     // Wifi signal + IP — wifi-specific, so only when wifi is the live link
     Text {
         visible: root.wifiUp
-        text: SystemState.wifiSignal + "%  ·  " + SystemState.localIp
+        text: Net.signal + "%" + (Net.ip ? "  ·  " + Net.ip : "")
         color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
     }
 
@@ -101,14 +105,16 @@ Column {
     }
 
     // =========================================================================
-    // Available Networks (collapsible)
+    // Available Networks (collapsible). Known / open: click connects.
+    // Secured + unknown: click opens a password field (Enter or GO).
     // =========================================================================
 
-    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
+    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator); visible: Net.wifi !== null }
 
     CollapsibleHeader {
+        visible: Net.wifi !== null
         label: "Networks"
-        trailing: networkModel.count.toString()
+        trailing: Net.available.length.toString()
         expanded: root.scanListExpanded
         onToggled: root.scanListExpanded = !root.scanListExpanded
     }
@@ -120,99 +126,76 @@ Column {
         Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
 
         ListView {
-            id: netList; anchors.fill: parent; spacing: 1; model: networkModel
+            id: netList; anchors.fill: parent; spacing: 1; model: Net.available
             focus: true; keyNavigationEnabled: true; highlightFollowsCurrentItem: false
 
             delegate: Item {
                 id: delegateRoot
-                width: ListView.view.width; height: model.showInput ? 60 : 32
+                required property var modelData
+                required property int index
+                readonly property var net: modelData
+                readonly property bool secured: Net.needsPassword(net)
+                property bool showInput: false
+                property bool failed: false
+                width: ListView.view.width; height: showInput ? 60 : 32
                 property bool isHighlighted: ListView.isCurrentItem && netList.activeFocus
+
+                function join() {
+                    failed = false;
+                    if (showInput && passInput.text !== "") delegateRoot.net.connectWithPsk(passInput.text);
+                    else delegateRoot.net.connect();
+                }
+
+                Connections {
+                    target: delegateRoot.net
+                    function onConnectionFailed(reason) { delegateRoot.failed = true; delegateRoot.showInput = true; }
+                }
 
                 Rectangle {
                     anchors.fill: parent; radius: Config.radiusControl
                     color: delegateRoot.isHighlighted ? Theme.fgAlpha(Config.alphaHover) : (ma.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
                     Row {
-                        anchors.verticalCenter: model.showInput ? undefined : parent.verticalCenter
-                        anchors.top: model.showInput ? parent.top : undefined; anchors.topMargin: model.showInput ? 6 : 0
+                        anchors.verticalCenter: delegateRoot.showInput ? undefined : parent.verticalCenter
+                        anchors.top: delegateRoot.showInput ? parent.top : undefined; anchors.topMargin: delegateRoot.showInput ? 6 : 0
                         anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 6
-                        Text { text: model.isSecured ? "󰌾" : " "; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.textSmall; width: 14; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: model.ssid; color: delegateRoot.isHighlighted ? Theme.accent : Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; width: parent.width - 56; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: model.signal + "%"; color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: delegateRoot.secured ? "󰌾" : " "; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.textSmall; width: 14; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            text: delegateRoot.net.name + (delegateRoot.net.stateChanging ? "  …" : "") + (delegateRoot.failed ? "  · failed" : "")
+                            color: delegateRoot.failed ? Theme.red : (delegateRoot.isHighlighted ? Theme.accent : Theme.fg)
+                            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; width: parent.width - 56; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text { text: Math.round(delegateRoot.net.signalStrength * 100) + "%"; color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; anchors.verticalCenter: parent.verticalCenter }
                     }
                     Row {
                         anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-                        anchors.margins: 6; visible: model.showInput; spacing: 6
+                        anchors.margins: 6; visible: delegateRoot.showInput; spacing: 6
                         Rectangle {
                             width: parent.width - 46; height: 24; radius: Config.radiusSmall; color: Theme.bgAlpha(0.5); border.color: Theme.fgAlpha(Config.alphaBorder)
                             TextInput {
                                 id: passInput; anchors.fill: parent; anchors.leftMargin: 8
                                 color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                                 verticalAlignment: TextInput.AlignVCenter; echoMode: TextInput.Password; clip: true
-                                Keys.onReturnPressed: { connectProcess.targetSsid = model.ssid; connectProcess.targetPass = passInput.text; connectProcess.running = true; }
+                                Keys.onReturnPressed: delegateRoot.join()
                                 Keys.onEscapePressed: netList.forceActiveFocus()
                             }
                         }
                         Rectangle {
                             width: 40; height: 24; radius: Config.radiusSmall; color: Theme.accent
                             Text { anchors.centerIn: parent; text: "GO"; color: Theme.bg; font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; font.weight: Font.Bold }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { connectProcess.targetSsid = model.ssid; connectProcess.targetPass = passInput.text; connectProcess.running = true; } }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: delegateRoot.join() }
                         }
                     }
                     MouseArea {
                         id: ma; anchors.fill: parent; hoverEnabled: true; z: -1; cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            netList.currentIndex = index;
-                            if (model.isSecured) networkModel.setProperty(index, "showInput", !model.showInput);
-                            else { connectProcess.targetSsid = model.ssid; connectProcess.targetPass = ""; connectProcess.running = true; }
+                            netList.currentIndex = delegateRoot.index;
+                            if (delegateRoot.secured) { delegateRoot.showInput = !delegateRoot.showInput; if (delegateRoot.showInput) passInput.forceActiveFocus(); }
+                            else delegateRoot.join();
                         }
                     }
                 }
                 Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutExpo } }
             }
         }
-    }
-
-    // =========================================================================
-    // Data + Processes
-    // =========================================================================
-
-    ListModel { id: networkModel }
-
-    Process {
-        id: scanProcess
-        command: ["nmcli", "-t", "-e", "yes", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "ifname", SystemState.wifiDevice]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                networkModel.clear();
-                let lines = text.split('\n'); let seen = {};
-                for (let i = 0; i < lines.length; i++) {
-                    let line = lines[i].trim(); if (line === "") continue;
-                    let parts = []; let current = "";
-                    for (let c = 0; c < line.length; c++) {
-                        if (line[c] === '\\' && c + 1 < line.length) { if (line[c + 1] === '\\') { current += '\\'; c++; } else if (line[c + 1] === ':') { current += ':'; c++; } else { current += line[c]; } }
-                        else if (line[c] === ':') { parts.push(current); current = ""; } else { current += line[c]; }
-                    }
-                    parts.push(current);
-                    if (parts.length >= 4) {
-                        let active = parts[0]; let ssid = parts[1]; let signal = parts[2]; let security = parts[3];
-                        if (ssid !== "" && ssid !== "--" && !seen[ssid]) {
-                            seen[ssid] = true;
-                            if (active === "yes" || ssid === SystemState.wifiSsid) continue;
-                            networkModel.append({ "ssid": ssid, "signal": parseInt(signal), "security": security, "isSecured": security !== "" && security !== "--" && security !== "open", "showInput": false });
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Component.onCompleted: scanProcess.running = true
-    Timer { interval: 10000; running: true; repeat: true; onTriggered: scanProcess.running = true }
-
-    Process { id: toggleRadioProcess; command: ["nmcli", "radio", "wifi", SystemState.isRadioEnabled ? "off" : "on"]; onExited: scanProcess.running = true }
-    Process {
-        id: connectProcess; property string targetSsid: ""; property string targetPass: ""
-        command: targetPass === "" ? ["nmcli", "dev", "wifi", "connect", targetSsid] : ["nmcli", "dev", "wifi", "connect", targetSsid, "password", targetPass]
-        onExited: scanProcess.running = true
     }
 }

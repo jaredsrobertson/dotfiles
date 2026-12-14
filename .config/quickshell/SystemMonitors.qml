@@ -3,14 +3,10 @@ import Quickshell
 import Quickshell.Io
 import "globals"
 
-// All system monitoring processes and timers extracted from shell.qml.
-// Writes to SystemState singleton. Refresh functions exposed for IPC calls.
-//
-// Hardware-agnostic startup sequence:
-//   start() -> detectCapabilities (battery/backlight) + detectInterfaces (wifi/eth)
-//   detectInterfaces sets primary iface, then the one-time _started guard fans
-//   out all the remaining startup fetches exactly once. nmcli monitor re-runs
-//   detectInterfaces on change (debounced) WITHOUT re-fanning the startup fetches.
+// System polling that has no D-Bus service: brightness, power profile, PC info
+// + net speed (sysinfo.sh), CPU temp, battery detail and warnings, calendar
+// rollover. Writes to SystemState. Audio = Sound, network = Net, Bluetooth =
+// Bt, notifications = Notifs (globals/).
 Item {
     id: root
 
@@ -52,7 +48,16 @@ Item {
 
     function start() {
         detectCapabilities.running = true;
-        detectInterfaces.running = true;
+        _fanOutStartupFetches();
+    }
+
+    // Net speed deltas restart when the primary interface changes.
+    Connections {
+        target: Net
+        function onDeviceChanged() {
+            root._prevRxBytes = -1; root._prevTxBytes = -1; root._prevNetTimestamp = 0;
+            SystemState.netDownSpeed = 0; SystemState.netUpSpeed = 0;
+        }
     }
 
     function _fanOutStartupFetches() {
@@ -60,10 +65,8 @@ Item {
         _started = true;
         fetchStaticInfo.running = true;
         fetchBrightness.running = true;
-        fetchWifiInfo.running = true;
         fetchPowerProfile.running = true;
         fetchPcInfo.running = true;
-        fetchBtState.running = true;
         fetchBattDetail.running = true;
     }
 
@@ -87,73 +90,16 @@ Item {
         }
     }
 
-    // --- Interface detection (wifi + ethernet, pick primary) ---
-    // Primary rule: a connected ethernet wins; else wifi; else none.
-    // Always records wifiDevice (even when eth is primary) so the WiFi panel
-    // scan still works on a machine that has both.
-    Process {
-        id: detectInterfaces
-        command: ["bash", "-c",
-            "nmcli -t -f TYPE,DEVICE,STATE device 2>/dev/null"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let wifiDev = "", ethDev = "", ethState = "", ethConnected = false, wifiConnected = false;
-                let lines = text.trim().split('\n');
-                for (let i = 0; i < lines.length; i++) {
-                    let parts = lines[i].split(':');
-                    if (parts.length < 3) continue;
-                    let type = parts[0], dev = parts[1], state = parts[2];
-                    let conn = (state.indexOf("connected") >= 0 && state.indexOf("disconnected") < 0);
-                    if (type === "wifi" && wifiDev === "") {
-                        wifiDev = dev;
-                        if (conn) wifiConnected = true;
-                    } else if (type === "ethernet" && ethDev === "") {
-                        ethDev = dev;
-                        ethState = conn ? "connected" : "disconnected";
-                        if (conn) ethConnected = true;
-                    }
-                }
-                if (wifiDev !== "") SystemState.wifiDevice = wifiDev;
-                SystemState.ethDevice = ethDev;
-                SystemState.ethState = ethState;
-
-                // Primary: connected ethernet > wifi > none
-                let prevDevice = SystemState.netDevice;
-                if (ethConnected) {
-                    SystemState.primaryNet = "eth";
-                    SystemState.netDevice = ethDev;
-                } else if (wifiDev !== "") {
-                    SystemState.primaryNet = "wifi";
-                    SystemState.netDevice = wifiDev;
-                } else {
-                    SystemState.primaryNet = "none";
-                    SystemState.netDevice = "";
-                }
-
-                // Reset speed delta tracking if the primary interface changed
-                if (SystemState.netDevice !== prevDevice) {
-                    _prevRxBytes = -1; _prevTxBytes = -1; _prevNetTimestamp = 0;
-                    SystemState.netDownSpeed = 0; SystemState.netUpSpeed = 0;
-                }
-
-                // Fan out the rest of startup exactly once
-                _fanOutStartupFetches();
-            }
-        }
-    }
-
     // =========================================================================
     // Refresh functions (called by shell.qml IPC handler)
     // =========================================================================
 
     function refreshBrightness()   { fetchBrightness.running = true }
-    function refreshWifi()         { fetchWifiInfo.running = true }
     function refreshPowerProfile() { fetchPowerProfile.running = true }
     function refreshPcInfo()       { fetchPcInfo.running = true }
-    function refreshBluetooth()    { fetchBtState.running = true }
 
     function refreshAll() {
-        fetchBrightness.running = true; fetchWifiInfo.running = true;
+        fetchBrightness.running = true;
         fetchPowerProfile.running = true; fetchPcInfo.running = true;
     }
 
@@ -200,49 +146,10 @@ Item {
     }
 
     // =========================================================================
-    // Network — connection detail for the primary interface
-    // =========================================================================
-
-    Process {
-        id: fetchWifiInfo
-        command: ["bash", "-c", "DEV=" + SystemState.wifiDevice + "; nmcli -t -f GENERAL.STATE,GENERAL.CONNECTION device show $DEV 2>/dev/null; echo '---SECTION---'; nmcli -t -f SIGNAL,ACTIVE device wifi list ifname $DEV 2>/dev/null | grep ':yes$' | cut -d: -f1 | head -1; echo '---SECTION---'; ip -4 -o addr show $DEV 2>/dev/null | awk '{print $4}' | cut -d/ -f1; echo '---SECTION---'; nmcli -t radio wifi"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let sections = text.split('---SECTION---');
-                if (sections.length > 0) {
-                    let lines = sections[0].trim().split('\n');
-                    for (let i = 0; i < lines.length; i++) {
-                        let l = lines[i].trim();
-                        if (l.startsWith("GENERAL.STATE:")) { let sv = l.split(":").slice(1).join(":"); SystemState.wifiState = (sv.includes("connected") && !sv.includes("disconnected")) ? "connected" : "disconnected"; }
-                        if (l.startsWith("GENERAL.CONNECTION:")) { let s = l.split(":").slice(1).join(":").trim(); if (s && s !== "--") SystemState.wifiSsid = s; else if (s === "--") SystemState.wifiSsid = ""; }
-                    }
-                }
-                if (sections.length > 1) { let sig = sections[1].trim(); if (sig) SystemState.wifiSignal = sig; }
-                if (sections.length > 2) { let ip = sections[2].trim(); if (ip) SystemState.localIp = ip; }
-                if (sections.length > 3) { let radio = sections[3].trim(); if (radio) SystemState.isRadioEnabled = (radio === "enabled"); }
-                if (SystemState.wifiState === "disconnected") { SystemState.wifiSsid = ""; SystemState.wifiSignal = ""; SystemState.localIp = ""; if (SystemState.primaryNet === "wifi") { SystemState.netDownSpeed = 0; SystemState.netUpSpeed = 0; _prevRxBytes = -1; _prevTxBytes = -1; _prevNetTimestamp = 0; } }
-            }
-        }
-    }
-    // nmcli monitor re-runs interface detection (debounced) so the primary
-    // interface + glyph stay correct when a cable is plugged/unplugged or wifi
-    // connects. detectInterfaces is idempotent and does NOT re-fan startup.
-    Timer { id: networkDebounce; interval: 500; repeat: false; onTriggered: { detectInterfaces.running = true; fetchWifiInfo.running = true; } }
-    Process { id: networkMonitor; command: ["nmcli", "monitor"]; running: true; stdout: SplitParser { onRead: message => { networkDebounce.restart() } } }
-
-    // =========================================================================
-    // Power Profile + Bluetooth
+    // Power Profile
     // =========================================================================
 
     Process { id: fetchPowerProfile; command: ["powerprofilesctl", "get"]; stdout: SplitParser { onRead: message => { SystemState.powerProfile = message.trim() } } }
-    Process {
-        id: fetchBtState
-        command: ["bluetoothctl", "show"]
-        stdout: StdioCollector {
-            onStreamFinished: { SystemState.btPowered = text.includes("Powered: yes"); }
-        }
-        onExited: function(ec) { if (ec !== 0) SystemState.btPowered = false; }
-    }
 
     // =========================================================================
     // PC Info + Network Stats (3s poll)
@@ -250,7 +157,7 @@ Item {
 
     Process {
         id: fetchPcInfo
-        command: [Config.scriptsDir + "/sysinfo.sh", SystemState.netDevice].concat(root.gpuActive ? ["gpu"] : [])
+        command: [Config.scriptsDir + "/sysinfo.sh", Net.device].concat(root.gpuActive ? ["gpu"] : [])
         stdout: StdioCollector {
             onStreamFinished: {
                 let now = Date.now() / 1000; let newRx = -1; let newTx = -1;

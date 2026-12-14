@@ -212,10 +212,8 @@ ShellRoot {
         function toggleOsdCapsLock(): void { osdPopup.toggleCapsLock() }
 
         function refreshBrightness(): void   { monitors.refreshBrightness() }
-        function refreshWifi(): void         { monitors.refreshWifi() }
         function refreshPowerProfile(): void { monitors.refreshPowerProfile() }
         function refreshPcInfo(): void       { monitors.refreshPcInfo() }
-        function refreshBluetooth(): void    { monitors.refreshBluetooth() }
         function refreshAll(): void          { monitors.refreshAll() }
 
         function reloadTheme(themeId: string): void { Theme.reload() }
