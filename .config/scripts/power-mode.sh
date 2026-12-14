@@ -110,10 +110,10 @@ gaming_off() {
 status() {
     echo "mode=$(current_mode)"
     [[ -e "$GAMING_FILE" ]] && echo "gaming=1" || echo "gaming=0"
-    # MUX: Intel iGPU visible on PCI = Hybrid. Switchable from Linux only with
-    # the LenovoLegionLinux module loaded (its gsync attribute).
+    # MUX: Intel iGPU visible on PCI = Hybrid. Switchable from Linux when the
+    # LenovoLegionLinux module is installed (power-helper loads it on demand).
     [[ -e /sys/bus/pci/devices/0000:00:02.0 ]] && echo "mux=hybrid" || echo "mux=discrete"
-    compgen -G "/sys/bus/platform/drivers/legion/*/gsync" >/dev/null && echo "mux_switchable=1" || echo "mux_switchable=0"
+    modinfo -n legion_laptop >/dev/null 2>&1 && echo "mux_switchable=1" || echo "mux_switchable=0"
 }
 
 case "${1:-}" in

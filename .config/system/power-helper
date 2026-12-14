@@ -28,11 +28,23 @@ case "${1:-}:${2:-}" in
         scxctl switch -s lavd -m "$2" 2>/dev/null || scxctl start -s lavd -m "$2"
         ;;
     mux:hybrid|mux:discrete)
-        # LenovoLegionLinux "Hybrid Mode (GSync)": 1 = dGPU only (Discrete),
-        # 0 = Hybrid. Takes effect on the next boot, shared with Windows/Vantage.
+        # LenovoLegionLinux "Hybrid Mode (GSync)" attribute. Loaded only here:
+        # while loaded it also registers a power-profile handler that hides
+        # the firmware's max-power profile, so it is blacklisted from
+        # autoloading (/etc/modprobe.d/legion-on-demand.conf).
+        # The attribute's meaning is not documented per model; on this laptop
+        # it reads 1 in Hybrid. So flip it relative to the current value and
+        # check the write took, instead of assuming 0/1 = Hybrid/Discrete.
+        # Takes effect on the next boot; shared with Windows/Vantage.
+        cur=discrete; [[ -e /sys/bus/pci/devices/0000:00:02.0 ]] && cur=hybrid
+        [[ "$2" != "$cur" ]] || exit 0
+        modprobe legion_laptop || exit 3
         f="$(compgen -G '/sys/bus/platform/drivers/legion/*/gsync' | head -n1)"
         [[ -n "$f" ]] || exit 3
-        [[ "$2" == discrete ]] && echo 1 > "$f" || echo 0 > "$f"
+        v="$(<"$f")"
+        [[ "$v" == 0 || "$v" == 1 ]] || exit 3
+        echo $(( 1 - v )) > "$f"
+        [[ "$(<"$f")" != "$v" ]] || exit 4
         systemctl reboot
         ;;
     conservation:0|conservation:1)

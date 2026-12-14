@@ -285,6 +285,7 @@ place_power() {
     echo "$USER ALL=(root) NOPASSWD: /usr/local/bin/power-helper" \
         | sudo tee /etc/sudoers.d/power-helper >/dev/null
     sudo chmod 440 /etc/sudoers.d/power-helper
+    sudo install -Dm644 "$HOME/.config/system/legion-on-demand.conf" /etc/modprobe.d/legion-on-demand.conf
     if sudo visudo -c -f /etc/sudoers.d/power-helper >/dev/null 2>&1; then
         say "power-helper + sudoers rule installed ($USER)"
     else
@@ -296,7 +297,7 @@ place_power() {
 section "Power helper"
 if ! compgen -G "/sys/class/power_supply/BAT*" >/dev/null; then
     say "no battery — skipped"
-elif cmp -s "$HOME/.config/system/power-helper" /usr/local/bin/power-helper && [[ -f /etc/sudoers.d/power-helper ]]; then
+elif cmp -s "$HOME/.config/system/power-helper" /usr/local/bin/power-helper && [[ -f /etc/sudoers.d/power-helper && -f /etc/modprobe.d/legion-on-demand.conf ]]; then
     say "up to date"
 else
     read -rp "  Install/update power-helper (needs sudo)? [y/N] " ans
