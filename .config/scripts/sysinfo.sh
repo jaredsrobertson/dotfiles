@@ -10,6 +10,8 @@
 #               interface). If omitted, network stats are skipped.
 #   gpu:        when "gpu", also emit GPU temp/usage/VRAM (nvidia-smi). QML passes
 #               it only while a menu is open — nvidia-smi is the one costly call.
+#               A runtime-suspended NVIDIA GPU (Hybrid laptop) is not touched:
+#               emits gpu_asleep=1 instead, since hwmon/nvidia-smi would wake it.
 #
 # CPU temp comes from cpu-temp.sh (k10temp -> coretemp -> thermal_zone0).
 # =============================================================================
@@ -42,7 +44,20 @@ cpu_temp="$("${BASH_SOURCE[0]%/*}/cpu-temp.sh" 2>/dev/null)"
 # Gated behind the "gpu" arg, passed by SystemMonitors only while a menu is
 # open. The bar keys off CPU temp, so GPU never needs polling at idle.
 if [[ "${2:-}" == "gpu" ]]; then
-    if command -v nvidia-smi &>/dev/null; then
+    # NVIDIA display controller's runtime-PM state (bash reads, no spawns).
+    _nv_status=""
+    for _pci in /sys/bus/pci/devices/*; do
+        read -r _v < "$_pci/vendor" 2>/dev/null || continue
+        [[ "$_v" == "0x10de" ]] || continue
+        read -r _c < "$_pci/class" 2>/dev/null || continue
+        [[ "$_c" == 0x03* ]] || continue
+        read -r _nv_status < "$_pci/power/runtime_status" 2>/dev/null
+        break
+    done
+    if [[ "$_nv_status" == "suspended" ]]; then
+        echo "gpu_asleep=1"
+    elif command -v nvidia-smi &>/dev/null; then
+        echo "gpu_asleep=0"
         # Nvidia path (desktop 3080 Ti, laptop 4070).
         # Temp from hwmon (instant), util+VRAM from nvidia-smi (no sysfs equiv).
         for _hwmon in /sys/class/hwmon/hwmon*/; do

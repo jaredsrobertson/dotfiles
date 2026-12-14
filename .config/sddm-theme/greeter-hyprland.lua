@@ -7,14 +7,36 @@
 -- is gone entirely in Hyprland 0.57.
 -- =============================================================================
 
--- Nvidia (RTX 4070 Laptop / RTX 3080 Ti)
-hl.env("LIBVA_DRIVER_NAME", "nvidia")
-hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
-hl.env("NVD_BACKEND", "direct")
+-- GPU pick (AQ_DRM_DEVICES), detected per boot from sysfs:
+--   Intel iGPU + NVIDIA  -> "intel:nvidia"   laptop in Hybrid (panel on Intel)
+--   NVIDIA only          -> "nvidia"         laptop in Discrete, desktop
+-- Other vendors are ignored: the desktop's 9800X3D iGPU (AMD) has no display.
+-- Card numbers are not stable across boots (no early KMS), so they are looked
+-- up, not hardcoded. Must be /dev/dri/cardN: AQ_DRM_DEVICES splits on ':', so
+-- by-path names break. Same logic as hypr/hosts/laptop.lua.
+local function readLine(path)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local line = f:read("*l")
+    f:close()
+    return line
+end
 
--- GPU pin. Desktop card0 is the 9800X3D iGPU (no display). Must be the
--- /dev/dri/cardN form: AQ_DRM_DEVICES splits on ':' so by-path names break.
-hl.env("AQ_DRM_DEVICES", "/dev/dri/card1")
+local intel, nvidia
+for n = 0, 15 do
+    local vendor = readLine("/sys/class/drm/card" .. n .. "/device/vendor")
+    if vendor == "0x8086" and not intel then
+        intel = "/dev/dri/card" .. n
+    elseif vendor == "0x10de" and not nvidia then
+        nvidia = "/dev/dri/card" .. n
+    end
+end
+
+if intel and nvidia then
+    hl.env("AQ_DRM_DEVICES", intel .. ":" .. nvidia)
+elseif nvidia or intel then
+    hl.env("AQ_DRM_DEVICES", nvidia or intel)
+end
 
 -- Wayland
 hl.env("QT_QPA_PLATFORM", "wayland")

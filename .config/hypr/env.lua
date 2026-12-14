@@ -11,8 +11,10 @@
 -- =============================================================================
 
 -- --- Nvidia ---
--- LIBVA_DRIVER_NAME / __GLX_VENDOR_LIBRARY_NAME intentionally unset;
--- gpu-env-gen.sh owns GPU-conditional vars.
+-- LIBVA_DRIVER_NAME / __GLX_VENDOR_LIBRARY_NAME intentionally unset: libva and
+-- glvnd pick the driver of the GPU in use (Intel in Hybrid, NVIDIA otherwise).
+-- NVD_BACKEND is read only by nvidia-vaapi-driver; harmless elsewhere.
+-- The laptop's GPU pick (AQ_DRM_DEVICES) lives in hosts/laptop.lua.
 hl.env("NVD_BACKEND", "direct")
 
 -- --- Cursor ---

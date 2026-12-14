@@ -4,6 +4,40 @@
 -- Selected at RUNTIME by hyprland.lua via chassis/battery detection.
 -- =============================================================================
 
+-- GPU pick (AQ_DRM_DEVICES). The BIOS/Vantage MUX decides which GPU drives
+-- the panel, and Windows can flip it, so the mode is detected every launch:
+--   Hybrid   -> Intel + NVIDIA visible -> "intel:nvidia" (render on Intel,
+--               dGPU sleeps; NVIDIA kept for its external ports)
+--   Discrete -> NVIDIA only            -> "nvidia"
+-- Card numbers shuffle between boots (no early KMS), so look them up in sysfs.
+-- /dev/dri/cardN form only: AQ_DRM_DEVICES splits on ':', by-path names break.
+-- Same logic as sddm-theme/greeter-hyprland.lua.
+do
+    local function readLine(path)
+        local f = io.open(path, "r")
+        if not f then return nil end
+        local line = f:read("*l")
+        f:close()
+        return line
+    end
+
+    local intel, nvidia
+    for n = 0, 15 do
+        local vendor = readLine("/sys/class/drm/card" .. n .. "/device/vendor")
+        if vendor == "0x8086" and not intel then
+            intel = "/dev/dri/card" .. n
+        elseif vendor == "0x10de" and not nvidia then
+            nvidia = "/dev/dri/card" .. n
+        end
+    end
+
+    if intel and nvidia then
+        hl.env("AQ_DRM_DEVICES", intel .. ":" .. nvidia)
+    elseif nvidia or intel then
+        hl.env("AQ_DRM_DEVICES", nvidia or intel)
+    end
+end
+
 -- Internal panel — `preferred` reads the panel's best advertised mode from
 -- EDID. Scale is a user preference, so it stays explicit.
 hl.monitor({

@@ -72,6 +72,7 @@ QtObject {
     // --- PC Info (polled by sysinfo.sh) ---
     property int cpuUsage: 0
     property int cpuTemp: 0
+    property bool gpuAsleep: false  // NVIDIA runtime-suspended (Hybrid); stats not polled
     property int gpuUsage: 0
     property int gpuTemp: 0
     property int gpuMemUsed: 0    // MiB

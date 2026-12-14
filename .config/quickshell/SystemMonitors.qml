@@ -169,7 +169,7 @@ Item {
 
     Process {
         id: fetchStaticInfo
-        command: ["bash", "-c", "echo kernel=$(uname -r); echo hostname=$(hostname); echo boot_speed=$(systemd-analyze 2>/dev/null | head -1 | sed 's/.*= //'); echo cpu_model=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1 | sed 's/(R)//g;s/(TM)//g;s/  */ /g'); echo gpu_model=$(nvidia-smi --query-gpu=name --format=csv,noheader,nounits 2>/dev/null | sed 's/NVIDIA GeForce //')"]
+        command: ["bash", "-c", "echo kernel=$(uname -r); echo hostname=$(hostname); echo boot_speed=$(systemd-analyze 2>/dev/null | head -1 | sed 's/.*= //'); echo cpu_model=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1 | sed 's/(R)//g;s/(TM)//g;s/  */ /g'); echo gpu_model=$(sed -n 's/^Model:[[:space:]]*//p' /proc/driver/nvidia/gpus/*/information 2>/dev/null | head -1 | sed 's/NVIDIA GeForce //')"]
         stdout: SplitParser {
             onRead: message => {
                 let eq = message.indexOf('='); if (eq < 0) return;
@@ -304,6 +304,7 @@ Item {
                     switch (k) {
                         case "cpu_usage": SystemState.cpuUsage = parseInt(v) || 0; break;
                         case "cpu_temp": SystemState.cpuTemp = parseInt(v) || 0; break;
+                        case "gpu_asleep": SystemState.gpuAsleep = v === "1"; break;
                         case "gpu_usage": SystemState.gpuUsage = parseInt(v) || 0; break;
                         case "gpu_temp": SystemState.gpuTemp = parseInt(v) || 0; break;
                         case "gpu_mem_used": SystemState.gpuMemUsed = parseInt(v) || 0; break;

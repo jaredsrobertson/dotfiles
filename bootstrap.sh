@@ -126,7 +126,7 @@ PKGS=(
     wireplumber pipewire pipewire-pulse pavucontrol
     mpv yt-dlp playerctl spotify-launcher cava
     mako cliphist wl-clipboard grim slurp satty gpu-screen-recorder
-    networkmanager nm-connection-editor bluez bluez-utils blueman kdeconnect
+    networkmanager nm-connection-editor bluez bluez-utils kdeconnect
     power-profiles-daemon brightnessctl ddcutil i2c-tools upower
     inotify-tools
     papirus-icon-theme adw-gtk3 qt6ct kvantum

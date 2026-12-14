@@ -40,7 +40,6 @@ hl.window_rule({
 -- -----------------------------------------------------------------------------
 local FLOAT_BY_CLASS = {
     { name = "float-pavucontrol", class = "^(pavucontrol)$" },
-    { name = "float-blueman",     class = "^(blueman-manager)$" },
     { name = "float-nm-editor",   class = "^(nm-connection-editor)$" },
     { name = "float-polkit",      class = "^(org.kde.polkit)$" },
 }

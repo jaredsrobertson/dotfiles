@@ -104,8 +104,9 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
-                text: SystemState.gpuTemp + "°C"
+                text: SystemState.gpuAsleep ? "asleep" : SystemState.gpuTemp + "°C"
                 color: {
+                    if (SystemState.gpuAsleep) return Theme.fgAlpha(Config.alphaMeta);
                     if (SystemState.gpuTemp >= 85) return Theme.red;
                     if (SystemState.gpuTemp >= 70) return Theme.yellow;
                     return Theme.fgAlpha(Config.alphaMeta);
@@ -117,7 +118,7 @@ Column {
             }
             Text {
                 id: gpuPct
-                text: SystemState.gpuUsage + "%"
+                text: SystemState.gpuAsleep ? "" : SystemState.gpuUsage + "%"
                 color: Theme.fgAlpha(Config.alphaMeta)
                 font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
                 anchors.right: parent.right
@@ -132,7 +133,7 @@ Column {
                 width: parent.width; height: 5; radius: 3
                 color: Theme.fgAlpha(Config.alphaTrack)
                 Rectangle {
-                    width: parent.width * (SystemState.gpuUsage / 100); height: parent.height; radius: 3
+                    width: SystemState.gpuAsleep ? 0 : parent.width * (SystemState.gpuUsage / 100); height: parent.height; radius: 3
                     color: Theme.accentAlt
                     Behavior on width { NumberAnimation { duration: Config.animNormal } }
                 }
@@ -143,7 +144,7 @@ Column {
             text: {
                 let parts = [];
                 if (SystemState.gpuModel) parts.push(SystemState.gpuModel);
-                parts.push("VRAM  " + (SystemState.gpuMemUsed / 1024).toFixed(1) + " / " + (SystemState.gpuMemTotal / 1024).toFixed(1) + " GB");
+                if (!SystemState.gpuAsleep) parts.push("VRAM  " + (SystemState.gpuMemUsed / 1024).toFixed(1) + " / " + (SystemState.gpuMemTotal / 1024).toFixed(1) + " GB");
                 return parts.join("  ·  ");
             }
             color: Theme.fgAlpha(Config.alphaMeta)
