@@ -237,7 +237,7 @@ ShellRoot {
         function agentState(state: string): void { ShellBus.agentState = state }
 
         function refreshBrightness(): void   { monitors.refreshBrightness() }
-        function refreshPowerProfile(): void { monitors.refreshPowerProfile() }
+        function refreshPowerProfile(): void { monitors.refreshPowerProfile(); Power.refresh() }
         function refreshPcInfo(): void       { monitors.refreshPcInfo() }
         function refreshAll(): void          { monitors.refreshAll() }
 
