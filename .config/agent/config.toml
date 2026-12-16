@@ -64,6 +64,21 @@ permission_mode = "acceptEdits"
 max_turns = 30
 timeout   = 1800
 
+[web]
+# open_url: browser command, URL appended (same as the SUPER+B keybind).
+browser = "env MOZ_APP_REMOTINGNAME=zen-default zen-browser"
+
+[apps]
+# launch_app: name -> command. Started through Hyprland (works over SSH),
+# under uwsm when the session uses it. Add apps here; names are what you say.
+browser  = "env MOZ_APP_REMOTINGNAME=zen-default zen-browser"
+terminal = "kitty"
+files    = "dolphin"
+yazi     = "kitty -e yazi"
+editor   = "codium"
+spotify  = "spotify-launcher"
+btop     = "kitty -e btop"
+
 [peer]
 # The other machine (desktop <-> laptop), reached over Tailscale (MagicDNS name
 # or 100.x IP), key auth only (BatchMode). Set host per machine in local.toml;

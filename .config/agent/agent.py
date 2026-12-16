@@ -43,6 +43,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 from contextlib import closing
 from pathlib import Path
@@ -214,7 +215,33 @@ TOOLS = [
         {"task": {"type": "string", "description": "complete, self-contained instructions"},
          "workdir": {"type": "string", "description": "project directory"}},
         ["task", "workdir"]),
+    _fn("open_url", "Open a web page (http/https) in the browser on this machine's screen. "
+        "For a site name without a URL, use its homepage, e.g. https://github.com.",
+        {"url": S}, ["url"]),
+    _fn("launch_app", "Start a desktop app on this machine's screen. Only the names in the system prompt.",
+        {"name": S}, ["name"]),
+    _fn("music", "Control music (QuickShell music panel: Spotify, YouTube fallback). "
+        "play: search and play the best match for `query` (song, artist, album or playlist). "
+        "toggle: pause/resume. next, previous. open/close: show/hide the panel. volume: set 0-100.",
+        {"action": {"type": "string", "enum": ["play", "toggle", "next", "previous", "open", "close", "volume"]},
+         "query": {"type": "string", "description": "for play"},
+         "level": {"type": "integer", "description": "for volume, 0-100"}},
+        ["action"]),
 ]
+
+
+def uwsm_session() -> bool:
+    """hypr/session.lua exports DOTFILES_UWSM=1 to the systemd user manager
+    when the session runs under uwsm; read it there, since this process may
+    be an SSH login without the session's environment."""
+    if os.environ.get("DOTFILES_UWSM"):
+        return True
+    try:
+        env = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True,
+                             text=True, timeout=5).stdout
+    except Exception:
+        return False
+    return "DOTFILES_UWSM=1" in env.splitlines()
 
 
 class Tools:
@@ -316,6 +343,74 @@ class Tools:
         ssh = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={lp['connect_timeout']}", target, remote]
         return self._run(ssh, self.cfg["commands"]["timeout"])
 
+    # --- desktop: browser, apps, music -----------------------------------------
+    def _hypr_exec(self, cmd: str) -> str:
+        """Start `cmd` through Hyprland, so it lands on the session's screen
+        even when the agent runs over SSH; under uwsm as its own app unit
+        (same as keybinds.lua `run`). The Lua long string needs no escaping."""
+        if "]==]" in cmd:
+            raise Refused("unsupported characters in command")
+        if uwsm_session():
+            cmd = f"uwsm app -- {cmd}"
+        line = f"hl.dsp.exec_cmd([==[{cmd}]==])"
+        r = subprocess.run(["hyprctl", "dispatch", line], capture_output=True, text=True, timeout=10,
+                           stdin=subprocess.DEVNULL)
+        out = (r.stdout + r.stderr).strip()
+        if r.returncode or (out and out.lower() != "ok"):
+            return f"ERROR: hyprctl: {out or r.returncode}"
+        return "ok"
+
+    def t_open_url(self, url):
+        from urllib.parse import urlsplit
+        url = url.strip()
+        u = urlsplit(url)
+        if u.scheme not in ("http", "https") or not u.netloc or any(c.isspace() or ord(c) < 32 for c in url):
+            raise Refused(f"not an http(s) URL: {url!r}")
+        out = self._hypr_exec(f"{self.cfg['web']['browser']} {shlex.quote(url)}")
+        return f"opened {url}" if out == "ok" else out
+
+    def t_launch_app(self, name):
+        apps = {k.lower(): v for k, v in self.cfg.get("apps", {}).items()}
+        cmd = apps.get(name.strip().lower())
+        if not cmd:
+            raise Refused(f"unknown app {name!r}; configured: {', '.join(apps)}")
+        out = self._hypr_exec(cmd)
+        return f"started {name}" if out == "ok" else out
+
+    def _qs(self, fn, *args) -> str:
+        r = subprocess.run(["quickshell", "ipc", "call", "shell", fn, *map(str, args)], capture_output=True,
+                           text=True, timeout=10, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            raise RuntimeError(f"quickshell ipc {fn}: {(r.stderr or r.stdout).strip() or r.returncode}")
+        return r.stdout.strip()
+
+    def t_music(self, action, query="", level=None):
+        if action == "play":
+            if not query.strip():
+                return "ERROR: play needs a query"
+            self._qs("musicPlay", query.strip())
+            status = ""
+            for _ in range(30):            # search + start, usually 1-3 s
+                time.sleep(0.5)
+                status = self._qs("musicStatus")
+                if not status.startswith("searching"):
+                    break
+            if status.startswith("error"):
+                return f"ERROR: {status[7:]}"
+            return status or "requested (no status from the music panel)"
+        if action == "volume":
+            if level is None:
+                return "ERROR: volume needs level 0-100"
+            level = max(0, min(100, int(level)))
+            self._qs("musicVolume", level)
+            return f"volume {level}"
+        fn = {"toggle": "mediaToggle", "next": "mediaNext", "previous": "mediaPrev",
+              "open": "openMusic", "close": "closeMusic"}.get(action)
+        if not fn:
+            return f"ERROR: unknown action {action}"
+        self._qs(fn)
+        return f"{action}: ok"
+
     # --- Claude Code -----------------------------------------------------------
     def t_claude_code(self, task, workdir):
         c = self.cfg["claude"]
@@ -356,6 +451,8 @@ Rules:
 - If claude_code is refused or fails, report the reason to the user. Never do that job yourself with other tools.
 - Commands are whitelisted and run without a shell. If a tool is REFUSED, say so; do not retry variations to get around it.
 - Writes and risky commands ask the user; a decline is final for that action.
+- Desktop: open_url for web pages, launch_app for apps ({apps}), music for playing songs or artists by name
+  and play/pause/next. "Play X" means music(action=play, query=X), not a browser.
 - Replies may be spoken aloud: short, plain sentences, no markdown tables, no code blocks unless asked."""
 
 
@@ -374,7 +471,8 @@ def system_prompt(cfg: dict) -> str:
     host = cfg["peer"].get("host")
     peer = f"reach the other machine ({host}) with remote_command." if host else "remote_command is not configured."
     dirs = ", ".join(cfg["claude"]["workdirs"])
-    return SYSTEM.format(machine=machine(), peer=peer, claude_dirs=dirs)
+    apps = ", ".join(cfg.get("apps", {})) or "none configured"
+    return SYSTEM.format(machine=machine(), peer=peer, claude_dirs=dirs, apps=apps)
 
 
 CHAT_SYSTEM = "You are a helpful assistant running locally. Be concise."

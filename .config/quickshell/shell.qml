@@ -223,6 +223,16 @@ ShellRoot {
         function mediaNext(): void    { Music.next() }
         function mediaPrev(): void    { Music.prev() }
 
+        // Agent / scripts: open (never toggles closed), play by name, volume.
+        function openMusic(): void {
+            if (musicDetached)
+                Hyprland.dispatch("hl.dsp.focus({ window = \"title:^(Music - Quickshell)$\" })");
+            else musicVisible = true;
+        }
+        function musicPlay(query: string): void { Music.playQuery(query) }
+        function musicStatus(): string          { return Music.queryStatus }
+        function musicVolume(v: int): void      { Music.setVolume(Math.max(0, Math.min(100, v))) }
+
         function refreshBrightness(): void   { monitors.refreshBrightness() }
         function refreshPowerProfile(): void { monitors.refreshPowerProfile() }
         function refreshPcInfo(): void       { monitors.refreshPcInfo() }
