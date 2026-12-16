@@ -81,7 +81,10 @@ hl.config({
         -- Shown before the wallpaper daemon paints (login -> desktop). Theme
         -- bg instead of the default near-black shortens the visible blackout.
         background_color           = C.bg,
-        vrr                        = 1,
+        -- VRR only for fullscreen apps (games, video). Always-on VRR made
+        -- animation frame pacing uneven: workspace swipes stuttered at
+        -- 50-80 FPS on the 240 Hz panel, smooth with VRR off (tested 2026-12-15).
+        vrr                        = 2,
         mouse_move_enables_dpms    = true,
         key_press_enables_dpms     = true,
         animate_manual_resizes     = false,
