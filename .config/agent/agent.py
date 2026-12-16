@@ -1317,7 +1317,6 @@ class Voice:
 
         import numpy as np
         import sounddevice as sd
-        from faster_whisper import WhisperModel
         from openwakeword.model import Model
 
         missing = voice_missing(cfg)
@@ -1334,20 +1333,44 @@ class Voice:
         self.ptt = threading.Event()          # SIGUSR1 from `agent --ptt`
         self.confirming = threading.Event()   # barge-in watcher yields the mic
 
-        wkw = {"download_root": str(VOICE_DATA / "whisper"), "local_files_only": True}
         self.stt = None
         if self.v["stt_device"] == "cuda":
             try:
-                self.stt = WhisperModel(self.v["stt_model"], device="cuda", compute_type="float16", **wkw)
+                self.stt = self._whisper("cuda")
                 list(self.stt.transcribe(np.zeros(self.RATE, dtype=np.float32))[0])  # loads cuDNN now
             except Exception as e:
                 print(f"[voice] CUDA STT failed ({e}); using CPU", file=sys.stderr)
                 self.stt = None
         if self.stt is None:
-            self.stt = WhisperModel(self.v["stt_model"], device="cpu", compute_type="int8", **wkw)
+            self.stt = self._whisper("cpu")
 
         self.speaker = Speaker(self.v, np, sd)
         self.feed: MicFeed | None = None    # started by start(): --check only loads models
+
+    def _whisper(self, device: str):
+        from faster_whisper import WhisperModel
+        # int8_float16 on CUDA: about half the VRAM of float16, same accuracy in practice
+        ct = self.v.get("stt_compute", "int8_float16") if device == "cuda" else "int8"
+        self.stt_device = device
+        return WhisperModel(self.v["stt_model"], device=device, compute_type=ct,
+                            download_root=str(VOICE_DATA / "whisper"), local_files_only=True)
+
+    def transcribe(self, audio) -> str:
+        """Whisper; on CUDA out-of-memory (the LLM holds the VRAM) move to CPU
+        for the rest of the session and retry once."""
+        def run():
+            segs, _ = self.stt.transcribe(audio, language="en", beam_size=int(self.v.get("beam_size", 5)),
+                                          hotwords=self.hotwords, condition_on_previous_text=False)
+            return " ".join(seg.text.strip() for seg in segs).strip()
+        try:
+            return run()
+        except RuntimeError as e:
+            if self.stt_device != "cuda" or "out of memory" not in str(e).lower():
+                raise
+            status("Whisper ran out of GPU memory (the LLM is using it): switching STT to CPU")
+            self.stt = None
+            self.stt = self._whisper("cpu")
+            return run()
 
     def start(self):
         import atexit
@@ -1415,9 +1438,7 @@ class Voice:
                 break
         status(f"recorded {len(frames) * fs:.1f} s, transcribing…")
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
-        segs, _ = self.stt.transcribe(audio, language="en", beam_size=int(self.v.get("beam_size", 5)),
-                                      hotwords=self.hotwords, condition_on_previous_text=False)
-        text = " ".join(seg.text.strip() for seg in segs).strip()
+        text = self.transcribe(audio)
         if not text:
             status("transcript empty (mic too loud/noisy? check level in agent --voice-debug)")
         return text
@@ -1610,7 +1631,14 @@ def voice_loop(cfg: dict, voice: Voice, agent: Agent, log: ActionLog) -> int:
             voice.beep(1320, 60, 0.08)
             status(f"follow-up: {follow_s:g} s to say more without '{wake}'")
         bar_state("listening")
-        heard = voice.listen(start_timeout_s=follow_s if mode == "follow" else 6.0, quiet=mode == "follow")
+        try:
+            heard = voice.listen(start_timeout_s=follow_s if mode == "follow" else 6.0, quiet=mode == "follow")
+        except Exception as e:      # STT error: report, keep the loop alive
+            status(f"error: {type(e).__name__}: {e}")
+            log.write(tool="voice", args={}, status="error", output=str(e))
+            voice.beep(440)
+            mode = "wake"
+            continue
         if not heard:
             if mode != "follow":
                 voice.beep(440)
