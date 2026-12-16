@@ -77,6 +77,20 @@ PanelWindow {
             anchors.verticalCenter: parent.verticalCenter
         }
 
+        // Local agent: shown while `agent` runs voice or a request.
+        // Click = push-to-talk (wakes a running `agent --voice`).
+        BarButton {
+            readonly property string st: ShellBus.agentState
+            anchors.verticalCenter: parent.verticalCenter
+            visible: st !== "" && st !== "idle"
+            glyph: st === "speaking" ? "󰕾" : st === "thinking" ? "󰔟" : st === "recording" ? "󰍬" : "󰍮"
+            glyphColor: st === "recording" ? Theme.red
+                      : st === "listening" ? Theme.fgAlpha(Config.alphaBarIcon)
+                      : Theme.accent
+            animateColor: true
+            onClicked: Quickshell.execDetached([Config.homeDir + "/.local/bin/agent", "--ptt"])
+        }
+
         // Stay awake / Gaming indicator (opens the battery page)
         BarButton {
             anchors.verticalCenter: parent.verticalCenter

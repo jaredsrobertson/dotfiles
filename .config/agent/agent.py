@@ -11,6 +11,7 @@ agent.py — local "manager" agent: Ollama LLM + tools + optional voice.
     agent --fetch-voice         download the voice models (only on request)
     agent --voice-debug         live mic level + wake-word score (--device N, --threshold X)
     agent --devices             list audio inputs
+    agent --ptt                 push-to-talk: wake the running `agent --voice` (keybind)
     agent --check [--voice]     health check (Ollama, model, tool call, voice libs)
 
 REPL: /model NAME, /models, /chat, /tools, /clear.
@@ -19,8 +20,11 @@ Run through ~/.local/bin/agent (venv + CUDA lib path). Config:
 ~/.config/agent/config.toml, overrides in ~/.config/agent/local.toml.
 
 Tools: read_file, list_dir, edit_file, write_file (dotfiles roots only),
-run_command (argv whitelist, no shell), remote_command (same whitelist on the
-other machine over SSH/Tailscale), claude_code (`claude -p` headless coding job).
+run_command (argv whitelist, no shell), shell (any bash, keyboard y/N every
+time), remote_command (whitelist, other machine over SSH/Tailscale),
+claude_code (`claude -p` headless coding job), open_url, launch_app, music,
+ui (QuickShell panels), theme, desktop (workspaces, volume, brightness, power,
+lock), look_at_screen, timer, memory, web_search.
 
 Guardrails, enforced here, not by the model:
   * paths: resolved (symlinks followed) and checked against [files] roots/deny
@@ -34,11 +38,14 @@ Guardrails, enforced here, not by the model:
 from __future__ import annotations
 
 import argparse
+import atexit
 import datetime as dt
 import difflib
 import fnmatch
+import functools
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -195,6 +202,18 @@ def _fn(name, desc, props, required):
 
 
 S = {"type": "string"}
+# ui panel -> QuickShell IPC call (shell.qml IpcHandler, target "shell")
+UI_PANELS = {
+    "control_center": ("openMenu", "all"), "wifi": ("openMenu", "wifi"), "volume": ("openMenu", "volume"),
+    "battery": ("openMenu", "battery"), "calendar": ("openMenu", "calendar"), "pcinfo": ("openMenu", "pcinfo"),
+    "tray": ("openMenu", "tray"), "launcher": ("toggleLauncher",), "clipboard": ("toggleClipboard",),
+    "keybinds": ("toggleKeybinds",), "themes": ("toggleThemes",), "bar": ("toggleBar",),
+    "overview": None, "close": None,
+}
+CLOSE_ALL = ("closeMenu", "closeLauncher", "closeKeybinds", "closeClipboard", "closeThemes")
+THEME_DIR = HOME / ".config/themes"
+STOP_WORDS = {"stop", "cancel", "never mind", "nevermind", "nothing", "forget it", "stop it", "quiet", "be quiet"}
+
 TOOLS = [
     _fn("read_file", "Read a text file (dotfiles roots only).", {"path": S}, ["path"]),
     _fn("list_dir", "List a directory (dotfiles roots only).", {"path": S}, ["path"]),
@@ -227,26 +246,118 @@ TOOLS = [
          "query": {"type": "string", "description": "for play"},
          "level": {"type": "integer", "description": "for volume, 0-100"}},
         ["action"]),
+    _fn("shell", "Run any bash command line (pipes, &&, globs ok) on this machine. The user sees the exact command "
+        "and must approve it at the keyboard every time; refused in voice mode. Use run_command instead when the "
+        "command is whitelisted.",
+        {"command": S}, ["command"]),
+    _fn("ui", "Open a QuickShell panel on this screen. control_center, wifi, volume, battery, calendar, pcinfo, "
+        "tray: control-center pages. launcher (app launcher), clipboard (history), keybinds (cheat sheet), "
+        "themes (theme picker), overview (all workspaces), bar (show/hide the bar). close: close all panels.",
+        {"panel": {"type": "string", "enum": list(UI_PANELS)}}, ["panel"]),
+    _fn("theme", "Switch the desktop color theme. `name`: a theme from the system prompt, or `next`.",
+        {"name": S}, ["name"]),
+    _fn("desktop", "Desktop control on this machine. workspace: focus workspace `value`. move_window: move the "
+        "active window to workspace `value`. windows: list open windows. volume: output volume `value` 0-100. "
+        "mute: toggle output mute. brightness: screen `value` 0-100. power_mode: `value` low|balanced|max|"
+        "gaming-on|gaming-off. lock: lock the screen. screen_off: turn displays off.",
+        {"action": {"type": "string", "enum": ["workspace", "move_window", "windows", "volume", "mute",
+                                               "brightness", "power_mode", "lock", "screen_off"]},
+         "value": {"type": "string", "description": "number or mode, see action"}},
+        ["action"]),
+    _fn("look_at_screen", "Take a screenshot of the focused monitor and answer a question about it "
+        "(what's on screen, read an error, describe a window).",
+        {"question": S}, ["question"]),
+    _fn("timer", "Reminders as desktop notifications. set: in `minutes` (may be fractional) or `at` HH:MM "
+        "(24 h, next occurrence), with `message`. list: pending ones. cancel: `id` from list, or all.",
+        {"action": {"type": "string", "enum": ["set", "list", "cancel"]},
+         "minutes": {"type": "number"}, "at": {"type": "string", "description": "HH:MM"},
+         "message": S, "id": {"type": "string", "description": "for cancel: an id from list, or all"}},
+        ["action"]),
+    _fn("memory", "Long-term notes about the user and their setup, shown to you in every conversation. "
+        "add: save `text` (one short fact or preference, only when the user asks you to remember something "
+        "or states a lasting preference). remove: delete the note containing `text`. list: show notes.",
+        {"action": {"type": "string", "enum": ["add", "remove", "list"]}, "text": S}, ["action"]),
+    _fn("web_search", "Search the web (DuckDuckGo). Returns titles, URLs and snippets. For facts that may be "
+        "recent or that you don't know.",
+        {"query": S}, ["query"]),
 ]
+
+
+def tool_list(cfg: dict) -> list:
+    off = set()
+    if not cfg.get("web", {}).get("search", True):
+        off.add("web_search")
+    if not cfg.get("shell", {}).get("enabled", True):
+        off.add("shell")
+    return [t for t in TOOLS if t["function"]["name"] not in off]
+
+
+SESSION_KEYS = ("WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+                "DOTFILES_UWSM")
+
+
+@functools.lru_cache(maxsize=1)
+def _session_vars() -> tuple:
+    try:
+        out = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True,
+                             text=True, timeout=5).stdout
+    except Exception:
+        return ()
+    return tuple((k, v) for k, _, v in (ln.partition("=") for ln in out.splitlines()) if k in SESSION_KEYS)
+
+
+def session_env() -> dict:
+    """This process's env plus the graphical session's (from the systemd user
+    manager), so grim, notify-send, wpctl and hyprctl reach the desktop even
+    when the agent runs over SSH."""
+    env = dict(os.environ)
+    for k, v in _session_vars():
+        if not env.get(k):
+            env[k] = v
+    return env
 
 
 def uwsm_session() -> bool:
     """hypr/session.lua exports DOTFILES_UWSM=1 to the systemd user manager
     when the session runs under uwsm; read it there, since this process may
     be an SSH login without the session's environment."""
-    if os.environ.get("DOTFILES_UWSM"):
-        return True
+    return session_env().get("DOTFILES_UWSM") == "1"
+
+
+def bar_reset():
+    if _last_state not in (None, "idle"):
+        bar_state("idle")
+
+
+def theme_ids() -> list[str]:
+    return sorted(p.stem for p in THEME_DIR.glob("*.json"))
+
+
+def _norm(s: str) -> str:
+    return "".join(c for c in s.lower() if c.isalnum())
+
+
+_last_state = None
+
+
+def bar_state(state: str):
+    """QuickShell bar indicator (shell.qml agentState): idle | listening |
+    recording | thinking | speaking. Fire-and-forget; no QuickShell, no-op."""
+    global _last_state
+    if state == _last_state or not shutil.which("quickshell"):
+        return
+    _last_state = state
     try:
-        env = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True,
-                             text=True, timeout=5).stdout
+        subprocess.Popen(["quickshell", "ipc", "call", "shell", "agentState", state], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=session_env())
     except Exception:
-        return False
-    return "DOTFILES_UWSM=1" in env.splitlines()
+        pass
 
 
 class Tools:
-    def __init__(self, cfg: dict, guard: Guard, log: ActionLog):
+    def __init__(self, cfg: dict, guard: Guard, log: ActionLog, voice_mode: bool = False):
         self.cfg, self.g, self.log = cfg, guard, log
+        self.voice_mode = voice_mode
 
     WRITE_TOOLS = ("write_file", "edit_file")
 
@@ -344,6 +455,12 @@ class Tools:
         return self._run(ssh, self.cfg["commands"]["timeout"])
 
     # --- desktop: browser, apps, music -----------------------------------------
+    @staticmethod
+    def _sess(argv, timeout=10, **kw):
+        """Run a desktop-session command (with the session's env, see session_env)."""
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                              env=session_env(), **kw)
+
     def _hypr_exec(self, cmd: str) -> str:
         """Start `cmd` through Hyprland, so it lands on the session's screen
         even when the agent runs over SSH; under uwsm as its own app unit
@@ -352,13 +469,15 @@ class Tools:
             raise Refused("unsupported characters in command")
         if uwsm_session():
             cmd = f"uwsm app -- {cmd}"
-        line = f"hl.dsp.exec_cmd([==[{cmd}]==])"
-        r = subprocess.run(["hyprctl", "dispatch", line], capture_output=True, text=True, timeout=10,
-                           stdin=subprocess.DEVNULL)
+        return self._dispatch(f"hl.dsp.exec_cmd([==[{cmd}]==])")
+
+    def _dispatch(self, line: str, done: str = "ok") -> str:
+        """hyprctl dispatch with a Lua dispatcher expression (Hyprland Lua config)."""
+        r = self._sess(["hyprctl", "dispatch", line])
         out = (r.stdout + r.stderr).strip()
         if r.returncode or (out and out.lower() != "ok"):
             return f"ERROR: hyprctl: {out or r.returncode}"
-        return "ok"
+        return done
 
     def t_open_url(self, url):
         from urllib.parse import urlsplit
@@ -378,8 +497,7 @@ class Tools:
         return f"started {name}" if out == "ok" else out
 
     def _qs(self, fn, *args) -> str:
-        r = subprocess.run(["quickshell", "ipc", "call", "shell", fn, *map(str, args)], capture_output=True,
-                           text=True, timeout=10, stdin=subprocess.DEVNULL)
+        r = self._sess(["quickshell", "ipc", "call", "shell", fn, *map(str, args)])
         if r.returncode:
             raise RuntimeError(f"quickshell ipc {fn}: {(r.stderr or r.stdout).strip() or r.returncode}")
         return r.stdout.strip()
@@ -410,6 +528,205 @@ class Tools:
             return f"ERROR: unknown action {action}"
         self._qs(fn)
         return f"{action}: ok"
+
+    # --- shell (any command, keyboard confirm every time) ------------------------
+    def t_shell(self, command):
+        if self.voice_mode:
+            raise Refused("shell needs a keyboard confirm and is off in voice mode; tell the user to run "
+                          "the request from `agent` in a terminal")
+        if not tty_confirm(f"Run with bash on this machine (not whitelisted, full shell):\n  {command}"):
+            raise Refused("user declined")
+        r = subprocess.run(["bash", "-c", command], capture_output=True, text=True, cwd=HOME,
+                           timeout=self.cfg["shell"]["timeout"], stdin=subprocess.DEVNULL)
+        out = (r.stdout + (("\n[stderr]\n" + r.stderr) if r.stderr.strip() else "")).strip()
+        return f"exit {r.returncode}\n{out}"
+
+    # --- QuickShell panels, theme, desktop ---------------------------------------
+    def t_ui(self, panel):
+        key = panel.strip().lower().replace(" ", "_").replace("-", "_")
+        key = {"all": "control_center", "menu": "control_center", "bluetooth": "control_center"}.get(key, key)
+        if key not in UI_PANELS:
+            raise Refused(f"unknown panel {panel!r}; panels: {', '.join(UI_PANELS)}")
+        if key == "close":
+            for fn in (*CLOSE_ALL, "closeMusic"):
+                self._qs(fn)
+            return "closed panels"
+        if key == "overview":
+            r = self._sess(["quickshell", "ipc", "-c", "overview", "call", "overview", "toggle"])
+            return "overview toggled" if r.returncode == 0 else f"ERROR: {(r.stderr or r.stdout).strip()}"
+        fn, *args = UI_PANELS[key]
+        self._qs(fn, *args)
+        return f"{key}: ok"
+
+    def t_theme(self, name):
+        n = _norm(name)
+        if n in ("next", "another", "random", "cycle"):
+            self._qs("cycleTheme")
+            return "switched to the next theme"
+        ids = theme_ids()
+        hits = [i for i in ids if _norm(i) == n] or [i for i in ids if n and n in _norm(i)]
+        if len(hits) != 1:
+            raise Refused(f"no single theme matches {name!r}; themes: {', '.join(ids) or 'none found'}")
+        self._qs("switchTheme", hits[0])
+        return f"theme {hits[0]}"
+
+    def t_desktop(self, action, value=""):
+        value = str(value if value is not None else "").strip().lower()
+        scripts = HOME / ".config/scripts"
+
+        def num(lo, hi):
+            try:
+                v = round(float(value.rstrip("%")))
+            except ValueError:
+                raise Refused(f"{action} needs a number {lo}-{hi}") from None
+            if not lo <= v <= hi:
+                raise Refused(f"{action} {v} is outside {lo}-{hi}")
+            return v
+
+        def ran(r, msg):
+            return f"ERROR: {(r.stderr or r.stdout).strip() or r.returncode}" if r.returncode else msg
+
+        sink = "@DEFAULT_AUDIO_SINK@"
+        if action == "workspace":
+            n = num(1, 20)
+            return self._dispatch(f"hl.dsp.focus({{ workspace = {n} }})", f"on workspace {n}")
+        if action == "move_window":
+            n = num(1, 20)
+            return self._dispatch(f"hl.dsp.window.move({{ workspace = {n} }})", f"window moved to workspace {n}")
+        if action == "windows":
+            r = self._sess(["hyprctl", "clients", "-j"])
+            if r.returncode:
+                return ran(r, "")
+            rows = sorted(json.loads(r.stdout or "[]"), key=lambda c: (c.get("workspace", {}).get("id", 0)))
+            return "\n".join(f"{'*' if c.get('focusHistoryID') == 0 else ' '} ws {c['workspace']['name']}: "
+                             f"{c.get('class', '?')} - {c.get('title', '')[:80]}" for c in rows) or "no windows"
+        if action == "volume":
+            n = num(0, 100)
+            return ran(self._sess(["wpctl", "set-volume", "-l", "1.0", sink, f"{n / 100:.2f}"]), f"volume {n}%")
+        if action == "mute":
+            r = self._sess(["wpctl", "set-mute", sink, "toggle"])
+            return ran(r, self._sess(["wpctl", "get-volume", sink]).stdout.strip())
+        if action == "brightness":
+            n = num(0, 100)
+            return ran(self._sess([str(scripts / "brightness.sh"), "set", str(n)]), f"brightness {n}%")
+        if action == "power_mode":
+            if value not in ("low", "balanced", "max", "gaming-on", "gaming-off"):
+                raise Refused("power_mode needs low|balanced|max|gaming-on|gaming-off")
+            r = self._sess([str(scripts / "power-mode.sh"), value], timeout=30)
+            return ran(r, f"power mode {value}")
+        if action == "lock":
+            return ran(self._sess(["loginctl", "lock-session"]), "locked")
+        if action == "screen_off":
+            return ran(self._sess([str(scripts / "dpms.sh"), "off"]), "screens off")
+        return f"ERROR: unknown action {action}"
+
+    def t_look_at_screen(self, question):
+        import tempfile
+        import ollama
+        llm = self.cfg["llm"]
+        model = llm.get("vision_model") or llm["model"]
+        mons = self._sess(["hyprctl", "monitors", "-j"])
+        try:
+            out = next((m["name"] for m in json.loads(mons.stdout or "[]") if m.get("focused")), None)
+        except json.JSONDecodeError:
+            out = None
+        fd, path = tempfile.mkstemp(prefix="agent-screen-", suffix=".png")
+        os.close(fd)
+        try:
+            r = self._sess(["grim", *(["-o", out] if out else []), path], timeout=20)
+            if r.returncode:
+                return f"ERROR: grim: {(r.stderr or r.stdout).strip()}"
+            client = ollama.Client(host=llm["host"])
+            caps = getattr(client.show(model), "capabilities", None)
+            if caps is None or "vision" in caps:
+                resp = client.chat(model=model, think=False, options=llm_options(self.cfg),
+                                   messages=[{"role": "user", "content": question, "images": [path]}])
+                return f"[screen, {model}] {(resp.message.content or '').strip()}"
+            why = f"{model} has no vision; set [llm].vision_model"
+            if not shutil.which("tesseract"):
+                return f"ERROR: {why} (no tesseract for an OCR fallback)"
+            t = subprocess.run(["tesseract", path, "-"], capture_output=True, text=True, timeout=60)
+            return f"({why}) Text on screen, OCR:\n{t.stdout.strip() or '(none)'}"
+        finally:
+            os.unlink(path)
+
+    # --- timers (systemd user timers -> notification) ----------------------------
+    def t_timer(self, action, minutes=None, at="", message="", id=""):
+        if action == "set":
+            now = dt.datetime.now()
+            if at:
+                hh, mm = (int(x) for x in at.strip().split(":")[:2])
+                due = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if due <= now:
+                    due += dt.timedelta(days=1)
+            elif minutes is not None:
+                due = now + dt.timedelta(minutes=float(minutes))
+            else:
+                return "ERROR: set needs minutes or at (HH:MM)"
+            secs = max(1, round((due - now).total_seconds()))
+            msg = " ".join((message or "Timer").split())[:200]
+            tid = f"{int(time.time() * 1000) % 10**8:08d}"
+            r = self._sess(["systemd-run", "--user", "--quiet", f"--unit=agent-timer-{tid}", f"--on-active={secs}s",
+                            "--timer-property=AccuracySec=1s", f"--description={due:%a %H:%M} {msg}",
+                            "notify-send", "-a", "Agent", "-u", "critical", "-i", "alarm-symbolic", "Reminder", msg])
+            if r.returncode:
+                return f"ERROR: systemd-run: {(r.stderr or r.stdout).strip()}"
+            return f"reminder {tid} set for {due:%H:%M}" + (f" ({due:%a})" if due.date() != now.date() else "")
+        pending = self._timers()
+        if action == "list":
+            return "\n".join(f"{t}: {d}" for t, d in pending) or "no reminders"
+        if action == "cancel":
+            ids = [t for t, _ in pending] if id.strip().lower() == "all" else [id.strip()]
+            if not ids or not all(i.isdigit() for i in ids):
+                return "ERROR: cancel needs an id from list, or all" if ids else "no reminders"
+            for i in ids:
+                self._sess(["systemctl", "--user", "stop", f"agent-timer-{i}.timer"])
+            return f"cancelled {', '.join(ids)}"
+        return f"ERROR: unknown action {action}"
+
+    def _timers(self) -> list[tuple[str, str]]:
+        r = self._sess(["systemctl", "--user", "list-units", "--type=timer", "--plain", "--no-legend",
+                        "agent-timer-*"])
+        out = []
+        for line in r.stdout.splitlines():
+            parts = line.split(None, 4)
+            if len(parts) == 5 and parts[2] == "active":
+                out.append((parts[0].removeprefix("agent-timer-").removesuffix(".timer"), parts[4]))
+        return out
+
+    # --- memory, web ---------------------------------------------------------------
+    def t_memory(self, action, text=""):
+        path = memory_path(self.cfg)
+        notes = read_notes(self.cfg)
+        text = " ".join(text.split())
+        if action == "list":
+            return "\n".join(f"- {n}" for n in notes) or "no notes"
+        if action == "add":
+            if not text:
+                return "ERROR: add needs text"
+            if len(text) > 300:
+                raise Refused("one short fact per note (max 300 chars)")
+            notes.append(text)
+        elif action == "remove":
+            hits = [n for n in notes if text and text.lower() in n.lower()]
+            if len(hits) != 1:
+                return f"ERROR: {len(hits)} notes contain {text!r}; be more specific"
+            notes.remove(hits[0])
+        else:
+            return f"ERROR: unknown action {action}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"- {n}\n" for n in notes))
+        return f"{action}: ok ({len(notes)} notes)"
+
+    def t_web_search(self, query):
+        try:
+            from ddgs import DDGS
+        except ImportError:
+            return "ERROR: ddgs not installed (re-run ~/.config/scripts/setup-agent.sh)"
+        n = int(self.cfg["web"].get("search_results", 5))
+        res = DDGS().text(query, max_results=n)
+        return "\n\n".join(f"{r.get('title', '')}\n{r.get('href', '')}\n{r.get('body', '')}" for r in res) \
+            or "no results"
 
     # --- Claude Code -----------------------------------------------------------
     def t_claude_code(self, task, workdir):
@@ -443,19 +760,26 @@ Dotfiles: bare git repo ~/.dotfiles with work tree ~ (`dotfiles status` etc. via
 Layout: ~/.config/hypr/*.lua (Hyprland Lua config, hosts/ per machine), ~/.config/quickshell/ (bar, QML),
 ~/.config/scripts/, ~/.local/bin/theme-switch, ~/bootstrap.sh. Hyprland reloads on save; check `hyprctl configerrors`.
 QuickShell runs as user unit `quickshell`. Desktop and laptop share the same dotfiles; {peer}
+Now: {now}.
 
 Rules:
 - Use tools for facts; never invent file contents or command output. Read a file before editing it.
 - Small config edits: edit_file. Real coding work, or anything the user asks Claude (Claude Code) to do:
   claude_code with a self-contained task. claude_code workdirs: {claude_dirs}.
 - If claude_code is refused or fails, report the reason to the user. Never do that job yourself with other tools.
-- Commands are whitelisted and run without a shell. If a tool is REFUSED, say so; do not retry variations to get around it.
+- Commands: run_command for whitelisted ones (no shell). {shell}
+  If a tool is REFUSED, say so; do not retry variations to get around it.
 - Writes and risky commands ask the user; a decline is final for that action.
 - Desktop: open_url for web pages, launch_app for apps ({apps}), music for playing songs or artists by name
-  and play/pause/next. "Play X" means music(action=play, query=X), not a browser.
-- Replies may be spoken aloud: short, plain sentences, no markdown tables, no code blocks unless asked."""
+  and play/pause/next ("Play X" means music(action=play, query=X), not a browser), ui for QuickShell panels,
+  theme ({themes}), desktop for workspaces/volume/brightness/power mode/lock, look_at_screen for what's on
+  screen, timer for reminders ("remind me in 10 minutes to ..."). {web}
+- memory: save only lasting facts or preferences the user wants remembered.
+- Replies may be spoken aloud: short, plain sentences, no markdown, no lists or code blocks unless asked.
+{notes}"""
 
 
+@functools.lru_cache(maxsize=1)
 def machine() -> str:
     """'laptop (NVIDIA ..., 8 GiB VRAM)' — same detection as hypr/hw.lua: a battery means laptop."""
     role = "laptop" if list(Path("/sys/class/power_supply").glob("BAT*")) else "desktop"
@@ -467,12 +791,36 @@ def machine() -> str:
         return role
 
 
+def memory_path(cfg: dict) -> Path:
+    return xpath(cfg.get("memory", {}).get("file", "~/.local/state/agent/memory.md"))
+
+
+def read_notes(cfg: dict) -> list[str]:
+    p = memory_path(cfg)
+    if not p.exists():
+        return []
+    return [ln[2:].strip() for ln in p.read_text().splitlines() if ln.startswith("- ") and ln[2:].strip()]
+
+
 def system_prompt(cfg: dict) -> str:
     host = cfg["peer"].get("host")
     peer = f"reach the other machine ({host}) with remote_command." if host else "remote_command is not configured."
     dirs = ", ".join(cfg["claude"]["workdirs"])
     apps = ", ".join(cfg.get("apps", {})) or "none configured"
-    return SYSTEM.format(machine=machine(), peer=peer, claude_dirs=dirs, apps=apps)
+    names = {t["function"]["name"] for t in tool_list(cfg)}
+    shell = ("Anything else: shell (the user approves each command at the keyboard; not in voice mode)."
+             if "shell" in names else "No shell tool.")
+    web = "web_search for current facts you don't know." if "web_search" in names else ""
+    notes, budget = [], int(cfg.get("memory", {}).get("max_chars", 2000))
+    for n in reversed(read_notes(cfg)):      # newest first within the budget
+        budget -= len(n) + 3
+        if budget < 0:
+            break
+        notes.insert(0, f"- {n}")
+    notes_txt = ("\nSaved notes (memory tool):\n" + "\n".join(notes)) if notes else ""
+    return SYSTEM.format(machine=machine(), peer=peer, claude_dirs=dirs, apps=apps, shell=shell, web=web,
+                         themes=", ".join(theme_ids()) or "none found", notes=notes_txt,
+                         now=dt.datetime.now().strftime("%A %Y-%m-%d %H:%M"))
 
 
 CHAT_SYSTEM = "You are a helpful assistant running locally. Be concise."
@@ -484,16 +832,22 @@ def llm_options(cfg: dict) -> dict:
 
 
 class Agent:
-    """tools=None: plain chat (no tools, streamed)."""
+    """tools=None: plain chat (no tools). Replies stream to on_text."""
 
     def __init__(self, cfg: dict, tools: Tools | None):
+        import threading
+
         import ollama  # venv dependency
         self.cfg, self.tools = cfg, tools
         self.client = ollama.Client(host=cfg["llm"]["host"])
+        self.cancel = threading.Event()   # set by voice barge-in: stop after the current chunk/tool
         self.reset()
 
+    def _system(self) -> dict:
+        return {"role": "system", "content": system_prompt(self.cfg) if self.tools else CHAT_SYSTEM}
+
     def reset(self):
-        self.messages: list = [{"role": "system", "content": system_prompt(self.cfg) if self.tools else CHAT_SYSTEM}]
+        self.messages: list = [self._system()]
 
     def _trim(self, keep: int = 60):
         if len(self.messages) <= keep:
@@ -503,41 +857,52 @@ class Agent:
             rest.pop(0)
         self.messages = [self.messages[0], *rest]
 
-    def ask(self, text: str, on_tool=None) -> str:
+    def ask(self, text: str, on_tool=None, on_text=None) -> str:
+        """One request. Streams reply text to on_text(piece) as it arrives
+        (also text a model writes before a tool call); returns the final reply."""
         llm = self.cfg["llm"]
+        self.cancel.clear()
+        self.messages[0] = self._system()      # fresh notes, time
         self.messages.append({"role": "user", "content": text})
         self._trim()
-        if self.tools is None:
-            return self._chat_stream()
-        self.tools.new_turn()
+        if self.tools is not None:
+            self.tools.new_turn()
+        tools = tool_list(self.cfg) if self.tools is not None else None
         for _ in range(llm["max_steps"]):
-            resp = self.client.chat(model=llm["model"], messages=self.messages, tools=TOOLS,
-                                    think=llm.get("think", False), options=llm_options(self.cfg))
-            msg = resp.message
-            self.messages.append(msg)
-            if not msg.tool_calls:
-                return (msg.content or "").strip()
-            for call in msg.tool_calls:
-                name, args = call.function.name, dict(call.function.arguments or {})
-                if on_tool:
-                    on_tool(name, args)
-                out = self.tools.dispatch(name, args)
-                if on_tool and out.startswith(("REFUSED", "ERROR")):
-                    on_tool(name, args, result=out)
-                self.messages.append({"role": "tool", "content": out, "tool_name": name})
+            content, calls = self._stream(tools, on_text)
+            self.messages.append({"role": "assistant", "content": content, **({"tool_calls": calls} if calls else {})})
+            if not calls or self.cancel.is_set():
+                return content.strip()
+            for call in calls:
+                if self.cancel.is_set():
+                    out = "cancelled by the user"
+                else:
+                    name, args = call.function.name, dict(call.function.arguments or {})
+                    if on_tool:
+                        on_tool(name, args)
+                    out = self.tools.dispatch(name, args)
+                    if on_tool and out.startswith(("REFUSED", "ERROR")):
+                        on_tool(name, args, result=out)
+                self.messages.append({"role": "tool", "content": out, "tool_name": call.function.name})
+            if self.cancel.is_set():
+                return ""
         return "Stopped: too many tool steps for one request."
 
-    def _chat_stream(self) -> str:
-        llm, parts = self.cfg["llm"], []
+    def _stream(self, tools, on_text) -> tuple[str, list]:
+        llm, parts, calls = self.cfg["llm"], [], []
+        kw = {"tools": tools} if tools else {}
         for chunk in self.client.chat(model=llm["model"], messages=self.messages, stream=True,
-                                      think=llm.get("think", False), options=llm_options(self.cfg)):
-            piece = chunk.message.content or ""
-            parts.append(piece)
-            print(piece, end="", flush=True)
-        print()
-        text = "".join(parts).strip()
-        self.messages.append({"role": "assistant", "content": text})
-        return text
+                                      think=llm.get("think", False), options=llm_options(self.cfg), **kw):
+            m = chunk.message
+            if m.tool_calls:
+                calls.extend(m.tool_calls)
+            if m.content:
+                parts.append(m.content)
+                if on_text:
+                    on_text(m.content)
+            if self.cancel.is_set():
+                break
+        return "".join(parts), calls
 
 
 # =============================================================================
@@ -568,6 +933,17 @@ def show_tool(name, args, result=None):
 VOICE_DATA = HOME / ".local/share/agent"
 
 
+KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+KOKORO_VOICES = "voices-v1.0.bin"
+
+
+def tts_engine(v: dict) -> str:
+    e = v.get("tts_engine", "piper")
+    if e not in ("piper", "kokoro"):
+        raise RuntimeError(f"[voice].tts_engine must be piper or kokoro, not {e!r}")
+    return e
+
+
 def voice_missing(cfg: dict) -> list[str]:
     """Voice model files not on disk yet (nothing is downloaded implicitly)."""
     import openwakeword
@@ -575,7 +951,11 @@ def voice_missing(cfg: dict) -> list[str]:
     ww_dir = Path(openwakeword.__file__).parent / "resources/models"
     if not list(ww_dir.glob(f"{v['wakeword']}*.onnx")):
         missing.append(f"wake word {v['wakeword']}")
-    if not (VOICE_DATA / "voices" / f"{v['tts_voice']}.onnx").exists():
+    if tts_engine(v) == "kokoro":
+        for f in (v["kokoro_model"], KOKORO_VOICES):
+            if not (VOICE_DATA / "kokoro" / f).exists():
+                missing.append(f"Kokoro {f}")
+    elif not (VOICE_DATA / "voices" / f"{v['tts_voice']}.onnx").exists():
         missing.append(f"Piper voice {v['tts_voice']}")
     try:
         from faster_whisper import download_model
@@ -585,8 +965,24 @@ def voice_missing(cfg: dict) -> list[str]:
     return missing
 
 
+def _download(url: str, dst: Path):
+    import urllib.request
+    tmp = dst.with_name(dst.name + ".part")
+    with urllib.request.urlopen(url) as r, open(tmp, "wb") as f:
+        total, done = int(r.headers.get("Content-Length") or 0), 0
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+            done += len(chunk)
+            if total:
+                print(f"\r  {dst.name} {done / 2**20:.0f}/{total / 2**20:.0f} MiB", end="", flush=True)
+    print()
+    tmp.replace(dst)
+
+
 def fetch_voice(cfg: dict) -> int:
-    """Explicit, user-run download of the three voice models in [voice]."""
+    """Explicit, user-run download of the voice models named in [voice]
+    (wake word, stt_model, and the voice of tts_engine). Files already
+    there are kept."""
     from faster_whisper import download_model
     from openwakeword.utils import download_models
     v = cfg["voice"]
@@ -594,18 +990,28 @@ def fetch_voice(cfg: dict) -> int:
     download_models(model_names=[v["wakeword"]])
     print(f"Whisper: {v['stt_model']}")
     download_model(v["stt_model"], cache_dir=str(VOICE_DATA / "whisper"))
-    print(f"Piper voice: {v['tts_voice']}")
-    vdir = VOICE_DATA / "voices"
-    vdir.mkdir(parents=True, exist_ok=True)
-    try:
-        import piper_tts  # noqa: F401
-        mod = "piper_tts.download_voices"
-    except ImportError:
-        mod = "piper.download_voices"
-    r = subprocess.run([sys.executable, "-m", mod, "--download-dir", str(vdir), v["tts_voice"]], cwd=vdir)
+    rc = 0
+    if tts_engine(v) == "kokoro":
+        kdir = VOICE_DATA / "kokoro"
+        kdir.mkdir(parents=True, exist_ok=True)
+        for f in (v["kokoro_model"], KOKORO_VOICES):
+            print(f"Kokoro: {f}")
+            if not (kdir / f).exists():
+                _download(KOKORO_URL + f, kdir / f)
+    else:
+        print(f"Piper voice: {v['tts_voice']}")
+        vdir = VOICE_DATA / "voices"
+        vdir.mkdir(parents=True, exist_ok=True)
+        try:
+            import piper_tts  # noqa: F401
+            mod = "piper_tts.download_voices"
+        except ImportError:
+            mod = "piper.download_voices"
+        rc = subprocess.run([sys.executable, "-m", mod, "--download-dir", str(vdir), v["tts_voice"]],
+                            cwd=vdir).returncode
     left = voice_missing(cfg)
     print("missing: " + ", ".join(left) if left else "voice models ready")
-    return 1 if left or r.returncode else 0
+    return 1 if left or rc else 0
 
 
 class Mic:
@@ -717,19 +1123,202 @@ def voice_debug(cfg: dict, device=None) -> int:
         sys.stderr.flush()
 
 
+def hotwords(cfg: dict) -> str:
+    """Words Whisper should expect: [voice].hotwords + app names + theme names."""
+    words = [w.strip() for w in cfg["voice"].get("hotwords", "").split(",")]
+    words += list(cfg.get("apps", {})) + [t.replace("-", " ") for t in theme_ids()]
+    seen: dict = {}
+    for w in words:
+        if w and w.lower() not in seen:
+            seen[w.lower()] = w
+    return ", ".join(seen.values())
+
+
+class MicFeed:
+    """One reader thread for the mic; wake word, recording and barge-in all
+    take frames from its queue (oldest dropped when nobody reads)."""
+
+    def __init__(self, mic: Mic):
+        import queue
+        import threading
+        self.q: queue.Queue = queue.Queue(maxsize=64)
+        self.Empty, self.Full, self.error = queue.Empty, queue.Full, None
+        threading.Thread(target=self._run, args=(mic,), daemon=True).start()
+
+    def _run(self, mic: Mic):
+        try:
+            for frame in mic.frames():
+                while True:
+                    try:
+                        self.q.put_nowait(frame)
+                        break
+                    except self.Full:      # nobody reading: drop the oldest
+                        try:
+                            self.q.get_nowait()
+                        except self.Empty:
+                            pass
+        except Exception as e:
+            self.error = e
+
+    def flush(self):
+        while True:
+            try:
+                self.q.get_nowait()
+            except self.Empty:
+                return
+
+    def get(self, timeout: float = 0.2):
+        """Next 80 ms frame, or None after `timeout` (lets callers check flags)."""
+        if self.error:
+            raise RuntimeError(f"mic stopped: {self.error}")
+        try:
+            return self.q.get(timeout=timeout)
+        except self.Empty:
+            return None
+
+
+class Speaker:
+    """Text -> sentences -> TTS -> speakers on its own thread, so the first
+    sentence plays while the LLM is still writing the next. stop() cuts it
+    off (barge-in)."""
+    SPLIT = re.compile(r"(?<=[.!?;:])\s+|\n+")
+    MARKUP = re.compile(r"[*_#`>|]+|\[(.*?)\]\(.*?\)")
+
+    def __init__(self, v: dict, np, sd):
+        import queue
+        import threading
+        self.np, self.sd, self.out_dev = np, sd, v["output_device"] or None
+        self.speed = float(v.get("tts_speed", 1.0))
+        if tts_engine(v) == "kokoro":
+            from kokoro_onnx import Kokoro
+            kdir = VOICE_DATA / "kokoro"
+            self.kokoro = Kokoro(str(kdir / v["kokoro_model"]), str(kdir / KOKORO_VOICES))
+            self.kvoice = v["kokoro_voice"]
+            self.klang = "en-gb" if self.kvoice[:1] == "b" else "en-us"
+        else:
+            self.kokoro = None
+            try:
+                from piper_tts import PiperVoice, SynthesisConfig
+            except ImportError:  # piper-tts < 1.9
+                from piper import PiperVoice, SynthesisConfig
+            self.piper = PiperVoice.load(str(VOICE_DATA / "voices" / f"{v['tts_voice']}.onnx"))
+            self.syn = SynthesisConfig(length_scale=1.0 / self.speed)
+        self.q: queue.Queue = queue.Queue()
+        self.lock = threading.Lock()
+        self.idle = threading.Event()
+        self.idle.set()
+        self.pending, self.gen, self.buf = 0, 0, ""
+        threading.Thread(target=self._run, daemon=True).start()
+
+    # --- producer side -------------------------------------------------------
+    def feed(self, piece: str):
+        self.buf += piece
+        parts = self.SPLIT.split(self.buf)
+        self.buf = parts.pop()
+        if len(self.buf) > 220:            # long clause without punctuation: cut at a comma/space
+            cut = max(self.buf.rfind(", ", 0, 200), self.buf.rfind(" ", 0, 200))
+            if cut > 40:
+                parts.append(self.buf[:cut + 1])
+                self.buf = self.buf[cut + 1:]
+        for p in parts:
+            self._put(p)
+
+    def flush(self):
+        buf, self.buf = self.buf, ""
+        self._put(buf)
+
+    def say(self, text: str):
+        self.feed(text)
+        self.flush()
+
+    def _put(self, text: str):
+        text = " ".join(self.MARKUP.sub(r"\1", text).split())
+        if not any(c.isalnum() for c in text):
+            return
+        with self.lock:
+            self.pending += 1
+            self.idle.clear()
+            self.q.put((self.gen, text))
+
+    def busy(self) -> bool:
+        return not self.idle.is_set()
+
+    def wait(self):
+        self.idle.wait()
+
+    def stop(self):
+        with self.lock:
+            self.gen += 1
+            self.buf = ""
+        self.sd.stop()
+
+    # --- worker ----------------------------------------------------------------
+    def _run(self):
+        while True:
+            gen, text = self.q.get()
+            try:
+                if gen == self.gen:
+                    self._speak(text, gen)
+            except Exception as e:
+                status(f"TTS error: {e}")
+            finally:
+                with self.lock:
+                    self.pending -= 1
+                    if self.pending == 0:
+                        self.idle.set()
+
+    def _speak(self, text: str, gen: int):
+        if self.kokoro is not None:
+            samples, rate = self.kokoro.create(text, voice=self.kvoice, speed=self.speed, lang=self.klang)
+            self._play(samples, rate, gen)
+            return
+        for chunk in self.piper.synthesize(text, syn_config=self.syn):
+            if gen != self.gen:
+                return
+            self._play(self.np.frombuffer(chunk.audio_int16_bytes, dtype=self.np.int16), chunk.sample_rate, gen)
+
+    def _play(self, pcm, rate: int, gen: int):
+        if gen != self.gen:
+            return
+        self.sd.play(pcm, rate, device=self.out_dev)
+        stream = self.sd.get_stream()
+        while stream.active:
+            if gen != self.gen:
+                self.sd.stop()
+                return
+            time.sleep(0.02)
+
+
+PIDFILE = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "agent-voice.pid"
+
+
+def push_to_talk() -> int:
+    """`agent --ptt` (keybind): wake the running voice loop with SIGUSR1."""
+    import signal
+    try:
+        pid = int(PIDFILE.read_text())
+        cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+        if b"agent" not in cmd or b"--voice" not in cmd:
+            raise ProcessLookupError
+        os.kill(pid, signal.SIGUSR1)
+        return 0
+    except (OSError, ValueError, ProcessLookupError):
+        subprocess.run(["notify-send", "-a", "Agent", "Voice agent is not running",
+                        "Start it: agent --voice, or systemctl --user start agent-voice"])
+        return 1
+
+
 class Voice:
     RATE = Mic.RATE
     FRAME = Mic.FRAME
 
     def __init__(self, cfg: dict, device=None):
+        import threading
+
         import numpy as np
         import sounddevice as sd
         from faster_whisper import WhisperModel
         from openwakeword.model import Model
-        try:
-            from piper_tts import PiperVoice
-        except ImportError:  # piper-tts < 1.9
-            from piper import PiperVoice
 
         missing = voice_missing(cfg)
         if missing:
@@ -741,6 +1330,9 @@ class Voice:
         self.ww = Model(wakeword_models=[self.v["wakeword"]], inference_framework="onnx")
         from openwakeword.vad import VAD
         self.vad = VAD()
+        self.hotwords = hotwords(cfg) or None
+        self.ptt = threading.Event()          # SIGUSR1 from `agent --ptt`
+        self.confirming = threading.Event()   # barge-in watcher yields the mic
 
         wkw = {"download_root": str(VOICE_DATA / "whisper"), "local_files_only": True}
         self.stt = None
@@ -754,21 +1346,40 @@ class Voice:
         if self.stt is None:
             self.stt = WhisperModel(self.v["stt_model"], device="cpu", compute_type="int8", **wkw)
 
-        self.tts = PiperVoice.load(str(VOICE_DATA / "voices" / f"{self.v['tts_voice']}.onnx"))
+        self.speaker = Speaker(self.v, np, sd)
+        self.feed: MicFeed | None = None    # started by start(): --check only loads models
 
-    def beep(self, hz=880, ms=120):
+    def start(self):
+        import atexit
+        import signal
+        self.feed = MicFeed(self.mic)
+        signal.signal(signal.SIGUSR1, lambda *_: self.ptt.set())
+        PIDFILE.write_text(str(os.getpid()))
+        atexit.register(lambda: PIDFILE.exists() and PIDFILE.read_text() == str(os.getpid()) and PIDFILE.unlink())
+
+    def beep(self, hz=880, ms=120, vol=0.2):
         t = self.np.linspace(0, ms / 1000, int(self.RATE * ms / 1000), endpoint=False)
-        self.sd.play((0.2 * self.np.sin(2 * self.np.pi * hz * t)).astype(self.np.float32), self.RATE,
+        self.sd.play((vol * self.np.sin(2 * self.np.pi * hz * t)).astype(self.np.float32), self.RATE,
                      device=self.out_dev)
         self.sd.wait()
 
-    def wait_wake(self):
-        self.ww.reset()
-        for _, score in wake_scores(self.ww, self.mic):
-            if score >= self.v["threshold"]:
-                return score
+    def _wake(self, frame) -> float:
+        return max(self.ww.predict(frame).values())
 
-    def listen(self, start_timeout_s: float = 6.0) -> str:
+    def wait_wake(self) -> str:
+        """Blocks until the wake word or push-to-talk; returns how."""
+        self.ww.reset()
+        self.feed.flush()
+        self.ptt.clear()
+        while True:
+            frame = self.feed.get()
+            if self.ptt.is_set():
+                self.ptt.clear()
+                return "push-to-talk"
+            if frame is not None and (score := self._wake(frame)) >= self.v["threshold"]:
+                return f"{score:.2f}"
+
+    def listen(self, start_timeout_s: float = 6.0, quiet: bool = False) -> str:
         """Record one request: starts on speech (Silero VAD, not loudness, so a
         hot or noisy mic still works), ends after [voice].silence_ms without it."""
         np = self.np
@@ -777,52 +1388,114 @@ class Voice:
         on, off = self.v.get("vad_on", 0.5), self.v.get("vad_off", 0.3)
         pre: list = []            # ~0.3 s before speech starts, so the first word isn't clipped
         frames: list = []
-        started, quiet, t = False, 0.0, 0.0
+        started, silent, t = False, 0.0, 0.0
         self.vad.reset_states()
-        with closing(self.mic.frames()) as mic:
-            for frame in mic:
-                t += fs
-                if t <= 0.25:     # beep tail
-                    continue
-                p = speech_prob(self.vad, frame)
-                if not started:
-                    pre = (pre + [frame])[-4:]
-                    if p >= on:
-                        started, frames = True, pre[:]
-                    elif t > start_timeout_s:
+        self.feed.flush()
+        while True:
+            frame = self.feed.get(timeout=1.0)
+            if frame is None:
+                continue
+            t += fs
+            if t <= 0.25:         # beep tail
+                continue
+            p = speech_prob(self.vad, frame)
+            if not started:
+                pre = (pre + [frame])[-4:]
+                if p >= on:
+                    started, frames = True, pre[:]
+                    bar_state("recording")
+                elif t > start_timeout_s:
+                    if not quiet:
                         status(f"no speech within {start_timeout_s:g} s")
-                        return ""
-                    continue
-                frames.append(frame)
-                quiet = 0.0 if p >= off else quiet + fs
-                if quiet >= quiet_needed or t >= self.v["max_record_s"]:
-                    break
-        dur = len(frames) * fs
-        status(f"recorded {dur:.1f} s, transcribing…")
+                    return ""
+                continue
+            frames.append(frame)
+            silent = 0.0 if p >= off else silent + fs
+            if silent >= quiet_needed or t >= self.v["max_record_s"]:
+                break
+        status(f"recorded {len(frames) * fs:.1f} s, transcribing…")
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
-        segs, _ = self.stt.transcribe(audio, language="en", beam_size=1)
+        segs, _ = self.stt.transcribe(audio, language="en", beam_size=int(self.v.get("beam_size", 5)),
+                                      hotwords=self.hotwords, condition_on_previous_text=False)
         text = " ".join(seg.text.strip() for seg in segs).strip()
         if not text:
             status("transcript empty (mic too loud/noisy? check level in agent --voice-debug)")
         return text
 
+    def watch(self, busy) -> bool:
+        """While busy(): the wake word or push-to-talk interrupts (barge-in).
+        True if interrupted."""
+        barge = self.v.get("barge_in", True)
+        self.ww.reset()
+        self.ptt.clear()
+        while busy():
+            if self.confirming.is_set():     # confirm() is using the mic
+                time.sleep(0.05)
+                continue
+            frame = self.feed.get(timeout=0.05)
+            if self.ptt.is_set() or (barge and frame is not None and self._wake(frame) >= self.v["threshold"]):
+                self.ptt.clear()
+                return True
+        return False
+
+    def respond(self, agent: Agent, text: str) -> bool:
+        """Ask the agent; speak the reply sentence by sentence as it streams.
+        Returns True if the user interrupted (barge-in)."""
+        import threading
+        sp, out = self.speaker, {}
+
+        def on_text(piece):
+            if not agent.cancel.is_set():
+                print(piece, end="", flush=True)
+                sp.feed(piece)
+
+        def run():
+            try:
+                out["reply"] = agent.ask(text, on_tool=show_tool, on_text=on_text)
+            except Exception as e:
+                out["error"] = e
+            finally:
+                if not agent.cancel.is_set():
+                    sp.flush()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+
+        def busy():
+            bar_state("speaking" if sp.busy() else "thinking")
+            return t.is_alive() or sp.busy()
+
+        if self.watch(busy):
+            agent.cancel.set()
+            sp.stop()
+            print("\n[interrupted]", file=sys.stderr)
+            t.join()
+            return True
+        print()
+        if "error" in out:
+            print(f"error: {out['error']}", file=sys.stderr)
+            self.say(f"Error: {out['error']}")
+        return False
+
     def say(self, text: str):
-        if not text:
-            return
-        for chunk in self.tts.synthesize(text):
-            pcm = self.np.frombuffer(chunk.audio_int16_bytes, dtype=self.np.int16)
-            self.sd.play(pcm, chunk.sample_rate, device=self.out_dev)
-            self.sd.wait()
+        if text:
+            self.speaker.say(text)
+            self.speaker.wait()
 
     def confirm(self, summary: str) -> bool:
-        print(f"\n── confirm (voice) ──\n{summary}", file=sys.stderr)
-        self.say(f"Confirm: {summary.splitlines()[0]}. Say confirm to proceed.")
-        self.beep(660)
-        heard = self.listen().lower().strip(" .!?")
-        ok = "confirm" in heard or heard in ("yes", "yes please", "do it", "go ahead")
-        print(f"[voice confirm] heard {heard!r} -> {'yes' if ok else 'no'}", file=sys.stderr)
-        self.say("OK." if ok else "Cancelled.")
-        return ok
+        self.confirming.set()
+        try:
+            self.speaker.wait()          # let the sentence before the tool call finish
+            print(f"\n── confirm (voice) ──\n{summary}", file=sys.stderr)
+            self.say(f"Confirm: {summary.splitlines()[0]}. Say confirm to proceed.")
+            self.beep(660)
+            heard = self.listen().lower().strip(" .!?")
+            ok = "confirm" in heard or heard in ("yes", "yes please", "do it", "go ahead")
+            print(f"[voice confirm] heard {heard!r} -> {'yes' if ok else 'no'}", file=sys.stderr)
+            self.say("OK." if ok else "Cancelled.")
+            return ok
+        finally:
+            self.confirming.clear()
 
 
 # =============================================================================
@@ -905,6 +1578,60 @@ REPL_HELP = """/model NAME  switch model     /models  list pulled models
 /clear       forget the conversation       Ctrl-D  quit"""
 
 
+def run_once(agent: Agent, text: str) -> int:
+    """One request in a terminal: reply streams as it's written."""
+    bar_state("thinking")
+    try:
+        agent.ask(text, on_tool=show_tool, on_text=lambda p: print(p, end="", flush=True))
+        print()
+    finally:
+        bar_state("idle")
+    return 0
+
+
+def voice_loop(cfg: dict, voice: Voice, agent: Agent, log: ActionLog) -> int:
+    v = cfg["voice"]
+    wake = v["wakeword"].replace("_", " ")
+    follow_s = float(v.get("follow_up_s", 0))
+    voice.start()
+    print(f"[voice] mic {voice.mic.describe()}\n[voice] listening for '{wake}' or push-to-talk "
+          f"(threshold {v['threshold']}; Ctrl-C to quit; no response? agent --voice-debug)", file=sys.stderr)
+    mode = "wake"            # wake: wait for the wake word | request: listen now | follow: short window
+    while True:
+        if mode == "wake":
+            bar_state("listening")
+            how = voice.wait_wake()
+            voice.beep()
+            status(f"wake ({how}): say your request; it ends after {v['silence_ms'] / 1000:g} s of quiet")
+        elif mode == "request":
+            voice.beep()
+            status("interrupted: say your request")
+        else:
+            voice.beep(1320, 60, 0.08)
+            status(f"follow-up: {follow_s:g} s to say more without '{wake}'")
+        bar_state("listening")
+        heard = voice.listen(start_timeout_s=follow_s if mode == "follow" else 6.0, quiet=mode == "follow")
+        if not heard:
+            if mode != "follow":
+                voice.beep(440)
+            status(f"listening for '{wake}'")
+            mode = "wake"
+            continue
+        print(f"\033[36m> {heard}\033[0m", file=sys.stderr)
+        log.write(tool="heard", args={"text": heard})
+        if " ".join(re.sub(r"[^a-z ]", "", heard.lower()).split()) in STOP_WORDS:
+            status("ok, cancelled")
+            mode = "wake"
+            continue
+        status("thinking…")
+        if voice.respond(agent, heard):
+            mode = "request"
+            continue
+        mode = "follow" if follow_s > 0 else "wake"
+        if mode == "wake":
+            status(f"listening for '{wake}'")
+
+
 def repl(cfg: dict, make_agent, chat: bool):
     agent = make_agent(chat)
     while True:
@@ -937,11 +1664,9 @@ def repl(cfg: dict, make_agent, chat: bool):
                 print("cleared", file=sys.stderr)
             else:
                 try:
-                    reply = agent.ask(text, on_tool=show_tool)
-                    if agent.tools is not None:  # chat mode already streamed it
-                        print(reply)
+                    run_once(agent, text)
                 except Exception as e:
-                    print(f"error: {e}", file=sys.stderr)
+                    print(f"\nerror: {e}", file=sys.stderr)
 
 
 def main() -> int:
@@ -956,8 +1681,11 @@ def main() -> int:
     ap.add_argument("--voice-debug", action="store_true", help="live mic level + wake-word score, no LLM")
     ap.add_argument("--devices", action="store_true", help="list audio input devices")
     ap.add_argument("--device", help="input device number or name (overrides [voice].input_device)")
+    ap.add_argument("--ptt", action="store_true", help="push-to-talk: wake the running --voice loop")
     ap.add_argument("--threshold", type=float, help="wake-word threshold (overrides [voice].threshold)")
     a = ap.parse_args()
+    if a.ptt:
+        return push_to_talk()
 
     cfg = load_config()
     if a.model:
@@ -982,7 +1710,8 @@ def main() -> int:
     log = ActionLog(cfg)
     voice = Voice(cfg, a.device) if a.voice else None
     guard = Guard(cfg, voice.confirm if voice else tty_confirm)
-    tools = Tools(cfg, guard, log)
+    tools = Tools(cfg, guard, log, voice_mode=bool(voice))
+    atexit.register(bar_reset)
 
     def make_agent(chat: bool) -> Agent:
         return Agent(cfg, None if chat else tools)
@@ -991,39 +1720,10 @@ def main() -> int:
                                     "model": cfg["llm"]["model"]})
 
     if voice:
-        agent = make_agent(False)
-        print(f"[voice] mic {voice.mic.describe()}\n[voice] listening for '{cfg['voice']['wakeword']}' "
-              f"(threshold {cfg['voice']['threshold']}; Ctrl-C to quit; no response? agent --voice-debug)",
-              file=sys.stderr)
-        wake = cfg["voice"]["wakeword"].replace("_", " ")
-
-        while True:
-            score = voice.wait_wake()
-            voice.beep()
-            status(f"wake ({score:.2f}): say your request now; it ends after "
-                   f"{cfg['voice']['silence_ms'] / 1000:g} s of quiet")
-            heard = voice.listen()
-            if not heard:
-                voice.beep(440)
-                status(f"say '{wake}' again")
-                continue
-            print(f"\033[36m> {heard}\033[0m", file=sys.stderr)
-            log.write(tool="heard", args={"text": heard})
-            status("thinking…")
-            try:
-                reply = agent.ask(heard, on_tool=show_tool)
-            except Exception as e:
-                reply = f"Error: {e}"
-            print(reply)
-            voice.say(reply)
-            status(f"listening for '{wake}'")
+        return voice_loop(cfg, voice, make_agent(False), log)
 
     if a.prompt:
-        agent = make_agent(a.chat)
-        reply = agent.ask(" ".join(a.prompt), on_tool=show_tool)
-        if not a.chat:
-            print(reply)
-        return 0
+        return run_once(make_agent(a.chat), " ".join(a.prompt))
 
     return repl(cfg, make_agent, a.chat)
 

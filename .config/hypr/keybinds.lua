@@ -57,6 +57,7 @@ bind(MOD .. " + E",         run("dolphin"),                                     
 bind(MOD .. " + SHIFT + E", run("kitty -e yazi"),                                 "Terminal file manager")
 bind(MOD .. " + B",         run("env MOZ_APP_REMOTINGNAME=zen-default zen-browser"), "Browser")
 bind(MOD .. " + A",         hl.dsp.workspace.toggle_special("ai"),                "AI browser")
+bind(MOD .. " + SHIFT + A", exec(BIN .. "agent --ptt"),                         "Voice agent: talk (push-to-talk)")
 bind(MOD .. " + M",         qs("music"),                                          "Music panel")
 bind(MOD .. " + SHIFT + M", hl.dsp.workspace.toggle_special("music"),             "Spotify app")
 

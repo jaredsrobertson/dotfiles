@@ -54,7 +54,9 @@ Keybind help in session: `SUPER + /`.
 
 Same script on both machines (NVIDIA): detects role (battery), GPU and VRAM, then installs `ollama-cuda` with a generated service drop-in (context 32K / 16K / 8K by VRAM, shorter keep-alive on the laptop so the dGPU sleeps), the agent venv, Claude Code (native installer, if missing), Open WebUI (user unit, `127.0.0.1:8080`) and Alpaca (Flatpak). **No models are downloaded**: `ollama pull <name>`, then set `[llm].model` in `~/.config/agent/local.toml`.
 
-The agent opens web pages (`open_url`, http/https only), starts apps from `[apps]` (`launch_app`), plays music by name through the QuickShell music panel (`music`: "hey jarvis, play feliz navidad"; Spotify, YouTube fallback), edits dotfiles, runs whitelisted commands here and on the other machine (`[peer].host`, SSH over Tailscale), and hands coding jobs to `claude -p`. Optional voice: openWakeWord → faster-whisper → agent → Piper.
+Tools: open web pages (`open_url`), start apps from `[apps]` (`launch_app`), play music by name through the QuickShell music panel (`music`: "hey jarvis, play feliz navidad"), open QuickShell panels (`ui`: wifi, volume, launcher, clipboard, overview, …), switch themes (`theme`), desktop control (`desktop`: workspaces, move window, volume, mute, brightness, power mode, lock, screen off), read the screen (`look_at_screen`: grim → `[llm].vision_model`, tesseract OCR if the model has no vision), reminders (`timer`: systemd user timers → notification), notes it keeps across sessions (`memory`, `~/.local/state/agent/memory.md`), DuckDuckGo search (`web_search`, `[web].search`), dotfile edits, whitelisted commands here and on the other machine (`[peer].host`, SSH over Tailscale), any other bash command after a keyboard y/N (`shell`, never in voice mode), and coding jobs for `claude -p`.
+
+Voice (optional): openWakeWord "hey jarvis" or push-to-talk (`SUPER + SHIFT + A`, or click the bar's mic icon) → Silero VAD → faster-whisper (hotwords from `[voice].hotwords`, `[apps]` and theme names) → agent → Piper or Kokoro (`[voice].tts_engine`). Replies are spoken sentence by sentence while the model is still writing; "hey jarvis" (or the keybind) while it talks or thinks stops it ("hey jarvis, stop"); for `follow_up_s` after a reply it listens without the wake word. The bar shows the state (listening / recording / thinking / speaking). Bigger Whisper models (`distil-large-v3`, `large-v3-turbo`) and Kokoro are opt-in: set them in `[voice]`, then `agent --fetch-voice`.
 
 ```sh
 ssh desktop -t 'tmux new -A -s agent-setup ~/.config/scripts/setup-agent.sh'   # one sudo prompt, then unattended; re-run safe
@@ -64,6 +66,7 @@ agent "why did quickshell restart?"   agent --model NAME …   agent --models
 agent --fetch-voice        # voice models, only when you ask
 agent --voice              # wake word loop   (--enable-voice on setup: user unit agent-voice)
 agent --voice-debug        # mic level + wake-word score live; --device N, --threshold X; agent --devices
+agent --ptt                # push-to-talk: wake the running voice loop (SUPER+SHIFT+A)
 agent --check [--voice]    # health: API, model, tool call, GPU offload, ssh, voice libs
 ```
 

@@ -2,9 +2,11 @@
 # 3.11: openWakeWord pulls tflite-runtime on Linux, which has no newer wheels.
 # Installed by ~/.config/scripts/setup-agent.sh; re-run it after editing.
 ollama>=0.5
+ddgs>=9                  # web_search tool (DuckDuckGo)
 # --- voice (skipped with setup-agent.sh --no-voice) ---
 faster-whisper>=1.1
 piper-tts>=1.9
+kokoro-onnx>=0.4         # tts_engine = "kokoro" (model files: agent --fetch-voice)
 openwakeword>=0.6
 sounddevice>=0.5
 numpy
