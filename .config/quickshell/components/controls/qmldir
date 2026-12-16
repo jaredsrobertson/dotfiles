@@ -2,7 +2,7 @@ VolumeControl 1.0 VolumeControl.qml
 BrightnessControl 1.0 BrightnessControl.qml
 PowerProfileChips 1.0 PowerProfileChips.qml
 ToggleChip 1.0 ToggleChip.qml
-KineticScrollOverlay 1.0 KineticScrollOverlay.qml
+SmoothScroll 1.0 SmoothScroll.qml
 Slider 1.0 Slider.qml
 CollapsibleHeader 1.0 CollapsibleHeader.qml
 PanelFooter 1.0 PanelFooter.qml

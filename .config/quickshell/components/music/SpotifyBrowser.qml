@@ -209,6 +209,7 @@ Item {
         // --- Playlists ---
         ListView {
             id: playlistList
+            SmoothScroll { flickable: playlistList }
             anchors.fill: parent
             visible: root.playlistView === "list" && !root.inSearch
             model: root.playlistModel
@@ -292,6 +293,7 @@ Item {
         // --- Playlist tracks ---
         ListView {
             id: trackList
+            SmoothScroll { flickable: trackList }
             anchors.fill: parent
             visible: root.playlistView === "tracks" && !root.inFilter
             model: root.trackModel
@@ -330,6 +332,7 @@ Item {
         // --- Open playlist, filtered ---
         ListView {
             id: filterList
+            SmoothScroll { flickable: filterList }
             anchors.fill: parent
             visible: root.inFilter
             model: root.filterModel

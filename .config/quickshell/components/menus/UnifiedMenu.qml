@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../globals"
+import "../controls"
 
 PanelWindow {
     id: root
@@ -134,6 +135,7 @@ PanelWindow {
 
         Flickable {
             id: flick
+            SmoothScroll { flickable: flick }
             anchors.fill: parent; anchors.margins: Config.menuPadding
             contentHeight: pageLoader.item ? pageLoader.item.height : 0
             clip: true

@@ -319,6 +319,7 @@ PanelWindow {
 
                 ListView {
                     id: clipList
+                    SmoothScroll { flickable: clipList }
                     anchors.top: textCount.bottom; anchors.topMargin: 8
                     anchors.left: parent.left
                     anchors.right: parent.right; anchors.rightMargin: 8
@@ -421,14 +422,6 @@ PanelWindow {
                     }
                 }
 
-				KineticScrollOverlay {
-                    anchors.top: textCount.bottom; anchors.topMargin: 8
-                    anchors.left: parent.left
-                    anchors.right: parent.right; anchors.rightMargin: 8
-                    anchors.bottom: parent.bottom
-                    target: clipList
-                }
-                
             }
 
             // =================================================================
@@ -476,6 +469,7 @@ PanelWindow {
 
                 Flickable {
                     id: imageFlick
+                    SmoothScroll { flickable: imageFlick }
                     anchors.top: imageCount.bottom; anchors.topMargin: 8
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.bottom: parent.bottom
@@ -587,11 +581,6 @@ PanelWindow {
                     }
                 }
 
-				KineticScrollOverlay {
-                    anchors.fill: imageFlick
-                    target: imageFlick
-                }
-                
             }
         }
 

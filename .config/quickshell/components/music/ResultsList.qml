@@ -10,6 +10,7 @@ import "../controls"
 // Clicking a song plays it; clicking anything else opens it. Hovering an
 // artist / album / playlist row shows a play button that plays it directly.
 ListView {
+    SmoothScroll { flickable: root }
     id: root
 
     property bool selectionVisible: false

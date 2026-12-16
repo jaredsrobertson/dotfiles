@@ -202,6 +202,7 @@ Column {
 
                 ListView {
                     id: discoveredList
+                    SmoothScroll { flickable: discoveredList }
                     anchors.fill: parent
                     model: root.discovered
                     spacing: 1; clip: true

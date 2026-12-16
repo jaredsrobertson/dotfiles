@@ -58,6 +58,7 @@ Item {
     // --- Synced ---
     ListView {
         id: syncedList
+        SmoothScroll { flickable: syncedList }
         anchors.fill: parent
         visible: root.state_ === "synced"
         model: root.lines.length
@@ -93,6 +94,7 @@ Item {
     // --- Plain ---
     Flickable {
         id: plainFlick
+        SmoothScroll { flickable: plainFlick }
         anchors.fill: parent
         visible: root.state_ === "plain"
         contentHeight: plainText.implicitHeight + 40
@@ -105,7 +107,6 @@ Item {
             font.family: Theme.fontFamily; font.pixelSize: 15
         }
     }
-    KineticScrollOverlay { anchors.fill: parent; z: 5; target: plainFlick; visible: plainFlick.visible }
 
     // --- Messages ---
     Column {

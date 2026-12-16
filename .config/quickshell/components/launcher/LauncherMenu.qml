@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "../../globals"
+import "../controls"
 
 PanelWindow {
     id: root
@@ -390,6 +391,7 @@ PanelWindow {
 
                 ListView {
                     id: resultsList
+                    SmoothScroll { flickable: resultsList }
                     anchors.fill: parent
                     model: resultsModel
                     spacing: 1

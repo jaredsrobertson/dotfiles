@@ -1,5 +1,6 @@
 import QtQuick
 import "../../globals"
+import "../controls"
 
 // Flat list of tracks with a status line: YouTube tab and Recent tab.
 // Rows: { name, artist, uri, image, duration?, ts? }.
@@ -47,6 +48,7 @@ Item {
 
     ListView {
         id: list
+        SmoothScroll { flickable: list }
         anchors.top: status.bottom; anchors.topMargin: status.visible ? Config.gapItem : 0
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
         model: root.model

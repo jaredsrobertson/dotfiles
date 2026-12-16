@@ -195,6 +195,7 @@ PanelWindow {
         // --- Column area (KeybindColumn x columnCount) ---
         Flickable {
             id: flick
+            SmoothScroll { flickable: flick }
             anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: searchBar.top
             anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
@@ -217,14 +218,6 @@ PanelWindow {
                     }
                 }
             }
-        }
-
-        KineticScrollOverlay {
-            anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.bottom: searchBar.top
-            anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
-            target: flick
         }
 
         PanelFooter {

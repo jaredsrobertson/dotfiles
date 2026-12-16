@@ -1,5 +1,6 @@
 import QtQuick
 import "../../globals"
+import "../controls"
 
 // Spotify Connect: pick where Spotify plays. This computer is always listed
 // (its client starts on demand); others appear while their Spotify app is open.
@@ -80,6 +81,7 @@ Rectangle {
 
     ListView {
         id: list
+        SmoothScroll { flickable: list }
         anchors.top: header.bottom; anchors.left: parent.left; anchors.right: parent.right
         anchors.bottom: parent.bottom; anchors.margins: 8; anchors.topMargin: 2
         model: devModel; clip: true; spacing: 2

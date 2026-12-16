@@ -127,6 +127,7 @@ Column {
 
         ListView {
             id: netList; anchors.fill: parent; spacing: 1; model: Net.available
+            SmoothScroll { flickable: netList }
             focus: true; keyNavigationEnabled: true; highlightFollowsCurrentItem: false
 
             delegate: Item {

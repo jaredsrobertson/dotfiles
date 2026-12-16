@@ -99,6 +99,7 @@ PanelWindow {
 
         Flickable {
             id: flick
+            SmoothScroll { flickable: flick }
             anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
             anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding

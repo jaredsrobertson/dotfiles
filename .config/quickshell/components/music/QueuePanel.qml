@@ -24,6 +24,7 @@ Item {
 
     ListView {
         id: list
+        SmoothScroll { flickable: list }
         anchors.fill: parent
         model: root.model
         clip: true; spacing: 0
@@ -131,5 +132,4 @@ Item {
         }
     }
 
-    KineticScrollOverlay { anchors.fill: parent; z: 5; target: list }
 }

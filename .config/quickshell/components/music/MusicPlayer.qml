@@ -848,11 +848,6 @@ Item {
                 onQueueTrack: function(uri) { root.queueTrack(uri) }
             }
 
-            KineticScrollOverlay {
-                anchors.fill: parent; z: 5
-                targetProvider: function() { return root.browser().activeListView() }
-            }
-
             Rectangle {
                 anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
                 height: 24; z: 10
