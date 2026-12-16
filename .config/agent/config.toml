@@ -79,7 +79,9 @@ stt_model  = "small.en"         # faster-whisper model name
 stt_device = "cuda"             # falls back to cpu if CUDA libs fail to load
 # Voice models are fetched only by `agent --fetch-voice` (you run it).
 tts_voice  = "en_US-lessac-medium"
-silence_ms = 900                # end of utterance after this much quiet
+silence_ms = 900                # end of request after this long without speech
+vad_on     = 0.5                # Silero speech prob that starts recording (see agent --voice-debug "speech")
+vad_off    = 0.3                # below this counts as silence
 max_record_s = 20
 # Mic of the machine running the agent (over SSH: the remote machine's mic).
 # `agent --devices` lists inputs; `agent --voice-debug` shows level + score.
