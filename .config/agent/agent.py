@@ -561,6 +561,15 @@ class Mic:
                 yield np.clip(f * self.gain, -32768, 32767).astype(np.int16)
 
 
+def status(msg: str):
+    print(f"\033[2m[voice] {msg}\033[0m", file=sys.stderr, flush=True)
+
+
+def speech_prob(vad, frame) -> float:
+    """Silero VAD (bundled with openWakeWord) on one 80 ms frame: 2 x 40 ms."""
+    return float(vad.predict(frame, frame_size=640))
+
+
 def wake_scores(ww, mic: Mic):
     """(frame, score) for every 80 ms frame: the one wake-word path used by
     both --voice and --voice-debug."""
@@ -587,17 +596,20 @@ def voice_debug(cfg: dict, device=None) -> int:
     list_inputs()
     mic = Mic(v, device)
     ww = Model(wakeword_models=[v["wakeword"]], inference_framework="onnx")
+    from openwakeword.vad import VAD
+    vad = VAD()
     thr = v["threshold"]
     print(f"\nusing {mic.describe()}\nwake word '{v['wakeword']}', threshold {thr}. "
-          f"Say it a few times; Ctrl-C to stop.\n")
+          f"Say it a few times, then talk: 'speech' should pass {v.get('vad_on', 0.5)} while you speak. Ctrl-C to stop.\n")
     peak, quiet_s = 0.0, 0.0
     for frame, score in wake_scores(ww, mic):  # until Ctrl-C
         rms = float(np.sqrt(np.mean((frame.astype(np.float32) / 32768) ** 2))) or 1e-9
         db = 20 * np.log10(rms)
         peak = max(peak, score)
+        sp = speech_prob(vad, frame)
         quiet_s = quiet_s + 0.08 if db < -55 else 0.0
         bar = "#" * max(0, min(30, int((db + 60) / 2)))
-        sys.stderr.write(f"\r level {db:6.1f} dBFS |{bar:<30}| score {score:4.2f}  max {peak:4.2f} ")
+        sys.stderr.write(f"\r level {db:6.1f} dBFS |{bar:<30}| score {score:4.2f}  max {peak:4.2f}  speech {sp:4.2f} ")
         if score >= thr:
             sys.stderr.write(f"\n  TRIGGER ({score:.2f})\n")
         if quiet_s >= 5:
@@ -629,6 +641,8 @@ class Voice:
         self.mic = Mic(self.v, device)
         self.out_dev = self.v["output_device"] or None
         self.ww = Model(wakeword_models=[self.v["wakeword"]], inference_framework="onnx")
+        from openwakeword.vad import VAD
+        self.vad = VAD()
 
         wkw = {"download_root": str(VOICE_DATA / "whisper"), "local_files_only": True}
         self.stt = None
@@ -657,37 +671,42 @@ class Voice:
                 return score
 
     def listen(self, start_timeout_s: float = 6.0) -> str:
-        np, frames = self.np, []
+        """Record one request: starts on speech (Silero VAD, not loudness, so a
+        hot or noisy mic still works), ends after [voice].silence_ms without it."""
+        np = self.np
         fs = self.FRAME / self.RATE
         quiet_needed = self.v["silence_ms"] / 1000
-        floor, started, quiet, t = None, False, 0.0, 0.0
+        on, off = self.v.get("vad_on", 0.5), self.v.get("vad_off", 0.3)
+        pre: list = []            # ~0.3 s before speech starts, so the first word isn't clipped
+        frames: list = []
+        started, quiet, t = False, 0.0, 0.0
+        self.vad.reset_states()
         with closing(self.mic.frames()) as mic:
             for frame in mic:
-                if t >= self.v["max_record_s"]:
-                    break
                 t += fs
-                rms = float(np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
-                if floor is None:
-                    floor = rms
+                if t <= 0.25:     # beep tail
                     continue
-                loud = rms > max(3 * floor, 400)
+                p = speech_prob(self.vad, frame)
                 if not started:
-                    floor = 0.9 * floor + 0.1 * rms if not loud else floor
-                    if loud:
-                        started = True
+                    pre = (pre + [frame])[-4:]
+                    if p >= on:
+                        started, frames = True, pre[:]
                     elif t > start_timeout_s:
+                        status(f"no speech within {start_timeout_s:g} s")
                         return ""
-                if started:
-                    frames.append(frame)
-                    quiet = 0.0 if loud else quiet + fs
-                    if quiet >= quiet_needed:
-                        break
-        if not frames:
-            return ""
-        print("\033[2m[voice] transcribing…\033[0m", file=sys.stderr, flush=True)
+                    continue
+                frames.append(frame)
+                quiet = 0.0 if p >= off else quiet + fs
+                if quiet >= quiet_needed or t >= self.v["max_record_s"]:
+                    break
+        dur = len(frames) * fs
+        status(f"recorded {dur:.1f} s, transcribing…")
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
-        segs, _ = self.stt.transcribe(audio, language="en", vad_filter=True, beam_size=1)
-        return " ".join(seg.text.strip() for seg in segs).strip()
+        segs, _ = self.stt.transcribe(audio, language="en", beam_size=1)
+        text = " ".join(seg.text.strip() for seg in segs).strip()
+        if not text:
+            status("transcript empty (mic too loud/noisy? check level in agent --voice-debug)")
+        return text
 
     def say(self, text: str):
         if not text:
@@ -880,9 +899,6 @@ def main() -> int:
               file=sys.stderr)
         wake = cfg["voice"]["wakeword"].replace("_", " ")
 
-        def status(msg):
-            print(f"\033[2m[voice] {msg}\033[0m", file=sys.stderr, flush=True)
-
         while True:
             score = voice.wait_wake()
             voice.beep()
@@ -891,7 +907,7 @@ def main() -> int:
             heard = voice.listen()
             if not heard:
                 voice.beep(440)
-                status(f"heard nothing; say '{wake}' again")
+                status(f"say '{wake}' again")
                 continue
             print(f"\033[36m> {heard}\033[0m", file=sys.stderr)
             log.write(tool="heard", args={"text": heard})
