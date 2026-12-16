@@ -33,7 +33,12 @@ RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 GAMING_FILE="$RUN_DIR/gaming-mode"
 PREV_FILE="$RUN_DIR/gaming-prev-mode"
 
-helper() { sudo -n /usr/local/bin/power-helper "$@" >/dev/null 2>&1; }
+# Laptop-only helper (bootstrap installs it only with a battery). Absent ->
+# skip quietly instead of a failed sudo auth per call.
+helper() {
+    [[ -x /usr/local/bin/power-helper ]] || return 0
+    sudo -n /usr/local/bin/power-helper "$@" >/dev/null 2>&1
+}
 
 current_mode() {
     local m

@@ -23,6 +23,8 @@
 # network with your SSID doesn't count), one per line, in a local untracked
 # file — the dotfiles repo is public. Ethernet is never trusted.
 #
+# Desktop (no battery) counts as AC, so a trusted Wi-Fi gives it Home too.
+#
 # Charge limit = Lenovo conservation mode via power-helper (sudo -n). Set when
 # the display goes off while on AC (idle screen-off, lid close, suspend),
 # cleared when it comes back, so overnight charging stops at the cap.
@@ -36,12 +38,17 @@ RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 DIM_MARK="$RUN_DIR/idle-dimmed"
 OFF_MARK="$RUN_DIR/idle-screen-off"
 
+# AC = a Mains supply online, or no system battery at all (desktop).
+# Peripheral batteries (mouse, controller) have scope=Device and don't count.
 on_ac() {
-    local s
+    local s battery=false
     for s in /sys/class/power_supply/*; do
-        [[ "$(cat "$s/type" 2>/dev/null)" == Mains && "$(cat "$s/online" 2>/dev/null)" == 1 ]] && return 0
+        case "$(cat "$s/type" 2>/dev/null)" in
+            Mains)   [[ "$(cat "$s/online" 2>/dev/null)" == 1 ]] && return 0 ;;
+            Battery) [[ "$(cat "$s/scope" 2>/dev/null)" == Device ]] || battery=true ;;
+        esac
     done
-    return 1
+    ! $battery
 }
 
 wifi_uuid() {
@@ -58,7 +65,12 @@ profile() { on_ac && trusted && echo home || echo away; }
 
 is() { [[ "$(profile)" == "$1" ]]; }
 
-charge_limit() { sudo -n /usr/local/bin/power-helper conservation "$1" >/dev/null 2>&1; }
+# power-helper is installed on laptops only (bootstrap); skip the sudo call
+# elsewhere so it doesn't log a failed auth every idle step.
+charge_limit() {
+    [[ -x /usr/local/bin/power-helper ]] || return 0
+    sudo -n /usr/local/bin/power-helper conservation "$1" >/dev/null 2>&1
+}
 
 screen_off() { "$S/dpms.sh" off; touch "$OFF_MARK"; on_ac && charge_limit 1; }
 

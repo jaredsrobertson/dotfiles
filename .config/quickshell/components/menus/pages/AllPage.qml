@@ -77,7 +77,7 @@ Column {
             active: Power.stayAwake
             icon: Power.stayAwake ? "󰅶" : "󰾪"
             label: "Stay Awake"
-            sublabel: Power.stayAwake ? "Until unplugged" : "Off"
+            sublabel: Power.stayAwake ? (SystemState.hasBattery ? "Until unplugged" : "On") : "Off"
             onClicked: Power.stayAwake = !Power.stayAwake
         }
 

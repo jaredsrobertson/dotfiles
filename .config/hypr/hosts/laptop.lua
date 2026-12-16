@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Host: laptop  (Intel + Nvidia RTX 4070 Laptop, internal eDP-1/eDP-2)
 --
--- Selected at RUNTIME by hyprland.lua via chassis/battery detection.
+-- Selected at RUNTIME by hyprland.lua (hw.isLaptop).
 -- =============================================================================
 
 -- GPU pick. The BIOS/Vantage MUX decides which GPU drives the panel, and
@@ -13,56 +13,24 @@
 --               login (plugging one in later needs a re-login). Firefox/Zen
 --               VA-API is pinned to Intel's render node (MOZ_DRM_DEVICE) so the
 --               video decoder doesn't open and wake NVIDIA.
--- Card numbers shuffle between boots (no early KMS), so look them up.
--- /dev/dri/cardN form only: AQ_DRM_DEVICES splits on ':', by-path names break.
--- Same detection as sddm-theme/greeter-hyprland.lua.
+-- Card lookup + external-display probe: hw.lua (same as the SDDM greeter).
 do
-    local function readLine(path)
-        local f = io.open(path, "r")
-        if not f then return nil end
-        local line = f:read("*l")
-        f:close()
-        return line
-    end
+    local hw   = require("hw")
+    local card = hw.cards()
 
-    -- first node of each vendor among /sys/class/drm/<prefix><n>
-    local function findNodes(prefix, from)
-        local intel, nvidia
-        for n = from, from + 15 do
-            local vendor = readLine("/sys/class/drm/" .. prefix .. n .. "/device/vendor")
-            if vendor == "0x8086" and not intel then
-                intel = n
-            elseif vendor == "0x10de" and not nvidia then
-                nvidia = n
-            end
-        end
-        return intel, nvidia
-    end
-
-    local function externalConnected(card)
-        for _, conn in ipairs({ "HDMI-A-1", "HDMI-A-2", "DP-1", "DP-2", "DP-3", "DP-4" }) do
-            if readLine("/sys/class/drm/card" .. card .. "-" .. conn .. "/status") == "connected" then
-                return true
-            end
-        end
-        return false
-    end
-
-    local intel, nvidia = findNodes("card", 0)
-
-    if intel and nvidia then
-        local devices = "/dev/dri/card" .. intel
-        if externalConnected(nvidia) then
-            devices = devices .. ":/dev/dri/card" .. nvidia
+    if card.intel and card.nvidia then
+        local devices = hw.card(card.intel)
+        if hw.externalConnected(card.nvidia) then
+            devices = devices .. ":" .. hw.card(card.nvidia)
         end
         hl.env("AQ_DRM_DEVICES", devices)
 
-        local intelRender = findNodes("renderD", 128)
+        local intelRender = hw.renders().intel
         if intelRender then
             hl.env("MOZ_DRM_DEVICE", "/dev/dri/renderD" .. intelRender, true)
         end
-    elseif nvidia or intel then
-        hl.env("AQ_DRM_DEVICES", "/dev/dri/card" .. (nvidia or intel))
+    elseif card.nvidia or card.intel then
+        hl.env("AQ_DRM_DEVICES", hw.card(card.nvidia or card.intel))
     end
 end
 

@@ -92,8 +92,8 @@ else
     if command -v git &>/dev/null; then :; else die "git not installed"; fi
     say "Cloning $REPO -> $GIT_DIR (bare)"
     if ! git clone --bare "$REPO" "$GIT_DIR"; then
-        echo "Error: clone failed. For the PRIVATE repo you must authenticate first" >&2
-        echo "  (SSH key added to GitHub, or an https PAT URL)." >&2
+        echo "Error: clone failed. The default URL is SSH: add your key to GitHub first," >&2
+        echo "  or pass https://github.com/jaredsrobertson/dotfiles.git as the argument." >&2
         exit 1
     fi
     dotfiles config status.showUntrackedFiles no
@@ -157,6 +157,27 @@ if $DO_PACKAGES; then
 else
     section "Packages"
     say "skipped ($([[ "$MODE" == update ]] && echo 'update mode — use --with-packages to force' || echo '--no-packages'))"
+    # A pull can add packages to PKGS (another machine got them first).
+    # pacman -T prints the ones not installed (provides count, e.g. -git).
+    mapfile -t MISSING < <(pacman -T "${PKGS[@]}" 2>/dev/null)
+    if (( ${#MISSING[@]} )); then
+        warn "not installed: ${MISSING[*]}"
+        warn "re-run with --with-packages (or: paru -S --needed ${MISSING[*]})"
+    fi
+fi
+
+# =============================================================================
+# 2b. Versions: the config is Lua-only (Hyprland >= 0.57)
+# =============================================================================
+section "Versions"
+HYPR_MIN="0.57"
+hypr_ver="$(Hyprland --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+if [[ -z "$hypr_ver" ]]; then
+    warn "could not read the Hyprland version (not installed?)"
+elif [[ "$(printf '%s\n' "$HYPR_MIN" "$hypr_ver" | sort -V | head -1)" != "$HYPR_MIN" ]]; then
+    warn "Hyprland $hypr_ver < $HYPR_MIN: this config will not load. Run 'paru -Syu' before the next login."
+else
+    say "Hyprland $hypr_ver"
 fi
 
 # =============================================================================
@@ -227,11 +248,55 @@ for svc in "${USER_SERVICES[@]}"; do
     systemctl --user enable "$svc.service" &>/dev/null \
         && say "enabled $svc" || warn "could not enable $svc (unit missing or dep absent)"
 done
-systemctl --user enable arch-update.timer &>/dev/null && say "enabled arch-update.timer" || true
+# Cachy-Update's periodic check (the tray applet only reads its result).
+systemctl --user enable arch-update.timer &>/dev/null && say "enabled arch-update.timer (Cachy-Update checks)" || true
+
+# =============================================================================
+# 7b. Leftovers from older layouts (idempotent; matters on a machine that
+#     skipped some updates). Units are disabled; packages are only listed.
+# =============================================================================
+section "Leftovers"
+STALE_UNITS=(mopidy mako systray-monitor notification-logger)
+for u in "${STALE_UNITS[@]}"; do
+    u="$u.service"
+    if systemctl --user is-enabled --quiet "$u" 2>/dev/null || systemctl --user is-active --quiet "$u" 2>/dev/null; then
+        systemctl --user disable --now "$u" &>/dev/null && say "disabled $u" || warn "could not disable $u"
+    fi
+done
+# .wants links whose unit file a pull deleted (systemd warns on every reload)
+while IFS= read -r link; do
+    rm -f "$link" && say "removed dangling ${link#"$HOME"/}"
+done < <(find "$HOME/.config/systemd/user" -xtype l 2>/dev/null)
+systemctl --user daemon-reload 2>/dev/null || true
+
+# Replaced: Mopidy stack (music daemon), mako (QuickShell notifications),
+# blueman (BT page), EnvyControl (BIOS MUX + hw.lua), DMS leftovers.
+STALE_PKGS=(mopidy mopidy-spotify mopidy-youtube mopidy-mpd mopidy-rmpc rmpc mako blueman envycontrol dsearch-bin dux-gop)
+mapfile -t STALE_INSTALLED < <(pacman -Qq "${STALE_PKGS[@]}" 2>/dev/null)
+if (( ${#STALE_INSTALLED[@]} )); then
+    warn "no longer used: ${STALE_INSTALLED[*]}"
+    warn "remove with: paru -Rns ${STALE_INSTALLED[*]}"
+else
+    say "none"
+fi
 
 # =============================================================================
 # 8. SDDM system files + greeter sudoers rule (sudo)
 # =============================================================================
+# Everything place_sddm installs. The hash of these is stamped after a
+# successful placement, so an update re-prompts only when one changed
+# (/var/lib/sddm is not readable by the user, so no direct compare).
+SDDM_SRC=(
+    "$HOME/.config/sddm-theme/10-hyprland.conf"
+    "$HOME/.config/sddm-theme/Main.qml"
+    "$HOME/.config/sddm-theme/metadata.desktop"
+    "$HOME/.config/sddm-theme/greeter-hyprland.lua"
+    "$HOME/.config/hypr/hw.lua"
+    "$HOME/.config/system/update-greeter"
+)
+SDDM_STAMP="$HOME/.local/state/dotfiles/sddm.sha256"
+sddm_hash() { cat "${SDDM_SRC[@]}" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+
 place_sddm() {
     local THEME_DST="/usr/share/sddm/themes/hypr-greeter"
     local SRC="$HOME/.config/sddm-theme"
@@ -242,6 +307,7 @@ place_sddm() {
     sudo install -m644  "$SRC/Main.qml"              "$THEME_DST/Main.qml"
     sudo install -m644  "$SRC/metadata.desktop"      "$THEME_DST/metadata.desktop"
     sudo install -Dm644 "$SRC/greeter-hyprland.lua"  /var/lib/sddm/.config/hypr/hyprland.lua
+    sudo install -Dm644 "$HOME/.config/hypr/hw.lua"  /var/lib/sddm/.config/hypr/hw.lua
     sudo rm -f /var/lib/sddm/.config/hypr/hyprland.conf   # dead hyprlang leftover
     sudo chown -R sddm:sddm /var/lib/sddm/.config 2>/dev/null || true
     say "SDDM theme + drop-in + greeter config placed"
@@ -257,6 +323,7 @@ place_sddm() {
     sudo chmod 440 /etc/sudoers.d/theme-greeter
     if sudo visudo -c -f /etc/sudoers.d/theme-greeter >/dev/null 2>&1; then
         say "greeter sudoers rule installed ($USER)"
+        mkdir -p "${SDDM_STAMP%/*}" && sddm_hash > "$SDDM_STAMP"
     else
         sudo rm -f /etc/sudoers.d/theme-greeter
         warn "greeter sudoers rule failed visudo — removed (greeter won't theme)"
@@ -268,11 +335,11 @@ case "$DO_SDDM" in
     true)  place_sddm ;;
     false) say "skipped (--no-sddm)" ;;
     prompt)
-        # On update, only re-run if files are missing; otherwise it's noise.
-        if [[ "$MODE" == "update" && -f /usr/share/sddm/themes/hypr-greeter/Main.qml ]] \
-            && cmp -s "$HOME/.config/system/update-greeter" /usr/local/bin/update-greeter \
+        # On update, skip when nothing placed has changed since the last run.
+        if [[ "$MODE" == "update" && -f /usr/share/sddm/themes/hypr-greeter/Main.qml \
+              && "$(cat "$SDDM_STAMP" 2>/dev/null)" == "$(sddm_hash)" ]] \
             && sudo -n -l /usr/local/bin/update-greeter &>/dev/null; then
-            say "SDDM already configured (update mode) — skipping; use --with-sddm to force"
+            say "SDDM up to date — skipping; use --with-sddm to force"
         else
             read -rp "  Place SDDM system files now (needs sudo)? [y/N] " ans
             if [[ "$ans" =~ ^[Yy]$ ]]; then place_sddm; else say "skipped"; fi
@@ -342,7 +409,7 @@ fi
 
 section "AdGuard default DNS"
 if [[ -x "$HOME/.config/scripts/set-adguard-dns.sh" ]]; then
-    if resolvectl status 2>/dev/null | grep -q '94.140.14.14'; then
+    if grep -q '94.140.14.14' < <(resolvectl status 2>/dev/null); then
         say "AdGuard already set as global DNS"
     else
         "$HOME/.config/scripts/set-adguard-dns.sh" && say "AdGuard DNS configured" \
