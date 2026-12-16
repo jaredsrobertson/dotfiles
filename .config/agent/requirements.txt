@@ -1,0 +1,14 @@
+# Local agent venv (~/.local/share/agent/venv, Python 3.11 via uv).
+# 3.11: openWakeWord pulls tflite-runtime on Linux, which has no newer wheels.
+# Installed by ~/.config/scripts/setup-agent.sh; re-run it after editing.
+ollama>=0.5
+# --- voice (skipped with setup-agent.sh --no-voice) ---
+faster-whisper>=1.1
+piper-tts>=1.9
+openwakeword>=0.6
+sounddevice>=0.5
+numpy
+# faster-whisper on CUDA: ctranslate2 needs cuBLAS 12 + cuDNN 9. Wheels keep
+# them inside the venv; ~/.local/bin/agent puts them on LD_LIBRARY_PATH.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

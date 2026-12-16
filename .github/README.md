@@ -33,6 +33,7 @@ Root helpers are copied root-owned from `.config/system/`; nothing in `$HOME` ru
 - `~/.config/scripts/setup-autologin.sh enable` (optional: autologin + hyprlock as login screen)
 - `~/.config/git/local` for private git settings (untracked)
 - `gh auth login` (git credentials)
+- Desktop, optional: `~/.config/scripts/setup-agent.sh` (local AI agent, see below)
 
 ## Layout
 
@@ -45,5 +46,19 @@ Root helpers are copied root-owned from `.config/system/`; nothing in `$HOME` ru
 | `.local/bin/theme-switch` | Theme engine: one JSON in `.config/themes/` → Hyprland, QuickShell, kitty, hyprlock, SDDM, GTK, VSCodium |
 | `.config/system/` | Root helpers (installed by bootstrap) |
 | `.claude/` | Claude Code: user CLAUDE.md, settings (permissions, hooks), hooks |
+| `.config/agent/` | Local AI agent: `agent.py`, `config.toml`, venv requirements |
 
 Keybind help in session: `SUPER + /`.
+
+## Local agent (desktop)
+
+Ollama (`ollama-cuda`, `qwen3.5:9b`) + tool-calling agent that edits dotfiles, runs whitelisted commands here and on the laptop (SSH over Tailscale), and hands coding jobs to `claude -p`. Optional voice: openWakeWord ("hey jarvis") → faster-whisper (CUDA) → agent → Piper.
+
+```sh
+ssh desktop -t 'tmux new -A -s agent-setup ~/.config/scripts/setup-agent.sh'   # one sudo prompt, then unattended; re-run safe
+agent                      # REPL      agent "why did quickshell restart?"   # one-shot
+agent --voice              # wake word loop   (--enable-voice on setup: user unit agent-voice)
+agent --check [--voice]    # health: API, model, tool call, GPU offload, ssh, voice libs
+```
+
+Guardrails live in code, not the prompt: file tools only under `[files].roots` (symlinks resolved, deny list), commands only by whitelisted argv prefix with no shell, every write / risky command / Claude job asks y/N (spoken "confirm" in voice mode; no TTY → refused), every tool call logged to `~/.local/state/agent/actions.jsonl`, old file versions backed up next to it. Per-machine overrides (laptop hostname, model): `~/.config/agent/local.toml` (untracked).
