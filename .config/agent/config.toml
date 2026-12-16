@@ -115,7 +115,8 @@ threshold  = 0.5
 #   small.en (~0.5 GB VRAM), distil-large-v3 (~1.5 GB, English),
 #   large-v3-turbo (~1.6 GB, multilingual). Also: tiny.en, base.en, medium.en.
 stt_model  = "small.en"
-stt_device = "cuda"             # falls back to cpu if CUDA libs fail to load
+stt_device = "cuda"             # falls back to cpu if CUDA fails to load or runs out of memory
+stt_compute = "int8_float16"    # CUDA precision: int8_float16 (less VRAM) | float16
 beam_size  = 5                  # 1: fastest; 5: more accurate
 # Words Whisper should expect (comma list). App names from [apps] and theme
 # names are added automatically. Commands and apps only; keep it short.
