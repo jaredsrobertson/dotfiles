@@ -12,6 +12,10 @@ model = ""
 num_ctx   = 0           # 0: Ollama's OLLAMA_CONTEXT_LENGTH (setup sizes it to VRAM)
 max_steps = 10          # tool-call rounds per request before giving up
 think     = false       # thinking mode for models that support it
+# look_at_screen: a model with vision (`ollama show NAME` lists "vision").
+# Empty: [llm].model. Without vision it falls back to tesseract OCR text.
+# A second model on an 8 GB GPU swaps with the main one (slower first answer).
+vision_model = ""
 
 [files]
 # read_file / write_file only touch paths under these roots ($HOME-relative ok).
@@ -53,6 +57,12 @@ confirm = [
 deny_args = ["--output*", "--exec*", "--upload-pack*", "--vacuum*", "--rotate", "--flush", "-f", "--follow", "--watch"]
 timeout = 60            # seconds per command
 
+[shell]
+# `shell` tool: any bash command line, outside the whitelist. Shows the exact
+# command and needs y at the keyboard every time; refused in voice mode.
+enabled = true
+timeout = 120
+
 [claude]
 # Coding jobs handed to Claude Code headless (`claude -p`). Always confirmed.
 bin = "claude"
@@ -67,6 +77,15 @@ timeout   = 1800
 [web]
 # open_url: browser command, URL appended (same as the SUPER+B keybind).
 browser = "env MOZ_APP_REMOTINGNAME=zen-default zen-browser"
+# web_search tool (DuckDuckGo via the ddgs package; the query leaves the machine).
+search = true
+search_results = 5
+
+[memory]
+# memory tool: notes the agent keeps (one "- fact" per line, edit by hand too).
+# Put in every system prompt, newest first, up to max_chars.
+file = "~/.local/state/agent/memory.md"
+max_chars = 2000
 
 [apps]
 # launch_app: name -> command. Started through Hyprland (works over SSH),
@@ -88,16 +107,42 @@ user = ""               # empty: ssh config / current user
 connect_timeout = 8
 
 [voice]
+# Voice models are fetched only by `agent --fetch-voice` (you run it): the
+# wake word, stt_model and the voice of tts_engine. Change one, run it again.
 wakeword   = "hey_jarvis"       # openWakeWord pre-trained model name
 threshold  = 0.5
-stt_model  = "small.en"         # faster-whisper model name
+# faster-whisper model. Bigger = better accuracy, more VRAM, slower:
+#   small.en (~0.5 GB VRAM), distil-large-v3 (~1.5 GB, English),
+#   large-v3-turbo (~1.6 GB, multilingual). Also: tiny.en, base.en, medium.en.
+stt_model  = "small.en"
 stt_device = "cuda"             # falls back to cpu if CUDA libs fail to load
-# Voice models are fetched only by `agent --fetch-voice` (you run it).
-tts_voice  = "en_US-lessac-medium"
+beam_size  = 5                  # 1: fastest; 5: more accurate
+# Words Whisper should expect (comma list). App names from [apps] and theme
+# names are added automatically. Commands and apps only; keep it short.
+hotwords = """Jarvis, Hyprland, QuickShell, dotfiles, kitty, yazi, Zen, Dolphin, VSCodium, codium, btop,
+Spotify, Ollama, Claude Code, Tailscale, workspace, scratchpad, launcher, clipboard, keybinds,
+control center, overview, Wi-Fi, Bluetooth, brightness, volume, mute, power mode, gaming mode,
+lock screen, screenshot, timer, reminder, theme, systemctl, journalctl, pacman, paru, git, commit"""
+
+# Speech out. piper: many voices, fast on CPU
+#   (https://rhasspy.github.io/piper-samples: en_US-lessac-medium, en_US-ryan-high,
+#   en_US-amy-medium, en_GB-alan-medium, en_GB-northern_english_male-medium, ...).
+# kokoro: more natural, ~90 MB int8 model + 28 MB voices, CPU.
+#   Voices: af_heart, af_bella, af_nicole, am_michael, am_fenrir, bf_emma, bm_george, ...
+#   (a = US, b = UK; f/m). kokoro_model: kokoro-v1.0.int8.onnx (92 MB),
+#   kokoro-v1.0.fp16.onnx (177 MB) or kokoro-v1.0.onnx (326 MB).
+tts_engine   = "piper"          # piper | kokoro (then agent --fetch-voice)
+tts_voice    = "en_US-lessac-medium"
+kokoro_model = "kokoro-v1.0.int8.onnx"
+kokoro_voice = "af_heart"
+tts_speed    = 1.0              # >1 faster
+
 silence_ms = 900                # end of request after this long without speech
 vad_on     = 0.5                # Silero speech prob that starts recording (see agent --voice-debug "speech")
 vad_off    = 0.3                # below this counts as silence
 max_record_s = 20
+follow_up_s  = 5                # after a reply, listen this long without the wake word (0: off)
+barge_in     = true             # wake word while it talks/thinks stops it ("hey jarvis, stop")
 # Mic of the machine running the agent (over SSH: the remote machine's mic).
 # `agent --devices` lists inputs; `agent --voice-debug` shows level + score.
 # Per machine in local.toml.

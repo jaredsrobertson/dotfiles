@@ -233,6 +233,9 @@ ShellRoot {
         function musicStatus(): string          { return Music.queryStatus }
         function musicVolume(v: int): void      { Music.setVolume(Math.max(0, Math.min(100, v))) }
 
+        // Local agent status for the bar indicator (agent.py bar_state).
+        function agentState(state: string): void { ShellBus.agentState = state }
+
         function refreshBrightness(): void   { monitors.refreshBrightness() }
         function refreshPowerProfile(): void { monitors.refreshPowerProfile() }
         function refreshPcInfo(): void       { monitors.refreshPcInfo() }

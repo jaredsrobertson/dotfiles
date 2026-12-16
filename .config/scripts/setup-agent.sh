@@ -211,7 +211,8 @@ else
     fi
     REQ="$CFG_DIR/requirements.txt"
     REQ_USE="$STATE/requirements.effective.txt"
-    if $VOICE; then cp "$REQ" "$REQ_USE"; else grep -E '^ollama' "$REQ" > "$REQ_USE"; fi
+    # --no-voice: only the lines above the "# --- voice" marker
+    if $VOICE; then cp "$REQ" "$REQ_USE"; else sed '/^# --- voice/,$d' "$REQ" > "$REQ_USE"; fi
     STAMP="$STATE/requirements.sha256"
     if [[ -x "$VENV/bin/python" ]]; then
         if [[ "$(sha256sum < "$REQ_USE")" == "$(cat "$STAMP" 2>/dev/null)" ]]; then
