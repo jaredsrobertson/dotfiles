@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# agent — launcher for ~/.config/agent/agent.py inside its venv.
+# Puts the venv's pip-installed cuBLAS/cuDNN on LD_LIBRARY_PATH so
+# faster-whisper (ctranslate2) runs on the GPU. Setup: setup-agent.sh
+VENV="${AGENT_VENV:-$HOME/.local/share/agent/venv}"
+[[ -x "$VENV/bin/python" ]] || { echo "agent: no venv at $VENV — run ~/.config/scripts/setup-agent.sh" >&2; exit 1; }
+for d in "$VENV"/lib/python3*/site-packages/nvidia/{cublas,cudnn}/lib; do
+    [[ -d "$d" ]] && LD_LIBRARY_PATH="$d${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+done
+export LD_LIBRARY_PATH
+exec "$VENV/bin/python" "$HOME/.config/agent/agent.py" "$@"

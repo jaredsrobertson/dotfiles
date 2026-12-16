@@ -1,0 +1,85 @@
+# =============================================================================
+# Local agent config — read by ~/.config/agent/agent.py (tracked, public repo:
+# no secrets, hostnames only). Per-machine overrides: ~/.config/agent/local.toml
+# (untracked, same keys, merged on top).
+# =============================================================================
+
+[llm]
+host  = "http://127.0.0.1:11434"
+# 6.6 GB Q4, native tool calling, 256K max context. Leaves ~4 GB on the
+# 3080 Ti for KV cache + faster-whisper. Heavier alternative: "qwen3:14b"
+# (9.3 GB, tight at 12 GB once context grows).
+model = "qwen3.5:9b"
+num_ctx   = 32768
+max_steps = 10          # tool-call rounds per request before giving up
+think     = false       # qwen3.x thinking mode: slower, sometimes better plans
+
+[files]
+# read_file / write_file only touch paths under these roots ($HOME-relative ok).
+roots = ["~/.config", "~/.local/bin", "~/bootstrap.sh", "~/.claude/CLAUDE.md", "~/.claude/settings.json", "~/.claude/hooks"]
+# Never read or written, even under a root (glob, matched on the resolved path).
+deny = [
+    "~/.ssh/*", "~/.gnupg/*", "~/.config/git/local",
+    "**/.env", "**/.env.*", "**/.envrc",
+    "~/.local/state/spotify-connect/*", "~/.local/state/quickshell/trusted-networks",
+    "~/.config/agent/local.toml",
+]
+
+[commands]
+# Whitelist by argv prefix (shlex-split, no shell, no pipes/globs).
+# `dotfiles` expands to git --git-dir=~/.dotfiles --work-tree=~.
+# safe:    run without asking.   confirm: ask y/N first.   Anything else: refused.
+safe = [
+    "uptime", "free -h", "df -h", "nvidia-smi", "sensors", "fastfetch --pipe",
+    "hyprctl configerrors", "hyprctl monitors", "hyprctl version",
+    "systemctl --user status", "systemctl --user is-active", "systemctl --user list-units",
+    "systemctl status", "systemctl is-active",
+    "journalctl --user -u", "journalctl -u",
+    "dotfiles status", "dotfiles diff", "dotfiles log", "dotfiles show",
+    "ollama list", "ollama ps",
+    "tailscale status", "tailscale ping",
+    "pacman -Q", "checkupdates",
+    "ls", "ip -br addr",
+]
+confirm = [
+    "systemctl --user restart", "systemctl --user start", "systemctl --user stop",
+    "dotfiles add", "dotfiles commit", "dotfiles push", "dotfiles pull --ff-only",
+    "dotfiles restore", "dotfiles stash",
+    "theme-switch",
+    "hyprctl reload", "hyprctl dispatch",
+    "ollama pull", "ollama rm",
+    "notify-send",
+]
+# Refused anywhere in argv (glob): file-writing or never-ending flags.
+deny_args = ["--output*", "--exec*", "--upload-pack*", "--vacuum*", "--rotate", "--flush", "-f", "--follow", "--watch"]
+timeout = 60            # seconds per command
+
+[claude]
+# Coding jobs handed to Claude Code headless (`claude -p`). Always confirmed.
+bin = "claude"
+workdirs      = ["~/code", "~/projects", "~"]   # cwd must be one of these or under them
+allowed_tools = "Read,Grep,Glob,Edit,Write,Bash(git status:*),Bash(git diff:*),Bash(git log:*)"
+permission_mode = "acceptEdits"
+max_turns = 30
+timeout   = 1800
+
+[laptop]
+# Reached over Tailscale (MagicDNS name or 100.x IP). Key auth only (BatchMode).
+# Remote commands go through the same [commands] whitelist.
+host = "laptop"
+user = ""               # empty: ssh config / current user
+connect_timeout = 8
+
+[voice]
+wakeword   = "hey_jarvis"       # openWakeWord pre-trained model name
+threshold  = 0.5
+stt_model  = "small.en"         # faster-whisper: tiny.en base.en small.en medium.en distil-large-v3
+stt_device = "cuda"             # falls back to cpu if CUDA libs fail to load
+tts_voice  = "en_US-lessac-medium"
+silence_ms = 900                # end of utterance after this much quiet
+max_record_s = 20
+input_device  = ""              # sounddevice name/index; empty = default (PipeWire)
+output_device = ""
+
+[log]
+dir = "~/.local/state/agent"    # actions.jsonl (every tool call) + backups/
