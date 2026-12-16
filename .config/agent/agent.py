@@ -136,11 +136,13 @@ class Guard:
         return rp
 
     def workdir(self, p: str) -> Path:
+        """Allowed Claude Code cwd. May not exist yet (created after the confirm)."""
         rp = xpath(p)
-        if not rp.is_dir():
-            raise Refused(f"{rp} is not a directory")
         if not any(rp == r or r in rp.parents for r in self.claude_dirs):
-            raise Refused(f"{rp} is not under a [claude].workdirs entry")
+            allowed = ", ".join(str(d) for d in self.claude_dirs)
+            raise Refused(f"Claude Code workdir {rp} is not under [claude].workdirs ({allowed})")
+        if rp.exists() and not rp.is_dir():
+            raise Refused(f"{rp} exists and is not a directory")
         return rp
 
     # --- commands --------------------------------------------------------------
@@ -216,8 +218,18 @@ class Tools:
     def __init__(self, cfg: dict, guard: Guard, log: ActionLog):
         self.cfg, self.g, self.log = cfg, guard, log
 
+    WRITE_TOOLS = ("write_file", "edit_file")
+
+    def new_turn(self):
+        self.claude_failed = None  # reason, once claude_code was refused/failed this turn
+
     def dispatch(self, name: str, args: dict) -> str:
         fn = getattr(self, f"t_{name}", None)
+        if getattr(self, "claude_failed", None) and name in self.WRITE_TOOLS:
+            out = (f"REFUSED: claude_code failed this turn ({self.claude_failed}). Do not do the job with "
+                   "other tools: tell the user why Claude Code could not run.")
+            self.log.write(tool=name, args=args, status="refused", output=out)
+            return out
         if fn is None:
             out, status = f"unknown tool {name}", "error"
         else:
@@ -229,6 +241,8 @@ class Tools:
                 out, status = f"bad arguments: {e}", "error"
             except Exception as e:  # tool errors go back to the model, not up
                 out, status = f"ERROR: {type(e).__name__}: {e}", "error"
+        if name == "claude_code" and (status != "ok" or out.startswith("ERROR")):
+            self.claude_failed = out.splitlines()[0][:200]
         self.log.write(tool=name, args=args, status=status, output=out)
         return clip(out)
 
@@ -304,9 +318,11 @@ class Tools:
         c = self.cfg["claude"]
         wd = self.g.workdir(workdir)
         if not shutil.which(c["bin"]):
-            return f"ERROR: `{c['bin']}` not found on PATH"
-        if not self.g.ask(f"Claude Code job in {wd}:\n{task}"):
+            return f"ERROR: `{c['bin']}` not found on PATH (install: curl -fsSL https://claude.ai/install.sh | bash)"
+        new = "" if wd.exists() else " (new directory)"
+        if not self.g.ask(f"Claude Code job in {wd}{new}:\n{task}"):
             raise Refused("user declined")
+        wd.mkdir(parents=True, exist_ok=True)
         argv = [c["bin"], "-p", task, "--output-format", "json",
                 "--permission-mode", c["permission_mode"],
                 "--allowedTools", c["allowed_tools"], "--max-turns", str(c["max_turns"])]
@@ -314,10 +330,11 @@ class Tools:
                            stdin=subprocess.DEVNULL)
         try:
             j = json.loads(r.stdout)
-            return (f"exit {r.returncode}, turns {j.get('num_turns')}, cost ${j.get('total_cost_usd', 0):.2f}\n"
-                    f"{j.get('result', '')}")
         except json.JSONDecodeError:
-            return f"exit {r.returncode}\n{r.stdout}\n{r.stderr}"
+            return f"ERROR: claude exited {r.returncode}\n{r.stdout}\n{r.stderr}".strip()
+        head = "ERROR: " if r.returncode or j.get("is_error") else ""
+        return (f"{head}claude exit {r.returncode}, turns {j.get('num_turns')}, "
+                f"cost ${j.get('total_cost_usd') or 0:.2f}\n{j.get('result', '')}")
 
 
 # =============================================================================
@@ -331,7 +348,9 @@ QuickShell runs as user unit `quickshell`. Desktop and laptop share the same dot
 
 Rules:
 - Use tools for facts; never invent file contents or command output. Read a file before editing it.
-- Small config edits: edit_file. Real coding work in a project: claude_code with a self-contained task.
+- Small config edits: edit_file. Real coding work, or anything the user asks Claude (Claude Code) to do:
+  claude_code with a self-contained task. claude_code workdirs: {claude_dirs}.
+- If claude_code is refused or fails, report the reason to the user. Never do that job yourself with other tools.
 - Commands are whitelisted and run without a shell. If a tool is REFUSED, say so; do not retry variations to get around it.
 - Writes and risky commands ask the user; a decline is final for that action.
 - Replies may be spoken aloud: short, plain sentences, no markdown tables, no code blocks unless asked."""
@@ -351,7 +370,8 @@ def machine() -> str:
 def system_prompt(cfg: dict) -> str:
     host = cfg["peer"].get("host")
     peer = f"reach the other machine ({host}) with remote_command." if host else "remote_command is not configured."
-    return SYSTEM.format(machine=machine(), peer=peer)
+    dirs = ", ".join(cfg["claude"]["workdirs"])
+    return SYSTEM.format(machine=machine(), peer=peer, claude_dirs=dirs)
 
 
 CHAT_SYSTEM = "You are a helpful assistant running locally. Be concise."
@@ -388,6 +408,7 @@ class Agent:
         self._trim()
         if self.tools is None:
             return self._chat_stream()
+        self.tools.new_turn()
         for _ in range(llm["max_steps"]):
             resp = self.client.chat(model=llm["model"], messages=self.messages, tools=TOOLS,
                                     think=llm.get("think", False), options=llm_options(self.cfg))
@@ -400,6 +421,8 @@ class Agent:
                 if on_tool:
                     on_tool(name, args)
                 out = self.tools.dispatch(name, args)
+                if on_tool and out.startswith(("REFUSED", "ERROR")):
+                    on_tool(name, args, result=out)
                 self.messages.append({"role": "tool", "content": out, "tool_name": name})
         return "Stopped: too many tool steps for one request."
 
@@ -430,7 +453,10 @@ def tty_confirm(summary: str) -> bool:
         return False
 
 
-def show_tool(name, args):
+def show_tool(name, args, result=None):
+    if result is not None:  # refusals/errors: show the reason, not just the call
+        print(f"\033[31m  ↳ {result.splitlines()[0][:300]}\033[0m", file=sys.stderr)
+        return
     brief = args.get("command") or args.get("path") or args.get("workdir") or ""
     print(f"\033[2m· {name} {brief}\033[0m", file=sys.stderr)
 
