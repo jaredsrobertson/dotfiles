@@ -9,6 +9,8 @@ agent.py — local "manager" agent: Ollama LLM + tools + optional voice.
     agent --models              list pulled models
     agent --voice               wake word -> speech -> agent -> speech
     agent --fetch-voice         download the voice models (only on request)
+    agent --voice-debug         live mic level + wake-word score (--device N, --threshold X)
+    agent --devices             list audio inputs
     agent --check [--voice]     health check (Ollama, model, tool call, voice libs)
 
 REPL: /model NAME, /models, /chat, /tools, /clear.
@@ -42,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from contextlib import closing
 from pathlib import Path
 
 HOME = Path.home()
@@ -507,11 +510,94 @@ def fetch_voice(cfg: dict) -> int:
     return 1 if left or r.returncode else 0
 
 
-class Voice:
+class Mic:
+    """16 kHz mono int16 frames of 80 ms (what openWakeWord wants) from the
+    configured input. Devices that can't open at 16 kHz are opened at their
+    native rate and resampled. [voice].input_gain scales quiet mics."""
     RATE = 16000
-    FRAME = 1280  # 80 ms, what openWakeWord expects
+    FRAME = 1280
 
-    def __init__(self, cfg: dict):
+    def __init__(self, v: dict, device=None):
+        import numpy as np
+        import sounddevice as sd
+        self.np, self.sd = np, sd
+        dev = device if device not in (None, "") else (v.get("input_device") or None)
+        if isinstance(dev, str) and dev.isdigit():
+            dev = int(dev)
+        self.dev = dev
+        self.gain = float(v.get("input_gain", 1.0))
+        info = sd.query_devices(dev, "input")
+        self.name, self.index = info["name"], info["index"]
+        try:
+            sd.check_input_settings(device=dev, samplerate=self.RATE, channels=1, dtype="float32")
+            self.rate = self.RATE
+        except Exception:
+            self.rate = int(info["default_samplerate"])
+
+    def describe(self) -> str:
+        rs = "" if self.rate == self.RATE else f", {self.rate} Hz resampled"
+        return f"[{self.index}] {self.name}{rs}, gain {self.gain:g}"
+
+    def frames(self):
+        from math import gcd
+        np = self.np
+        block = self.FRAME if self.rate == self.RATE else round(self.FRAME * self.rate / self.RATE)
+        g = gcd(self.RATE, self.rate)
+        with self.sd.InputStream(samplerate=self.rate, channels=1, dtype="float32",
+                                 blocksize=block, device=self.dev) as st:
+            while True:
+                x, _ = st.read(block)
+                x = x[:, 0]
+                if self.rate != self.RATE:
+                    from scipy.signal import resample_poly  # openWakeWord dependency
+                    x = resample_poly(x, self.RATE // g, self.rate // g)
+                yield (np.clip(x * self.gain, -1.0, 1.0) * 32767).astype(np.int16)
+
+
+def list_inputs():
+    import sounddevice as sd
+    default_in = sd.default.device[0]
+    print("input devices (use the number or name as [voice].input_device or --device):")
+    for d in sd.query_devices():
+        if d["max_input_channels"] > 0:
+            mark = "*" if d["index"] == default_in else " "
+            print(f" {mark}[{d['index']:2}] {d['name']}  ({int(d['default_samplerate'])} Hz)")
+
+
+def voice_debug(cfg: dict, device=None) -> int:
+    """Wake-word only: live mic level + score. No Whisper/Piper/LLM needed."""
+    import numpy as np
+    from openwakeword.model import Model
+    v = cfg["voice"]
+    list_inputs()
+    mic = Mic(v, device)
+    ww = Model(wakeword_models=[v["wakeword"]], inference_framework="onnx")
+    thr = v["threshold"]
+    print(f"\nusing {mic.describe()}\nwake word '{v['wakeword']}', threshold {thr}. "
+          f"Say it a few times; Ctrl-C to stop.\n")
+    peak, quiet_s = 0.0, 0.0
+    for frame in mic.frames():  # until Ctrl-C
+        rms = float(np.sqrt(np.mean((frame.astype(np.float32) / 32768) ** 2))) or 1e-9
+        db = 20 * np.log10(rms)
+        score = max(ww.predict(frame).values())
+        peak = max(peak, score)
+        quiet_s = quiet_s + 0.08 if db < -55 else 0.0
+        bar = "#" * max(0, min(30, int((db + 60) / 2)))
+        sys.stderr.write(f"\r level {db:6.1f} dBFS |{bar:<30}| score {score:4.2f}  max {peak:4.2f} ")
+        if score >= thr:
+            sys.stderr.write(f"\n  TRIGGER ({score:.2f})\n")
+        if quiet_s >= 5:
+            sys.stderr.write("\n  ! near-silent for 5 s: wrong device, muted, or mic gain low "
+                             "(--device N, [voice].input_device, [voice].input_gain, pavucontrol)\n")
+            quiet_s = 0.0
+        sys.stderr.flush()
+
+
+class Voice:
+    RATE = Mic.RATE
+    FRAME = Mic.FRAME
+
+    def __init__(self, cfg: dict, device=None):
         import numpy as np
         import sounddevice as sd
         from faster_whisper import WhisperModel
@@ -526,7 +612,7 @@ class Voice:
             raise RuntimeError(f"voice models missing ({', '.join(missing)}): run `agent --fetch-voice`")
 
         self.np, self.sd, self.v = np, sd, cfg["voice"]
-        self.in_dev = self.v["input_device"] or None
+        self.mic = Mic(self.v, device)
         self.out_dev = self.v["output_device"] or None
         self.ww = Model(wakeword_models=[self.v["wakeword"]], inference_framework="onnx")
 
@@ -552,11 +638,9 @@ class Voice:
 
     def wait_wake(self):
         self.ww.reset()
-        with self.sd.InputStream(samplerate=self.RATE, channels=1, dtype="int16",
-                                 blocksize=self.FRAME, device=self.in_dev) as s:
-            while True:
-                frame, _ = s.read(self.FRAME)
-                if max(self.ww.predict(frame[:, 0]).values()) >= self.v["threshold"]:
+        with closing(self.mic.frames()) as mic:
+            for frame in mic:
+                if max(self.ww.predict(frame).values()) >= self.v["threshold"]:
                     return
 
     def listen(self, start_timeout_s: float = 6.0) -> str:
@@ -564,11 +648,10 @@ class Voice:
         fs = self.FRAME / self.RATE
         quiet_needed = self.v["silence_ms"] / 1000
         floor, started, quiet, t = None, False, 0.0, 0.0
-        with self.sd.InputStream(samplerate=self.RATE, channels=1, dtype="int16",
-                                 blocksize=self.FRAME, device=self.in_dev) as s:
-            while t < self.v["max_record_s"]:
-                frame, _ = s.read(self.FRAME)
-                frame = frame[:, 0].copy()
+        with closing(self.mic.frames()) as mic:
+            for frame in mic:
+                if t >= self.v["max_record_s"]:
+                    break
                 t += fs
                 rms = float(np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
                 if floor is None:
@@ -739,6 +822,10 @@ def main() -> int:
     ap.add_argument("--models", action="store_true", help="list pulled models")
     ap.add_argument("--check", action="store_true", help="health check (add --voice for voice libs)")
     ap.add_argument("--fetch-voice", action="store_true", help="download the voice models in [voice]")
+    ap.add_argument("--voice-debug", action="store_true", help="live mic level + wake-word score, no LLM")
+    ap.add_argument("--devices", action="store_true", help="list audio input devices")
+    ap.add_argument("--device", help="input device number or name (overrides [voice].input_device)")
+    ap.add_argument("--threshold", type=float, help="wake-word threshold (overrides [voice].threshold)")
     a = ap.parse_args()
 
     cfg = load_config()
@@ -746,8 +833,15 @@ def main() -> int:
         cfg["llm"]["model"] = a.model
     if a.models:
         return list_models(cfg)
+    if a.threshold is not None:
+        cfg["voice"]["threshold"] = a.threshold
     if a.fetch_voice:
         return fetch_voice(cfg)
+    if a.devices:
+        list_inputs()
+        return 0
+    if a.voice_debug:
+        return voice_debug(cfg, a.device)
     if a.check:
         return check(cfg, voice=a.voice)
     if not cfg["llm"]["model"]:
@@ -755,7 +849,7 @@ def main() -> int:
         return 2
 
     log = ActionLog(cfg)
-    voice = Voice(cfg) if a.voice else None
+    voice = Voice(cfg, a.device) if a.voice else None
     guard = Guard(cfg, voice.confirm if voice else tty_confirm)
     tools = Tools(cfg, guard, log)
 
@@ -767,7 +861,9 @@ def main() -> int:
 
     if voice:
         agent = make_agent(False)
-        print(f"[voice] listening for '{cfg['voice']['wakeword']}' (Ctrl-C to quit)", file=sys.stderr)
+        print(f"[voice] mic {voice.mic.describe()}\n[voice] listening for '{cfg['voice']['wakeword']}' "
+              f"(threshold {cfg['voice']['threshold']}; Ctrl-C to quit; no response? agent --voice-debug)",
+              file=sys.stderr)
         while True:
             voice.wait_wake()
             voice.beep()
