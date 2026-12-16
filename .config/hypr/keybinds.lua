@@ -40,7 +40,9 @@ local function exec(cmd) return hl.dsp.exec_cmd(cmd) end
 -- GUI apps get their own unit under uwsm (session.lua); scripts/IPC stay plain
 local app = require("session").app
 local function run(cmd) return exec(app(cmd)) end
-local function qs(method) return exec("quickshell ipc call shell " .. method) end
+-- QuickShell actions: Hyprland global shortcuts (shell.qml GlobalShortcut,
+-- appid "shell"). In-process — no `quickshell ipc` client per key press.
+local function qs(name) return hl.dsp.global("shell:" .. name) end
 
 local DIRECTIONS = { "left", "right", "up", "down" }
 
@@ -48,24 +50,25 @@ local DIRECTIONS = { "left", "right", "up", "down" }
 section("Apps")
 -- =============================================================================
 bind(MOD .. " + Q",         run("kitty"),                                         "Terminal")
-bind(MOD .. " + grave",     exec(S .. "scratch-term.sh dropdown"),                "Dropdown terminal")
-bind(MOD .. " + Z",         exec(S .. "scratch-term.sh tmux tmux new -As scratch"), "Tmux")
+-- Scratchpads: first toggle launches the app (rules.lua workspace.created)
+bind(MOD .. " + grave",     hl.dsp.workspace.toggle_special("dropdown"),          "Dropdown terminal")
+bind(MOD .. " + Z",         hl.dsp.workspace.toggle_special("tmux"),              "Tmux")
 bind(MOD .. " + E",         run("dolphin"),                                       "File manager")
 bind(MOD .. " + SHIFT + E", run("kitty -e yazi"),                                 "Terminal file manager")
 bind(MOD .. " + B",         run("env MOZ_APP_REMOTINGNAME=zen-default zen-browser"), "Browser")
-bind(MOD .. " + A",         exec(S .. "ai-panel.sh"),                             "AI browser")
-bind(MOD .. " + M",         qs("toggleMusic"),                                    "Music panel")
+bind(MOD .. " + A",         hl.dsp.workspace.toggle_special("ai"),                "AI browser")
+bind(MOD .. " + M",         qs("music"),                                          "Music panel")
 bind(MOD .. " + SHIFT + M", hl.dsp.workspace.toggle_special("music"),             "Spotify app")
 
 -- =============================================================================
 section("Shell")
 -- =============================================================================
-bind(MOD .. " + SPACE",     qs("toggleLauncher"),       "Launcher")
-bind(MOD .. " + Escape",    qs("openLauncherCommands"), "Command palette")
-bind(MOD .. " + O",         qs("toggleMenu"),           "Control center")
-bind(MOD .. " + SHIFT + V", qs("toggleClipboard"),      "Clipboard history")
-bind(MOD .. " + slash",     qs("toggleKeybinds"),       "Keybind help")
-bind(MOD .. " + SHIFT + O", qs("toggleBarPosition"),    "Flip bar position")
+bind(MOD .. " + SPACE",     qs("launcher"),         "Launcher")
+bind(MOD .. " + Escape",    qs("launcherCommands"), "Command palette")
+bind(MOD .. " + O",         qs("menu"),             "Control center")
+bind(MOD .. " + SHIFT + V", qs("clipboard"),        "Clipboard history")
+bind(MOD .. " + slash",     qs("keybinds"),         "Keybind help")
+bind(MOD .. " + SHIFT + O", qs("barPosition"),      "Flip bar position")
 
 -- =============================================================================
 section("Windows")
@@ -142,7 +145,7 @@ bind(MOD .. " + SHIFT + S",  hl.dsp.window.move({ workspace = "special:magic" })
 section("Appearance")
 -- =============================================================================
 bind(MOD .. " + T",         exec(BIN .. "theme-switch next"),            "Next theme")
-bind(MOD .. " + SHIFT + T", qs("toggleThemes"),                          "Theme picker")
+bind(MOD .. " + SHIFT + T", qs("themes"),                          "Theme picker")
 bind(MOD .. " + W",         exec(S .. "wallpaper-toggle.sh"),            "Toggle wallpaper mode")
 bind(MOD .. " + G",         exec(S .. "transparency-toggle.sh global"),  "Cycle transparency (all)")
 bind(MOD .. " + SHIFT + G", exec(S .. "transparency-toggle.sh window"),  "Cycle transparency (window)")
@@ -173,12 +176,15 @@ bind(MOD .. " + SHIFT + Q",
 local OSD_REPEAT = { locked = true, repeating = true }
 local OSD_ONCE   = { locked = true }
 
-bind("XF86AudioRaiseVolume",  exec(S .. "media_osd.sh vol_up"),      nil, OSD_REPEAT)
-bind("XF86AudioLowerVolume",  exec(S .. "media_osd.sh vol_down"),    nil, OSD_REPEAT)
-bind("XF86AudioMute",         exec(S .. "media_osd.sh vol_mute"),    nil, OSD_ONCE)
-bind("XF86AudioMicMute",      exec(S .. "media_osd.sh mic_mute"),    nil, OSD_ONCE)
-bind("XF86MonBrightnessUp",   exec(S .. "media_osd.sh bright_up"),   nil, OSD_REPEAT)
-bind("XF86MonBrightnessDown", exec(S .. "media_osd.sh bright_down"), nil, OSD_REPEAT)
+-- Volume: wpctl only; the OSD follows PipeWire (components/osd/Osd.qml).
+-- Brightness: brightness.sh up/down also feeds the OSD.
+local SINK = "@DEFAULT_AUDIO_SINK@"
+bind("XF86AudioRaiseVolume",  exec("wpctl set-volume -l 1.0 " .. SINK .. " 5%+"), nil, OSD_REPEAT)
+bind("XF86AudioLowerVolume",  exec("wpctl set-volume " .. SINK .. " 5%-"),        nil, OSD_REPEAT)
+bind("XF86AudioMute",         exec("wpctl set-mute " .. SINK .. " toggle"),       nil, OSD_ONCE)
+bind("XF86AudioMicMute",      exec("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), nil, OSD_ONCE)
+bind("XF86MonBrightnessUp",   exec(S .. "brightness.sh up"),   nil, OSD_REPEAT)
+bind("XF86MonBrightnessDown", exec(S .. "brightness.sh down"), nil, OSD_REPEAT)
 
 -- Through the music daemon (via QuickShell): it knows which player is active
 -- (YouTube/mpv, Spotify on this computer or on another Connect device)
@@ -186,5 +192,3 @@ bind("XF86AudioPlay",  qs("mediaToggle"), nil, OSD_ONCE)
 bind("XF86AudioPause", qs("mediaToggle"), nil, OSD_ONCE)
 bind("XF86AudioNext",  qs("mediaNext"),   nil, OSD_ONCE)
 bind("XF86AudioPrev",  qs("mediaPrev"),   nil, OSD_ONCE)
-
-bind("Caps_Lock", exec(S .. "caps_osd.sh"), nil, OSD_ONCE)

@@ -49,20 +49,20 @@ Item {
         signal expand()
         anchors.fill: parent
         radius: Config.radiusControl
-        color: rlMa.containsMouse ? Theme.fgAlpha(Config.alphaTrack) : Theme.fgAlpha(Config.alphaHover)
-        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+        color: rlMa.containsMouse ? Theme.hoverBg : Theme.cardBg
+        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
         Column {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top; anchors.topMargin: 10; spacing: 8
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: rl.icon; color: rlMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: 16
+                font.family: Theme.fontFamily; font.pixelSize: Config.iconMd
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "󰅂"; color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: 13
+                font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
             }
         }
         MouseArea { id: rlMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rl.expand() }
@@ -76,11 +76,11 @@ Item {
         signal clicked()
         width: 28; height: Config.inputHeight; radius: Config.radiusControl
         visible: (Music.colNow + Music.colBrowse + Music.colSide) > 1
-        color: cbMa.containsMouse ? Theme.fgAlpha(Config.alphaTrack) : "transparent"
+        color: cbMa.containsMouse ? Theme.hoverBg : "transparent"
         Text {
             anchors.centerIn: parent; text: cb.icon
             color: cbMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily; font.pixelSize: 14
+            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
         }
         MouseArea { id: cbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: cb.clicked() }
         Tooltip { text: cb.tip; shown: cbMa.containsMouse; side: "below"; align: "end" }
@@ -533,7 +533,7 @@ Item {
         x: root.xNow; width: root.wNow
         anchors.top: parent.top; anchors.bottom: footer.top
         anchors.topMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
-        Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+        Behavior on width { Anim {} }
 
         NowPlaying {
             id: nowPlaying
@@ -556,7 +556,7 @@ Item {
         x: root.xNow + root.wNow + Config.overlayPadding
         anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
         anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
-        width: 1; color: Theme.fgAlpha(Config.alphaSeparator)
+        width: 1; color: Theme.separatorColor
     }
 
     // =================================================================
@@ -569,7 +569,7 @@ Item {
         x: root.xSide; width: root.wSide
         anchors.top: parent.top; anchors.bottom: footer.top
         anchors.topMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
-        Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+        Behavior on width { Anim {} }
 
         Rail { visible: !Music.colSide; icon: root.sideTab === "lyrics" ? "󰍬" : "󰲸"; tip: root.sideTab === "lyrics" ? "Lyrics" : "Up next"; tipSide: "left"; onExpand: Music.toggleColumn("side") }
 
@@ -595,21 +595,21 @@ Item {
                     required property var modelData
                     width: (sideTabs.width - 4) / 2; height: Config.inputHeight; radius: Config.radiusControl
                     property bool sel: root.sideTab === modelData.value
-                    color: sel ? Theme.accentAlpha(Config.alphaActiveButton) : (stMa.containsMouse ? Theme.fgAlpha(Config.alphaTrack) : Theme.fgAlpha(Config.alphaHover))
+                    color: sel ? Theme.activeBg : (stMa.containsMouse ? Theme.hoverBg : Theme.cardBg)
                     border.color: sel ? Theme.accent : "transparent"; border.width: 1
                     Row {
                         anchors.centerIn: parent; spacing: 6
-                        Text { text: modelData.icon; color: parent.parent.sel ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: modelData.icon; color: parent.parent.sel ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.iconSm; anchors.verticalCenter: parent.verticalCenter }
                         Text {
                             text: modelData.label
                             color: parent.parent.sel ? Theme.accent : Theme.fg
-                            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                             font.weight: parent.parent.sel ? Font.DemiBold : Font.Normal
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
                     MouseArea { id: stMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.sideTab = modelData.value }
-                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
                 }
             }
         }
@@ -660,7 +660,7 @@ Item {
         x: root.xSide - Config.overlayPadding - 1
         anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
         anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
-        width: 1; color: Theme.fgAlpha(Config.alphaSeparator)
+        width: 1; color: Theme.separatorColor
     }
 
     // =================================================================
@@ -673,7 +673,7 @@ Item {
         x: root.xBrowse; width: root.wBrowse
         anchors.top: parent.top; anchors.bottom: footer.top
         anchors.topMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
-        Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+        Behavior on width { Anim {} }
 
         Rail { visible: !Music.colBrowse; icon: "󰍉"; tip: "Browse"; onExpand: Music.toggleColumn("browse") }
 
@@ -699,24 +699,24 @@ Item {
                     required property var modelData
                     width: (tabRow.width - 8) / 3; height: Config.inputHeight; radius: Config.radiusControl
                     property bool sel: root.tab === modelData.value
-                    color: sel ? Theme.accentAlpha(Config.alphaActiveButton) : (tMa.containsMouse ? Theme.fgAlpha(Config.alphaTrack) : Theme.fgAlpha(Config.alphaHover))
+                    color: sel ? Theme.activeBg : (tMa.containsMouse ? Theme.hoverBg : Theme.cardBg)
                     border.color: sel ? Theme.accent : "transparent"; border.width: 1
                     Row {
                         anchors.centerIn: parent; spacing: 6
                         Text {
                             text: modelData.icon; anchors.verticalCenter: parent.verticalCenter
                             color: modelData.value === "spotify" ? Theme.green : modelData.value === "youtube" ? Theme.red : (parent.parent.sel ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary))
-                            font.family: Theme.fontFamily; font.pixelSize: 14
+                            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                         }
                         Text {
                             text: modelData.label; anchors.verticalCenter: parent.verticalCenter
                             color: parent.parent.sel ? Theme.accent : Theme.fg
-                            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                             font.weight: parent.parent.sel ? Font.DemiBold : Font.Normal
                         }
                     }
                     MouseArea { id: tMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.tab = modelData.value }
-                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
                 }
             }
         }
@@ -726,15 +726,15 @@ Item {
             id: searchBox
             anchors.top: tabRow.bottom; anchors.topMargin: Config.gapItem
             width: parent.width; height: Config.inputHeight; radius: Config.radiusControl; clip: true
-            color: Theme.fgAlpha(Config.alphaHover)
-            border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
+            color: Theme.cardBg
+            border.color: searchInput.activeFocus ? Theme.accent : Theme.borderColor
             border.width: searchInput.activeFocus ? 2 : 1
-            Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+            Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnim {} }
 
             Text {
                 id: searchIcon
                 anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
-                font.family: Theme.fontFamily; font.pixelSize: 15
+                font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 color: Theme.fgAlpha(Config.alphaMeta); text: "󰍉"
             }
             TextInput {
@@ -742,7 +742,7 @@ Item {
                 anchors.left: searchIcon.right; anchors.leftMargin: 8
                 anchors.right: clearBtn.left; anchors.rightMargin: 6
                 anchors.verticalCenter: parent.verticalCenter
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 color: Theme.fg; selectionColor: Theme.accent; selectedTextColor: Theme.bg; clip: true
                 focus: true
                 Text {
@@ -762,7 +762,7 @@ Item {
                 anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                 visible: searchInput.text !== ""
                 text: "󰅖"; color: clrMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: 14
+                font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 MouseArea { id: clrMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: searchInput.text = "" }
             }
         }
@@ -857,7 +857,7 @@ Item {
                 }
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 1.0; color: Theme.bgAlpha(Config.menuOpacity) }
+                    GradientStop { position: 1.0; color: Theme.panelBg }
                 }
             }
         }
@@ -880,8 +880,8 @@ Item {
         id: toast
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
-        width: Math.min(toastText.implicitWidth + 32, parent.width - 80); height: 34; radius: 17
-        color: Theme.bgAlpha(1.0)
+        width: Math.min(toastText.implicitWidth + 32, parent.width - 80); height: 34; radius: height / 2
+        color: Theme.panelBg
         border.color: toast.good ? Theme.accent : Theme.red; border.width: 1
         opacity: 0; visible: opacity > 0; z: 50
         property bool good: false
@@ -899,6 +899,6 @@ Item {
             font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
         }
         Timer { id: toastTimer; interval: 3500; onTriggered: toast.opacity = 0 }
-        Behavior on opacity { NumberAnimation { duration: Config.animNormal } }
+        Behavior on opacity { Anim {} }
     }
 }

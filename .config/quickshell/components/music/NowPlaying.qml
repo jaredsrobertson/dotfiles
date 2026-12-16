@@ -58,9 +58,9 @@ Item {
         signal clicked()
         width: 42; height: 42
         Rectangle {
-            anchors.fill: parent; radius: 21
-            color: ma.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+            anchors.fill: parent; radius: height / 2
+            color: ma.containsMouse ? Theme.hoverBg : "transparent"
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
         }
         Text {
             anchors.centerIn: parent; text: btn.icon
@@ -68,7 +68,7 @@ Item {
             font.family: Theme.fontFamily; font.pixelSize: btn.size
         }
         Rectangle {
-            visible: btn.lit; width: 4; height: 4; radius: 2; color: Theme.accent
+            visible: btn.lit; width: 4; height: 4; radius: height / 2; color: Theme.accent
             anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 4
         }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: btn.clicked() }
@@ -81,13 +81,13 @@ Item {
         property string tipAlign: "start"
         property bool lit: false
         signal clicked()
-        width: 32; height: 28; radius: 14
-        color: hbMa.containsMouse || lit ? Theme.fgAlpha(Config.alphaTrack) : "transparent"
-        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+        width: 32; height: 28; radius: height / 2
+        color: hbMa.containsMouse || lit ? Theme.hoverBg : "transparent"
+        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
         Text {
             anchors.centerIn: parent; text: hb.icon
             color: hb.lit || hbMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
-            font.family: Theme.fontFamily; font.pixelSize: 14
+            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
         }
         MouseArea { id: hbMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: hb.clicked() }
         Tooltip { text: hb.tip; shown: hbMa.containsMouse; side: "below"; align: hb.tipAlign }
@@ -144,8 +144,8 @@ Item {
             anchors.centerIn: parent
             width: root.ring ? parent.width * 0.66 : parent.width; height: width
             radius: root.ring ? width / 2 : Config.radiusCard
-            color: Theme.fgAlpha(Config.alphaTrack)
-            Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+            color: Theme.cardBg
+            Behavior on width { Anim {} }
 
             Image {
                 id: albumArt; anchors.fill: parent
@@ -153,7 +153,7 @@ Item {
                 sourceSize.width: 640; sourceSize.height: 640
                 fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true
                 opacity: status === Image.Ready ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Config.animNormal } }
+                Behavior on opacity { Anim {} }
             }
 
             Column {
@@ -163,7 +163,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: Music.source === "yt" ? "󰗃" : "󰎈"
                     color: Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 64
+                    font.family: Theme.fontFamily; font.pixelSize: Config.displayLg
                 }
             }
 
@@ -175,11 +175,11 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: "Loading…"; color: Theme.accent
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textHeader; font.weight: Font.DemiBold
                     SequentialAnimation on opacity {
                         running: SystemState.mediaLoading; loops: Animation.Infinite
-                        NumberAnimation { from: 1.0; to: 0.35; duration: 600; easing.type: Easing.InOutQuad }
-                        NumberAnimation { from: 0.35; to: 1.0; duration: 600; easing.type: Easing.InOutQuad }
+                        NumberAnimation { from: 1.0; to: 0.35; duration: Config.animPulse; easing.type: Easing.InOutQuad }
+                        NumberAnimation { from: 0.35; to: 1.0; duration: Config.animPulse; easing.type: Easing.InOutQuad }
                     }
                 }
             }
@@ -188,7 +188,7 @@ Item {
             Rectangle {
                 anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 10
                 visible: Music.source !== "" && !SystemState.mediaLoading && !root.ring
-                width: srcText.implicitWidth + 14; height: 20; radius: 10
+                width: srcText.implicitWidth + 14; height: 20; radius: height / 2
                 color: Theme.bgAlpha(0.75)
                 Text {
                     id: srcText; anchors.centerIn: parent
@@ -245,9 +245,9 @@ Item {
                     text: Music.liked === true ? "󰋑" : "󰋕"
                     color: Music.liked === true ? Theme.accent
                          : likeMa.containsMouse ? Theme.fg : Theme.fgAlpha(Config.alphaSecondary)
-                    font.family: Theme.fontFamily; font.pixelSize: 20
+                    font.family: Theme.fontFamily; font.pixelSize: Config.iconLg
                     scale: likeMa.pressed ? 0.85 : 1
-                    Behavior on scale { NumberAnimation { duration: 90 } }
+                    Behavior on scale { Anim { duration: Config.animFast } }
                     MouseArea {
                         id: likeMa; anchors.fill: parent; anchors.margins: -6
                         hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -302,24 +302,24 @@ Item {
             Rectangle {
                 id: groove
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width; height: seekMa.containsMouse || root._dragging ? 6 : 4; radius: 3
-                color: Theme.fgAlpha(Config.alphaTrack)
-                Behavior on height { NumberAnimation { duration: Config.animFast } }
+                width: parent.width; height: seekMa.containsMouse || root._dragging ? 6 : 4; radius: height / 2
+                color: Theme.trackColor
+                Behavior on height { Anim { duration: Config.animFast } }
 
                 // Indeterminate sweep while loading (no duration yet)
                 Rectangle {
                     id: sweep
                     visible: SystemState.mediaLoading
-                    width: parent.width * 0.25; height: parent.height; radius: 3; color: Theme.accent
+                    width: parent.width * 0.25; height: parent.height; radius: height / 2; color: Theme.accent
                     SequentialAnimation on x {
                         running: SystemState.mediaLoading; loops: Animation.Infinite
-                        NumberAnimation { from: 0; to: groove.width - sweep.width; duration: 900; easing.type: Easing.InOutQuad }
-                        NumberAnimation { from: groove.width - sweep.width; to: 0; duration: 900; easing.type: Easing.InOutQuad }
+                        NumberAnimation { from: 0; to: groove.width - sweep.width; duration: Config.animPulse * 1.5; easing.type: Easing.InOutQuad }
+                        NumberAnimation { from: groove.width - sweep.width; to: 0; duration: Config.animPulse * 1.5; easing.type: Easing.InOutQuad }
                     }
                 }
                 Rectangle {
                     visible: !SystemState.mediaLoading
-                    width: parent.width * root.fraction; height: parent.height; radius: 3
+                    width: parent.width * root.fraction; height: parent.height; radius: height / 2
                     color: Theme.accent
                 }
             }
@@ -329,7 +329,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: seekMa.containsMouse || root._dragging ? 14 : 10; height: width; radius: width / 2
                 color: root._dragging ? Theme.accent : Theme.fg
-                Behavior on width { NumberAnimation { duration: Config.animFast } }
+                Behavior on width { Anim { duration: Config.animFast } }
             }
 
             MouseArea {
@@ -371,15 +371,15 @@ Item {
         IconBtn { icon: "󰒮"; size: 24; anchors.verticalCenter: parent.verticalCenter; onClicked: Music.prev() }
 
         Rectangle {
-            width: 56; height: 56; radius: 28
+            width: 56; height: 56; radius: height / 2
             anchors.verticalCenter: parent.verticalCenter
             color: playMa.containsMouse ? Qt.lighter(Theme.accent, 1.12) : Theme.accent
             scale: playMa.pressed ? 0.94 : 1
-            Behavior on scale { NumberAnimation { duration: 90 } }
+            Behavior on scale { Anim { duration: Config.animFast } }
             Text {
                 anchors.centerIn: parent
                 text: SystemState.mediaState === "playing" ? "󰏤" : "󰐊"
-                color: Theme.bg; font.family: Theme.fontFamily; font.pixelSize: 28
+                color: Theme.bg; font.family: Theme.fontFamily; font.pixelSize: Config.displaySm
             }
             MouseArea { id: playMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Music.toggle() }
         }
@@ -403,7 +403,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: Music.volume === 0 ? "󰝟" : Music.volume < 50 ? "󰖀" : "󰕾"
             color: Theme.fgAlpha(Config.alphaSecondary)
-            font.family: Theme.fontFamily; font.pixelSize: 16
+            font.family: Theme.fontFamily; font.pixelSize: Config.iconMd
             MouseArea {
                 anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor
                 property int _before: 80
@@ -434,10 +434,10 @@ Item {
         id: deviceBtn
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        width: root.ctrlWidth; height: 36; radius: 18
-        color: devMa.containsMouse || devicePicker.visible ? Theme.fgAlpha(Config.alphaTrack) : Theme.fgAlpha(Config.alphaHover)
+        width: root.ctrlWidth; height: 36; radius: height / 2
+        color: devMa.containsMouse || devicePicker.visible ? Theme.hoverBg : Theme.cardBg
         border.color: Music.deviceRemote ? Theme.green : "transparent"; border.width: 1
-        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
 
         Row {
             anchors.left: parent.left; anchors.leftMargin: 14
@@ -446,7 +446,7 @@ Item {
             Text {
                 text: Music.deviceRemote ? "󰓃" : "󰌢"
                 color: Music.deviceRemote ? Theme.green : Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: 15
+                font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
@@ -459,7 +459,7 @@ Item {
             Text {
                 text: devicePicker.visible ? "󰅃" : "󰅀"
                 color: Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: 14
+                font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 anchors.verticalCenter: parent.verticalCenter
             }
         }

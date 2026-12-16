@@ -7,7 +7,7 @@ Item {
     id: root
     property var parts: []
     property color color: Theme.fgAlpha(Config.alphaSecondary)
-    property int pixelSize: Config.textSmall + 1
+    property int pixelSize: Config.textSmall
     property bool center: false
     signal activated(string href)
 

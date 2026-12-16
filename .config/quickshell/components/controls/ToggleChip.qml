@@ -1,8 +1,8 @@
 import QtQuick
 import "../../globals"
 
-// Reusable toggle chip for control panels
-// Usage: ToggleChip { active: condition; icon: "󰤨"; label: "WiFi"; sublabel: "Connected"; onClicked: action() }
+// Quick-settings toggle chip.
+//   ToggleChip { active: on; icon: "󰤨"; label: "WiFi"; sublabel: "Connected"; onClicked: toggle() }
 Rectangle {
     id: root
 
@@ -11,52 +11,52 @@ Rectangle {
     property string label: ""
     property string sublabel: ""
     property real cellWidth: 0
+    readonly property bool hovered: ma.containsMouse
 
     signal clicked()
 
     width: cellWidth
-    height: 52
+    height: Config.chipHeight
     radius: Config.radiusCard
-    color: active
-        ? Theme.accentAlpha(Config.alphaActiveButton)
-        : Theme.fgAlpha(Config.alphaHover)
+    color: active ? Theme.activeBg : (hovered ? Theme.hoverBg : Theme.cardBg)
     border.color: active ? Theme.accent : "transparent"
     border.width: 1
+    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
 
-    Row {
-        anchors.left: parent.left; anchors.leftMargin: 10
-        anchors.verticalCenter: parent.verticalCenter; spacing: 8
+    Glyph {
+        id: glyph
+        anchors.left: parent.left; anchors.leftMargin: Config.gapBlock
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.icon
+        color: root.active ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
+    }
 
-        Text {
-            text: root.icon
-            color: root.active ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 16
-            anchors.verticalCenter: parent.verticalCenter
+    Column {
+        anchors.left: glyph.right; anchors.leftMargin: Config.gapItem
+        anchors.right: parent.right; anchors.rightMargin: Config.gapItem
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 1
+
+        Label {
+            width: parent.width
+            text: root.label
+            size: Config.textSmall
+            bold: true
+            color: root.active ? Theme.accent : Theme.fg
         }
-
-        Column {
-            anchors.verticalCenter: parent.verticalCenter; spacing: 1
-            property real textW: root.cellWidth - 50
-
-            Text {
-                text: root.label
-                color: root.active ? Theme.accent : Theme.fg
-                font.family: Theme.fontFamily; font.pixelSize: Config.textSmall; font.weight: Font.DemiBold
-                width: parent.textW; elide: Text.ElideRight
-            }
-            Text {
-                text: root.sublabel
-                color: Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: Config.textBadge
-                width: parent.textW; elide: Text.ElideRight
-            }
+        Label {
+            width: parent.width
+            text: root.sublabel
+            size: Config.textBadge
+            color: Theme.fgAlpha(Config.alphaMeta)
         }
     }
 
     MouseArea {
-        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+        id: ma
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
     }
-
-    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
 }

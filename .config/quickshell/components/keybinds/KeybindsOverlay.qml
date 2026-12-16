@@ -1,17 +1,15 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
 import "../../globals"
 import "../controls"
 
-PanelWindow {
+// Keybind help (SUPER+/): live binds from Hyprland in columnCount columns,
+// filter in the footer. Order = keybinds.lua section order.
+ShellOverlay {
     id: root
 
-    anchors { top: true; bottom: true; left: true; right: true }
-    exclusionMode: ExclusionMode.Ignore
-    color: "transparent"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    onDismissed: ShellBus.call("closeKeybinds", "")
 
     // --- Data ---
     readonly property int columnCount: 3
@@ -20,19 +18,19 @@ PanelWindow {
     property var _columns: []          // columnCount arrays of entries
     property string query: ""
 
-    onVisibleChanged: {
-        if (visible) {
+    onShownChanged: {
+        if (shown) {
             if (_entries.length === 0) loadProcess.running = true;
-            searchInput.text = "";
+            search.setText("");
             query = "";
-            searchInput.forceActiveFocus();
+            search.focusInput();
         }
     }
 
     onQueryChanged: applyFilter()
 
-    // Row heights — keep in sync with KeybindColumn.
-    function _h(e) { return e.kind === "section" ? 30 : 28 }
+    // Row heights — same as KeybindColumn (sectionHeight / rowHeight).
+    function _h(e) { return e.kind === "section" ? Config.rowHeight : Config.rowHeight - Config.gapTight }
 
     function applyFilter() {
         let n = columnCount;
@@ -106,142 +104,51 @@ PanelWindow {
     }
 
     // =========================================================================
-    // Backdrop — click outside to close, keyboard handling
+    // Panel content: columns fill the top; footer row = filter (left) + hints
     // =========================================================================
 
-    MouseArea {
-        id: backdrop
-        anchors.fill: parent
-        focus: true
-        onClicked: ShellBus.call("closeKeybinds", "")
-
-        Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Escape) {
-                ShellBus.call("closeKeybinds", "");
-                event.accepted = true;
-            }
-        }
+    SearchField {
+        id: search
+        anchors.bottom: parent.bottom; anchors.bottomMargin: Config.panelBottom
+        anchors.left: parent.left; anchors.leftMargin: Config.overlayPadding
+        width: Config.footerFilterWidth
+        placeholder: "Filter..."
+        onTextEdited: function(text) { root.query = text }
+        onEscapePressed: ShellBus.call("closeKeybinds", "")
     }
 
-    // =========================================================================
-    // Panel — centered, shared overlay box (Config.overlayWidth/Height).
-    // Content fills the top in columnCount columns; footer row has the filter
-    // (left) and hints (centered). Order = keybinds.lua section order.
-    // =========================================================================
-
-    Rectangle {
-        id: panel
-        width: Math.min(Config.overlayWidth, parent.width - Config.overlayMargin)
-        height: Math.min(Config.overlayHeight, parent.height - Config.overlayMargin)
-        anchors.centerIn: parent
-        color: Theme.bgAlpha(Config.menuOpacity)
-        border.color: Theme.fgAlpha(Config.alphaBorder)
-        border.width: 1
-        radius: Config.radiusPanel
+    Flickable {
+        id: flick
+        SmoothScroll { flickable: flick }
+        anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
+        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: search.top
+        anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
+        contentHeight: colRow.implicitHeight
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
 
-        // Swallow clicks inside panel
-        MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
+        Row {
+            id: colRow
+            width: parent.width
+            spacing: root.columnGap
 
-        // --- Filter: footer row, left (content gets the full height) ---
-        Rectangle {
-            id: searchBar
-            anchors.bottom: parent.bottom; anchors.bottomMargin: Config.panelBottom
-            anchors.left: parent.left; anchors.leftMargin: Config.overlayPadding
-            width: Config.footerFilterWidth
-            height: Config.inputHeight; radius: Config.radiusControl
-            color: Theme.fgAlpha(Config.alphaHover)
-            border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
-            border.width: searchInput.activeFocus ? 2 : 1
-            Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+            Repeater {
+                model: root._columns.length
 
-            Row {
-                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                spacing: 6
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    font.family: Theme.fontFamily; font.pixelSize: 14
-                    color: Theme.fgAlpha(Config.alphaMeta); text: "󰍉"
+                KeybindColumn {
+                    required property int index
+                    width: (colRow.width - root.columnGap * (root.columnCount - 1)) / root.columnCount
+                    entries: root._columns[index]
                 }
-
-                TextInput {
-                    id: searchInput
-                    width: parent.width - 28
-                    anchors.verticalCenter: parent.verticalCenter
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                    color: Theme.fg
-                    selectionColor: Theme.accent
-                    selectedTextColor: Theme.bg
-                    clip: true
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: !searchInput.text
-                        color: Theme.fgAlpha(Config.alphaMuted)
-                        font: searchInput.font
-                        text: "Filter..."
-                    }
-
-                    onTextChanged: root.query = text
-                    Keys.onEscapePressed: function(event) {
-                        ShellBus.call("closeKeybinds", "");
-                        event.accepted = true;
-                    }
-                }
-            }
-        }
-
-        // --- Column area (KeybindColumn x columnCount) ---
-        Flickable {
-            id: flick
-            SmoothScroll { flickable: flick }
-            anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
-            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: searchBar.top
-            anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding; anchors.bottomMargin: Config.gapBlock
-            contentHeight: colRow.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-
-            Row {
-                id: colRow
-                width: parent.width
-                spacing: root.columnGap
-
-                Repeater {
-                    model: root._columns.length
-
-                    KeybindColumn {
-                        required property int index
-                        width: (colRow.width - root.columnGap * (root.columnCount - 1)) / root.columnCount
-                        entries: root._columns[index]
-                    }
-                }
-            }
-        }
-
-        PanelFooter {
-            id: footer
-            text: "Esc close"
-            anchors.bottom: undefined
-            anchors.verticalCenter: searchBar.verticalCenter
-        }
-
-        // Fade gradient at the bottom of the list when scrollable
-        Rectangle {
-            anchors.bottom: flick.bottom
-            anchors.left: flick.left; anchors.right: flick.right
-            height: 24
-            visible: flick.contentHeight > flick.height
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 1.0; color: Theme.bgAlpha(Config.menuOpacity) }
             }
         }
     }
 
-    // =========================================================================
-    // Process
-    // =========================================================================
+    ScrollFade { target: flick }
 
+    PanelFooter {
+        text: "Esc close"
+        anchors.bottom: undefined
+        anchors.verticalCenter: search.verticalCenter
+    }
 }

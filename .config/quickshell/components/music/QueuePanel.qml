@@ -64,7 +64,7 @@ Item {
                 Text {
                     anchors.centerIn: parent; text: "󰇙"
                     color: gripMa.containsMouse || qDel.dragging ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 14
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 }
                 MouseArea {
                     id: gripMa
@@ -96,13 +96,13 @@ Item {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "󰲸"; color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: 28
+                font.family: Theme.fontFamily; font.pixelSize: Config.displaySm
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.loading ? "Loading…" : "Queue empty"
                 color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                font.family: Theme.fontFamily; font.pixelSize: Config.textBody
             }
         }
     }
@@ -110,7 +110,7 @@ Item {
     // Drop line
     Rectangle {
         visible: list.dragFrom >= 0 && list.dragTo !== list.dragFrom
-        x: 18; width: list.width - 18; height: 2; radius: 1; z: 20
+        x: 18; width: list.width - 18; height: 2; radius: height / 2; z: 20
         color: Theme.accent
         y: list.y - list.contentY
            + (list.dragTo > list.dragFrom ? list.dragTo + 1 : list.dragTo) * root.rowHeight - 1
@@ -120,7 +120,7 @@ Item {
         visible: list.dragFrom >= 0
         x: 18; width: list.width - 18; height: root.rowHeight; radius: Config.radiusControl; z: 21
         y: Math.max(0, Math.min(list.height - height, list.y - list.contentY + list.dragY - height / 2))
-        color: Theme.bgAlpha(0.95)
+        color: Theme.panelBg
         border.color: Theme.accent; border.width: 1
         Text {
             anchors.left: parent.left; anchors.leftMargin: 12
@@ -128,7 +128,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             text: list.dragFrom >= 0 && list.dragFrom < root.model.count ? root.model.get(list.dragFrom).name : ""
-            color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: Config.textBody
         }
     }
 

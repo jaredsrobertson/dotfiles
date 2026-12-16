@@ -15,7 +15,7 @@ local C = require("palette")
 hl.config({
     general = {
         gaps_in         = 4,
-        gaps_out        = 5,
+        gaps_out        = 5,        -- = QuickShell Config.edge (bar, panels, popups)
         gaps_workspaces = 5,
 
         border_size = 0,
@@ -35,7 +35,8 @@ hl.config({
     },
 
     decoration = {
-        rounding = 10,
+        -- = QuickShell Config.radiusPanel: windows and shell panels share corners
+        rounding = 12,
 
         active_opacity     = 1.0,
         inactive_opacity   = 1.0,
@@ -138,20 +139,19 @@ hl.config({
 -- Spring damping ratio  z = dampening / (2 * sqrt(stiffness * mass))
 --   z < 1  underdamped, overshoots and settles back
 --   z = 1  critically damped, fastest approach with zero overshoot
--- Values below are deliberate: a touch of overshoot where it reads as
--- responsive, none where it would read as sloppy.
+-- No overshoot anywhere (same rule as the QuickShell panels).
 -- =============================================================================
 
--- z = 38 / (2*sqrt(420)) ~= 0.93 — fast, hint of settle. Window motion.
-hl.curve("snappy", { type = "spring", mass = 1, stiffness = 420, dampening = 38 })
-
--- z = 49 / (2*sqrt(600)) ~= 1.00 — critically damped, zero overshoot.
--- Used where overshoot looks like a bug: tiling rearrange, menus.
+-- z = 49 / (2*sqrt(600)) ~= 1.00 — critically damped: fastest approach with
+-- zero overshoot. Window open and tiling rearrange.
 hl.curve("crisp",  { type = "spring", mass = 1, stiffness = 600, dampening = 49 })
 
-hl.curve("md3_decel", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1 } } })
-hl.curve("expo",      { type = "bezier", points = { { 0.16, 1 },   { 0.3, 1 } } })
-hl.curve("quick",     { type = "bezier", points = { { 0.15, 0 },   { 0.1, 1 } } })
+-- One bezier family, shared with QuickShell (globals/Config.qml curveStd /
+-- curveExit), so windows and the shell move alike. No overshoot.
+--   std   enter / move: fast start, long soft settle
+--   exit  dismiss: accelerates away
+hl.curve("std",  { type = "bezier", points = { { 0.22, 1 }, { 0.36, 1 } } })
+hl.curve("exit", { type = "bezier", points = { { 0.3, 0 },  { 0.8, 0.15 } } })
 
 -- =============================================================================
 -- ANIMATIONS
@@ -169,30 +169,32 @@ hl.curve("quick",     { type = "bezier", points = { { 0.15, 0 },   { 0.1, 1 } } 
 -- Low Power runs every animation faster (power.lua animScale, 0.7).
 local ANIM = require("power").animScale()
 
--- Windows: 300ms uniform -> 240ms in / 130ms out, spring-driven.
-hl.animation({ leaf = "windowsIn",   enabled = true, speed = 2.4 * ANIM, spring = "snappy", style = "popin 88%" })
-hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.3 * ANIM, bezier = "quick",  style = "popin 92%" })
+-- Windows: spring in, exit curve out.
+hl.animation({ leaf = "windowsIn",   enabled = true, speed = 2.4 * ANIM, spring = "crisp",  style = "popin 88%" })
+hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.4 * ANIM, bezier = "exit",   style = "popin 92%" })
 -- Tiling rearrange when a window opens/closes/moves. Critically damped so
 -- neighbouring windows do not wobble into place.
 hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.0 * ANIM, spring = "crisp" })
 
 -- Fades. Split in/out; both well under the ~200ms perceptual "instant" line.
-hl.animation({ leaf = "fadeIn",  enabled = true, speed = 1.5 * ANIM, bezier = "quick" })
-hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.1 * ANIM, bezier = "quick" })
+hl.animation({ leaf = "fadeIn",  enabled = true, speed = 1.5 * ANIM, bezier = "std" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 1.1 * ANIM, bezier = "exit" })
 
--- Layer surfaces — this is the QuickShell bar, launcher, and every overlay
--- (keybinds, clipboard, themes, music). Previously UNSET, so all of it ran on
--- Hyprland defaults while the rest of the config was tuned. Given how much of
--- this desktop is QuickShell, this is the biggest felt change in the file.
-hl.animation({ leaf = "layersIn",      enabled = true, speed = 1.9 * ANIM, bezier = "md3_decel", style = "popin 90%" })
-hl.animation({ leaf = "layersOut",     enabled = true, speed = 1.3 * ANIM, bezier = "quick",     style = "popin 93%" })
-hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.5 * ANIM, bezier = "quick" })
-hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.1 * ANIM, bezier = "quick" })
+-- Layer surfaces. QuickShell animates its own (namespaces qs-*: no_anim in
+-- rules.lua); these apply to every other layer (overview, portals, ...).
+hl.animation({ leaf = "layersIn",      enabled = true, speed = 2.2 * ANIM, bezier = "std",  style = "popin 90%" })
+hl.animation({ leaf = "layersOut",     enabled = true, speed = 1.4 * ANIM, bezier = "exit", style = "popin 93%" })
+hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.5 * ANIM, bezier = "std" })
+hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.1 * ANIM, bezier = "exit" })
 
--- Workspace switching. 350ms -> 230ms; expo keeps the fast start that makes
--- a slide read as responsive rather than as a transition you wait through.
-hl.animation({ leaf = "workspaces",       enabled = true, speed = 2.3 * ANIM, bezier = "expo",      style = "slide" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 2.0 * ANIM, bezier = "md3_decel", style = "slidevert" })
+-- Workspace switching: std keeps the fast start that reads as responsive.
+hl.animation({ leaf = "workspaces", enabled = true, speed = 2.3 * ANIM, bezier = "std", style = "slide" })
+-- Scratchpads (special workspaces: dropdown, tmux, AI, music): a short
+-- slide + fade instead of a full-height slide. 20% of the travel moves far
+-- fewer pixels (large blurred windows re-blur every frame of a slide) and
+-- never has the jump-then-crawl of a long front-loaded curve.
+hl.animation({ leaf = "specialWorkspaceIn",  enabled = true, speed = 2.2 * ANIM, bezier = "std",  style = "slidefadevert 20%" })
+hl.animation({ leaf = "specialWorkspaceOut", enabled = true, speed = 1.4 * ANIM, bezier = "exit", style = "slidefadevert 20%" })
 
 -- border_size = 0, so border and borderangle animate nothing. borderangle in
 -- particular is a continuous loop when enabled. Explicitly off.

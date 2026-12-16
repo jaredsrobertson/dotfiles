@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import "globals"
 import "components/bar"
@@ -40,8 +41,8 @@ ShellRoot {
         property bool pMusicDetached: false
     }
 
-    onMenuVisibleChanged:      { if (_initialized) persist.pMenuVisible = menuVisible; monitors.menuActive = menuVisible; monitors.gpuActive = menuVisible && menuPage === "pcinfo" }
-    onMenuPageChanged:         { if (_initialized) persist.pMenuPage = menuPage; monitors.gpuActive = menuVisible && menuPage === "pcinfo" }
+    onMenuVisibleChanged:      { if (_initialized) persist.pMenuVisible = menuVisible; ShellBus.menuOpen = menuVisible; monitors.menuActive = menuVisible; monitors.gpuActive = menuVisible && menuPage === "pcinfo" }
+    onMenuPageChanged:         { if (_initialized) persist.pMenuPage = menuPage; ShellBus.menuPage = menuPage; monitors.gpuActive = menuVisible && menuPage === "pcinfo" }
     onLauncherVisibleChanged:  { if (_initialized) persist.pLauncherVisible = launcherVisible }
     onLauncherQueryChanged:    { if (_initialized) persist.pLauncherQuery = launcherQuery }
     onKeybindsVisibleChanged:  { if (_initialized) persist.pKeybindsVisible = keybindsVisible }
@@ -51,9 +52,10 @@ ShellRoot {
     onMusicDetachedChanged:    { if (_initialized) persist.pMusicDetached = musicDetached }
 
     Component.onCompleted: {
-        menuVisible = persist.pMenuVisible;
         menuPage = persist.pMenuPage;
-        if (menuVisible) menu.currentPage = menuPage;
+        menu.currentPage = menuPage;
+        ShellBus.menuPage = menuPage;
+        menuVisible = persist.pMenuVisible;
         launcherVisible = persist.pLauncherVisible;
         launcherQuery = persist.pLauncherQuery;
         if (launcherVisible && launcherQuery) launcher.prefill(launcherQuery);
@@ -80,27 +82,27 @@ ShellRoot {
             visible: barVisible
         }
     }
-    UnifiedMenu { id: menu; visible: menuVisible }
-    LauncherMenu { id: launcher; visible: launcherVisible }
-    KeybindsOverlay { id: keybindsOverlay; visible: keybindsVisible }
-    ClipboardOverlay { id: clipboardOverlay; visible: clipboardVisible }
-    ThemeOverlay { id: themeOverlay; visible: themesVisible }
-    MusicMenu { id: musicMenu; visible: musicVisible && !musicDetached }
+    UnifiedMenu { id: menu; shown: menuVisible }
+    LauncherMenu { id: launcher; shown: launcherVisible }
+    KeybindsOverlay { shown: keybindsVisible }
+    ClipboardOverlay { shown: clipboardVisible }
+    ThemeOverlay { shown: themesVisible }
+    MusicMenu { shown: musicVisible && !musicDetached }
     LazyLoader {
         active: musicDetached
         MusicWindow {}
     }
-    Osd { id: osdPopup }
+    Osd { suppressed: menuVisible }
     NotificationPopups {}
 
     // =========================================================================
-    // System Monitors (extracted — all Process/Timer monitoring)
+    // System Monitors (all Process/Timer monitoring)
     // =========================================================================
 
     SystemMonitors { id: monitors }
 
     // =========================================================================
-    // Persistent State — bar position + home dir
+    // Persistent State — bar position
     // =========================================================================
 
     // Read once at startup (before the first frame), written on flip.
@@ -114,6 +116,26 @@ ShellRoot {
     }
 
     Process { id: themeProcess }
+
+    // =========================================================================
+    // Keybinds: Hyprland global shortcuts (hypr/keybinds.lua binds
+    // hl.dsp.global("shell:<name>")). In-process: no `quickshell ipc` client
+    // started per key press.
+    // =========================================================================
+
+    component Shortcut: GlobalShortcut { appid: "shell" }
+
+    Shortcut { name: "launcher";         onPressed: ipc.toggleLauncher() }
+    Shortcut { name: "launcherCommands"; onPressed: ipc.openLauncherCommands() }
+    Shortcut { name: "menu";             onPressed: ipc.toggleMenu() }
+    Shortcut { name: "clipboard";        onPressed: ipc.toggleClipboard() }
+    Shortcut { name: "keybinds";         onPressed: ipc.toggleKeybinds() }
+    Shortcut { name: "themes";           onPressed: ipc.toggleThemes() }
+    Shortcut { name: "music";            onPressed: ipc.toggleMusic() }
+    Shortcut { name: "barPosition";      onPressed: ipc.toggleBarPosition() }
+    Shortcut { name: "mediaToggle";      onPressed: Music.toggle() }
+    Shortcut { name: "mediaNext";        onPressed: Music.next() }
+    Shortcut { name: "mediaPrev";        onPressed: Music.prev() }
 
     // =========================================================================
     // In-process calls from components (see globals/ShellBus.qml). Deferred one
@@ -132,7 +154,7 @@ ShellRoot {
     }
 
     // =========================================================================
-    // IPC Handler
+    // IPC Handler (scripts: theme-switch; `quickshell ipc call shell <fn>`)
     // =========================================================================
 
     IpcHandler {
@@ -149,15 +171,14 @@ ShellRoot {
         function cycleTheme(): void { themeProcess.command = [Config.homeDir + "/.local/bin/theme-switch", "next"]; themeProcess.running = true; }
         function switchTheme(themeId: string): void { themeProcess.command = [Config.homeDir + "/.local/bin/theme-switch", themeId]; themeProcess.running = true; }
 
+        // Same page while open = close; other page = morph in place.
         function openMenu(page: string): void {
-            if (menuVisible && menu.currentPage === page) menuVisible = false;
-            else if (menuVisible) { menu.setPage(page); menuPage = page; }
-            else {
-                menu.currentPage = page;
-                menuPage = page;
-                if (page === "tray") menu.resetTrayPage();
-                menuVisible = true;
-            }
+            if (menuVisible && menu.currentPage === page) { menuVisible = false; return; }
+            menuPage = page;
+            if (menuVisible) { menu.setPage(page); return; }
+            menu.currentPage = page;
+            if (page === "tray") menu.resetTrayPage();
+            menuVisible = true;
         }
         function closeMenu(): void { menuVisible = false; }
         function toggleMenu(): void {
@@ -165,14 +186,11 @@ ShellRoot {
             else { menu.currentPage = "all"; menuPage = "all"; menuVisible = true; }
         }
 
-        // Open the unified menu's tray page directly to a specific SNI item's
-        // menu (used by the bar-pinned Arch-Update icon).
+        // Open the menu's tray page straight to one SNI item's menu (used by
+        // the bar-pinned update icon).
         function openTrayItem(itemId: string): void {
             menuPage = "tray";
-            if (!menuVisible) {
-                menu.currentPage = "tray";
-                menuVisible = true;
-            }
+            if (!menuVisible) { menu.currentPage = "tray"; menuVisible = true; }
             menu.openTrayItemMenu(itemId);
         }
 
@@ -193,7 +211,7 @@ ShellRoot {
         function toggleMusic(): void {
             // Detached: the window stays where it is; SUPER+M brings focus to it.
             if (musicDetached)
-                Quickshell.execDetached(["hyprctl", "dispatch", "focuswindow", "title:^(Music - Quickshell)$"]);
+                Hyprland.dispatch("hl.dsp.focus({ window = \"title:^(Music - Quickshell)$\" })");
             else musicVisible = !musicVisible;
         }
         function closeMusic(): void      { musicVisible = false; }
@@ -201,15 +219,9 @@ ShellRoot {
         function attachMusic(): void     { musicDetached = false; musicVisible = true; }
         function musicWindowClosed(): void { musicDetached = false; }
 
-        // Media keys (keybinds.lua) and other callers: the music daemon routes
-        // to whichever player is active (YouTube/mpv, Spotify here or elsewhere).
         function mediaToggle(): void  { Music.toggle() }
         function mediaNext(): void    { Music.next() }
         function mediaPrev(): void    { Music.prev() }
-
-        function setOsdVolume(vol: int, isMuted: bool): void { osdPopup.showVolume(vol, isMuted) }
-        function setOsdBrightness(bright: int): void { SystemState.brightness = bright; osdPopup.showBrightness(bright); }
-        function toggleOsdCapsLock(): void { osdPopup.toggleCapsLock() }
 
         function refreshBrightness(): void   { monitors.refreshBrightness() }
         function refreshPowerProfile(): void { monitors.refreshPowerProfile() }

@@ -1,185 +1,207 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import "../../globals"
 import "../controls"
 
+// Control-center menu: one right-aligned panel under the bar whose pages
+// (tray, volume, pcinfo, wifi, battery, calendar, all) morph into each other.
+//
+// Window: a fixed column on the right edge; input mask = the panel, so the
+// rest of the screen (and the bar) stays live. Click-outside dismissal is a
+// Hyprland focus grab that includes the bar windows: clicking another bar
+// icon switches page in place instead of closing.
+//
+// Pages: the current one loads synchronously on open; the others preload
+// asynchronously once the open animation has settled, and all stay alive
+// until the menu closes, so switching never instantiates. Polling inside a
+// page is gated on its `pageActive` (current + shown).
+//
+// Switch: outgoing and incoming page crossfade and slide (direction = page
+// order, same as Left/Right) while the panel height eases to the new page.
+// Inside a page, height follows content directly (Collapsible animates).
 PanelWindow {
     id: root
 
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    exclusionMode: ExclusionMode.Ignore
-    color: "transparent"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-
+    property bool shown: false
     property string currentPage: "all"
-    property string requestedPage: ""
 
-    // Set by shell IPC (openTrayItem). When the tray page finishes loading,
-    // its menu is opened straight to this item, then the id is cleared.
+    // Set by shell IPC (openTrayItem): consumed when the tray page is ready.
     property string pendingItemId: ""
 
-    // Battery page is dropped from the nav order on machines with no battery
-    // (desktop). Left/Right arrow nav and getPageSource both key off this, so a
-    // missing battery page is simply unreachable rather than blank.
+    // Battery page is dropped on machines with no battery (desktop).
     readonly property var pageOrder: SystemState.hasBattery
         ? ["tray", "volume", "pcinfo", "wifi", "battery", "calendar", "all"]
         : ["tray", "volume", "pcinfo", "wifi", "calendar", "all"]
+    readonly property int currentIndex: pageOrder.indexOf(currentPage)
 
-    property real contentHeight: pageLoader.item ? pageLoader.item.height + 2 * Config.menuPadding : 100
+    readonly property var pageSources: ({
+        "tray": "pages/TrayPage.qml", "volume": "pages/VolumePage.qml",
+        "pcinfo": "pages/PcInfoPage.qml", "wifi": "pages/WifiPage.qml",
+        "battery": "pages/BatteryPage.qml", "calendar": "pages/CalendarPage.qml",
+        "all": "pages/AllPage.qml"
+    })
+
+    // settled: open animation done (preload + height easing enabled)
+    property bool settled: false
+    // switching: a page switch is animating (panel height eases)
+    property bool switching: false
 
     function setPage(page) {
-        if (root.currentPage === page) return;
-        root.requestedPage = page;
-        fadeAnim.start();
+        if (currentPage === page || pageOrder.indexOf(page) < 0) return;
+        switching = true;
+        switchTimer.restart();
+        currentPage = page;
+        flick.contentY = 0;
     }
 
     // Open the tray page directly to a specific SNI item's menu (by id).
     function openTrayItemMenu(itemId) {
-        root.pendingItemId = itemId;
-        if (root.currentPage === "tray") {
-            // Already on the tray page — drive it directly.
-            if (pageLoader.item && pageLoader.item.showMenuById) {
-                pageLoader.item.showMenuById(itemId);
-                root.pendingItemId = "";
-            }
-        } else {
-            root.currentPage = "tray";   // onLoaded will consume pendingItemId
-        }
+        pendingItemId = itemId;
+        setPage("tray");
+        let tray = pageItem("tray");
+        if (tray) { tray.showMenuById(itemId); pendingItemId = ""; }
     }
 
-    // Reset the tray page back to its icon grid (used when the chevron opens
-    // the tray page, so it never reappears mid-menu from a prior bar-icon use).
+    // Tray page back to its icon grid (the chevron opens the grid, never a
+    // menu left over from the bar-pinned update icon).
     function resetTrayPage() {
-        if (pendingItemId === "" && pageLoader.item && pageLoader.item.backToList)
-            pageLoader.item.backToList();
+        let tray = pageItem("tray");
+        if (pendingItemId === "" && tray) tray.backToList();
     }
 
-    onVisibleChanged: {
-        if (visible) {
-            // If we somehow land on the battery page without a battery, fall back
+    function pageItem(page) {
+        for (let i = 0; i < pages.count; i++) {
+            let l = pages.itemAt(i);
+            if (l && l.page === page && l.status === Loader.Ready) return l.item;
+        }
+        return null;
+    }
+
+    onShownChanged: {
+        if (shown) {
             if (currentPage === "battery" && !SystemState.hasBattery) currentPage = "all";
             ShellBus.call("refreshAll", "");
-            backdrop.forceActiveFocus();
+            keys.forceActiveFocus();
+            settleTimer.restart();
+        } else {
+            settled = false;
+            settleTimer.stop();
         }
     }
 
-    onCurrentPageChanged: {
-        pageLoader.source = getPageSource(currentPage);
+    Timer { id: settleTimer; interval: Config.animEnter; onTriggered: root.settled = true }
+    Timer { id: switchTimer; interval: Config.animNormal; onTriggered: root.switching = false }
+
+    // --- Window -----------------------------------------------------------
+    anchors { top: true; bottom: true; right: true }
+    margins {
+        top: Config.barTop ? Config.belowBar : Config.edge
+        bottom: Config.barTop ? Config.edge : Config.belowBar
+        right: Config.edge
+    }
+    implicitWidth: Config.menuWidth
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+    visible: panel.present
+    mask: Region { item: panel }
+    WlrLayershell.namespace: "qs-menu"
+    WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+    HyprlandFocusGrab {
+        active: root.shown && root.visible
+        windows: [root].concat(ShellBus.bars)
+        onCleared: if (root.shown) ShellBus.call("closeMenu", "")
     }
 
-    function getPageSource(page) {
-        switch (page) {
-            case "volume":   return "pages/VolumePage.qml";
-            case "pcinfo":   return "pages/PcInfoPage.qml";
-            case "wifi":     return "pages/WifiPage.qml";
-            case "battery":  return "pages/BatteryPage.qml";
-            case "calendar": return "pages/CalendarPage.qml";
-            case "tray":     return "pages/TrayPage.qml";
-            default:         return "pages/AllPage.qml";
-        }
-    }
-
-    MouseArea {
-        id: backdrop
-        anchors.fill: parent
+    Item {
+        id: keys
         focus: true
-
-        onClicked: ShellBus.call("closeMenu", "")
-
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
                 ShellBus.call("closeMenu", "");
-                event.accepted = true;
             } else if (event.key === Qt.Key_Left) {
-                let idx = root.pageOrder.indexOf(root.currentPage);
-                if (idx > 0) root.setPage(root.pageOrder[idx - 1]);
-                event.accepted = true;
+                if (root.currentIndex > 0) ShellBus.call("openMenu", root.pageOrder[root.currentIndex - 1]);
             } else if (event.key === Qt.Key_Right) {
-                let idx = root.pageOrder.indexOf(root.currentPage);
-                if (idx < root.pageOrder.length - 1) root.setPage(root.pageOrder[idx + 1]);
-                event.accepted = true;
-            }
+                if (root.currentIndex < root.pageOrder.length - 1) ShellBus.call("openMenu", root.pageOrder[root.currentIndex + 1]);
+            } else return;
+            event.accepted = true;
         }
     }
 
-    Rectangle {
-        id: menuRect
-        width: Config.menuWidth
-        anchors.right: parent.right
-        anchors.rightMargin: 5
-        anchors.top: Config.barPosition === "top" ? parent.top : undefined
-        anchors.bottom: Config.barPosition === "bottom" ? parent.bottom : undefined
-        anchors.topMargin: Config.barPosition === "top" ? Config.barHeight + Config.barMargin + 4 : 0
-        anchors.bottomMargin: Config.barPosition === "bottom" ? Config.barHeight + Config.barMargin + 4 : 0
-        height: Math.min(root.contentHeight, parent.height - Config.barHeight - Config.barMargin * 2 - 8)
-        color: Theme.bgAlpha(Config.menuOpacity)
-        border.color: Theme.fgAlpha(Config.alphaBorder)
-        border.width: 1
-        radius: Config.radiusPanel
-        clip: true
+    // --- Panel ------------------------------------------------------------
+    ShellPanel {
+        id: panel
+        shown: root.shown
+        fromY: Config.barTop ? -Config.gapItem : Config.gapItem
+        transformOrigin: Config.barTop ? Item.TopRight : Item.BottomRight
 
-        Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: function(mouse) { /* absorb */ }
+        readonly property Item page: {
+            if (pages.count === 0) return null;      // dependency: re-run once delegates exist
+            let l = pages.itemAt(root.currentIndex);
+            return l && l.item ? l.item : null;
         }
+        readonly property real contentHeight: page ? page.height : 0
+
+        width: parent.width
+        height: Math.min(contentHeight + 2 * Config.menuPadding, parent.height)
+        anchors.top: Config.barTop ? parent.top : undefined
+        anchors.bottom: Config.barTop ? undefined : parent.bottom
+        Behavior on height { enabled: root.settled && root.switching; Anim {} }
 
         Flickable {
             id: flick
             SmoothScroll { flickable: flick }
-            anchors.fill: parent; anchors.margins: Config.menuPadding
-            contentHeight: pageLoader.item ? pageLoader.item.height : 0
-            clip: true
+            anchors.fill: parent
+            anchors.margins: Config.menuPadding
+            contentHeight: panel.contentHeight
             boundsBehavior: Flickable.StopAtBounds
+            clip: true
 
-            Loader {
-                id: pageLoader
-                width: parent.width
-                asynchronous: false
-                // Unload the page while the menu is hidden: page-level polls
-                // (wifi scan 10s, bluetooth 5s) otherwise run forever in the
-                // background after the menu closes on that page.
-                active: root.visible
-                source: getPageSource(root.currentPage)
+            Repeater {
+                id: pages
+                model: root.pageOrder
 
-                // When a page finishes loading and a tray item is pending,
-                // drive the freshly-loaded TrayPage straight to that item's menu.
-                onLoaded: {
-                    if (root.pendingItemId !== "" && item && item.showMenuById) {
-                        item.showMenuById(root.pendingItemId);
-                        root.pendingItemId = "";
+                Loader {
+                    id: loader
+                    required property string modelData
+                    required property int index
+                    readonly property string page: modelData
+                    readonly property bool current: index === root.currentIndex
+                    property bool seen: false
+                    onCurrentChanged: if (current) seen = true
+
+                    width: flick.width
+                    active: panel.present && (current || seen || root.settled)
+                    asynchronous: !current
+                    source: root.pageSources[page]
+                    enabled: current
+
+                    opacity: current ? 1 : 0
+                    visible: opacity > 0
+                    x: current ? 0 : (index < root.currentIndex ? -Config.pageShift : Config.pageShift)
+                    Behavior on opacity { enabled: root.settled; Anim {} }
+                    Behavior on x { enabled: root.settled; Anim {} }
+
+                    Binding {
+                        when: loader.item !== null && loader.item.pageActive !== undefined
+                        target: loader.item
+                        property: "pageActive"
+                        value: loader.current && root.shown
+                    }
+
+                    onActiveChanged: if (!active) seen = false
+                    onLoaded: {
+                        if (page === "tray" && root.pendingItemId !== "") {
+                            item.showMenuById(root.pendingItemId);
+                            root.pendingItemId = "";
+                        }
                     }
                 }
             }
         }
 
-        Rectangle {
-            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-            anchors.bottomMargin: 1; anchors.leftMargin: 1; anchors.rightMargin: 1
-            height: 20; radius: Config.radiusPanel
-            visible: flick.contentHeight > flick.height
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 1.0; color: Theme.bgAlpha(Config.menuOpacity) }
-            }
-        }
-    }
-
-    SequentialAnimation {
-        id: fadeAnim
-        NumberAnimation { target: pageLoader; property: "opacity"; to: 0; duration: 80 }
-        ScriptAction { script: {
-            root.currentPage = root.requestedPage;
-        }}
-        NumberAnimation { target: pageLoader; property: "opacity"; to: 1; duration: 80 }
+        ScrollFade { target: flick }
     }
 }

@@ -72,10 +72,10 @@ ListView {
             visible: !res.isTrack
             Rectangle {
                 anchors.fill: parent; radius: Config.radiusControl
-                color: res.selected ? Theme.fgAlpha(Config.alphaTrack)
-                     : (rMa.containsMouse || playMa.containsMouse) ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                color: res.selected ? Theme.hoverBg
+                     : (rMa.containsMouse || playMa.containsMouse) ? Theme.hoverBg : "transparent"
                 border.color: res.selected ? Theme.accentAlpha(0.5) : "transparent"; border.width: 1
-                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
             }
             ClippingRectangle {
                 id: rCover
@@ -83,7 +83,7 @@ ListView {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 34; height: 34
                 radius: res.model.kind === "artist" ? 17 : Config.radiusCard
-                color: Theme.fgAlpha(Config.alphaTrack)
+                color: Theme.cardBg
                 Image {
                     id: rImg; anchors.fill: parent
                     source: res.model.image || ""
@@ -96,7 +96,7 @@ ListView {
                     anchors.centerIn: parent; visible: !rImg.visible
                     text: res.model.kind === "artist" ? "󰠃" : res.model.kind === "album" ? "󰀥" : "󰲸"
                     color: Theme.fgAlpha(Config.alphaMuted)
-                    font.family: Theme.fontFamily; font.pixelSize: 15
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 }
             }
             Column {
@@ -107,7 +107,7 @@ ListView {
                     width: parent.width; elide: Text.ElideRight
                     text: res.model.name
                     color: rMa.containsMouse || res.selected ? Theme.accent : Theme.fg
-                    font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 }
                 Row {
                     width: parent.width; spacing: 6
@@ -115,8 +115,8 @@ ListView {
                         visible: root.showTags && (res.model.tag || "") !== ""
                         width: tagText.implicitWidth + 10; height: 15; radius: Config.radiusSmall
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.fgAlpha(Config.alphaHover)
-                        border.color: Theme.fgAlpha(Config.alphaBorder); border.width: 1
+                        color: Theme.cardBg
+                        border.color: Theme.borderColor; border.width: 1
                         Text {
                             id: tagText; anchors.centerIn: parent
                             text: res.model.tag || ""
@@ -143,13 +143,13 @@ ListView {
                 id: playBtn
                 anchors.right: parent.right; anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                width: 28; height: 28; radius: 14; z: 2
+                width: 28; height: 28; radius: height / 2; z: 2
                 visible: rMa.containsMouse || playMa.containsMouse || res.selected
-                color: playMa.containsMouse ? Theme.accent : Theme.accentAlpha(Config.alphaActiveButton)
+                color: playMa.containsMouse ? Theme.accent : Theme.activeBg
                 Text {
                     anchors.centerIn: parent; text: "󰐊"
                     color: playMa.containsMouse ? Theme.bg : Theme.accent
-                    font.family: Theme.fontFamily; font.pixelSize: 14
+                    font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                 }
                 MouseArea {
                     id: playMa; anchors.fill: parent; hoverEnabled: true

@@ -10,6 +10,9 @@ After=graphical-session.target
 Type=simple
 Environment=QS_NO_RELOAD_POPUP=1
 ExecStartPre=/usr/bin/mkdir -p %h/.local/state/quickshell
+# Brightness OSD channel (brightness.sh up/down writes it; the OSD watches it,
+# and a watch needs the file to exist when QuickShell starts).
+ExecStartPre=/usr/bin/touch %t/quickshell-osd-brightness
 ExecStart=/usr/bin/quickshell
 Restart=on-failure
 RestartSec=2

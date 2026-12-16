@@ -84,39 +84,62 @@ hl.window_rule({
     center = true,
 })
 
--- Scratch terminals (scripts/scratch-term.sh). Matched by kitty --class, so
--- a title change from fish or tmux never breaks them. Placed on their special
--- workspace by the rule, not by a move after launch (a move targets the
--- *active* window and could grab another one).
+-- =============================================================================
+-- Scratchpads — special workspaces toggled straight by the keybind
+-- (hl.dsp.workspace.toggle_special, keybinds.lua). The first toggle creates
+-- the workspace empty; the workspace.created hook below then launches its
+-- app (once), so a toggle never runs a script or polls hyprctl. The rules
+-- keep the windows there (matched by class: kitty --class / Zen remoting
+-- name, so title changes never break them). Not "silent": the window opens
+-- on the shown scratchpad and takes focus.
+-- =============================================================================
+
+local app = require("session").app
+
+local SCRATCHPADS = {
+    dropdown = { class = "dropdown",   cmd = "kitty --class dropdown" },
+    tmux     = { class = "tmux",       cmd = "kitty --class tmux tmux new -As scratch" },
+    ai       = { class = "ai-browser", cmd = "env MOZ_APP_REMOTINGNAME=ai-browser zen-browser -P AI https://claude.ai" },
+}
+
 hl.window_rule({
     name      = "dropdown-term",
     match     = { class = "^(dropdown)$" },
-    workspace = "special:dropdown silent",
+    workspace = "special:dropdown",
     float     = true,
     size      = { 1800, 700 },
     center    = true,
-    animation = "slidevert",
 })
 
 hl.window_rule({
     name      = "tmux-term",
     match     = { class = "^(tmux)$" },
-    workspace = "special:tmux silent",
+    workspace = "special:tmux",
     float     = true,
     size      = { 1900, 1170 },
     center    = true,
 })
 
--- AI browser panel — lives on its own special workspace
--- "silent" is still a space-separated token inside the workspace string; it is
--- parsed at window-map time, independent of config format.
 hl.window_rule({
     name      = "ai-browser",
     match     = { class = "^(ai-browser)$" },
-    workspace = "special:ai silent",
+    workspace = "special:ai",
     float     = true,
     size      = { 1900, 1170 },
+    center    = true,
 })
+
+-- workspace.created fires after setup (0.57); the window check keeps a
+-- workspace created by a window moving onto it from launching a second app.
+hl.on("workspace.created", function(ws)
+    local name = ws and ws.name or ""
+    local pad = SCRATCHPADS[name:match("^special:(.+)$") or ""]
+    if not pad then return end
+    for _, w in ipairs(hl.get_windows()) do
+        if w.class == pad.class then return end
+    end
+    hl.exec_cmd(app(pad.cmd))
+end)
 
 -- Music panel as a real window (window button in the panel): starts floating
 -- at the overlay's size; tile it or move it to any workspace like any window.
@@ -142,4 +165,16 @@ hl.window_rule({
     float  = true,
     size   = { 1000, 600 },
     center = true,
+})
+
+-- =============================================================================
+-- Layer rules — QuickShell surfaces animate themselves (components/controls/
+-- ShellPanel.qml); Hyprland's layer animation would play on top of it.
+-- Namespaces: qs-bar, qs-menu, qs-overlay, qs-osd, qs-notif.
+-- =============================================================================
+
+hl.layer_rule({
+    name    = "quickshell-no-anim",
+    match   = { namespace = "^qs-" },
+    no_anim = true,
 })

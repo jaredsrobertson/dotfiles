@@ -6,16 +6,23 @@ import "../../globals"
 PanelWindow {
     id: root
 
+    WlrLayershell.namespace: "qs-bar"
+
+    // Registered so the menu's focus grab lets bar clicks through (switch
+    // pages instead of closing).
+    Component.onCompleted: ShellBus.registerBar(root)
+    Component.onDestruction: ShellBus.unregisterBar(root)
+
     anchors {
-        top: Config.barPosition === "top"
-        bottom: Config.barPosition === "bottom"
+        top: Config.barTop
+        bottom: !Config.barTop
         left: true
         right: true
     }
 
     margins {
-        top: Config.barPosition === "top" ? Config.barMargin : 0
-        bottom: Config.barPosition === "bottom" ? Config.barMargin : 0
+        top: Config.barTop ? Config.barMargin : 0
+        bottom: Config.barTop ? 0 : Config.barMargin
         left: Config.barMargin
         right: Config.barMargin
     }
@@ -34,7 +41,7 @@ PanelWindow {
     Media {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: 8
+        anchors.leftMargin: Config.gapTight
     }
 
     // CENTER: Workspaces
@@ -47,10 +54,8 @@ PanelWindow {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         height: parent.height
-        spacing: 4
-        rightPadding: 8
-
-
+        spacing: 0
+        rightPadding: Config.gapTight
 
         Tray {
             anchors.verticalCenter: parent.verticalCenter

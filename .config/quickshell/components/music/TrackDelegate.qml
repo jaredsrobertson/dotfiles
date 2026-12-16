@@ -1,5 +1,6 @@
 import QtQuick
 import "../../globals"
+import "../controls"
 
 // Track row for every music list: cover, title, artist, meta, queue button.
 //   TrackDelegate { trackName: model.name; trackUri: model.uri; image: model.image ... }
@@ -23,12 +24,12 @@ Item {
 
     Rectangle {
         anchors.fill: parent; radius: Config.radiusControl
-        color: root.isCurrent ? Theme.accentAlpha(Config.alphaActiveButton)
-             : root.selected ? Theme.fgAlpha(Config.alphaTrack)
-             : root.isHovered ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+        color: root.isCurrent ? Theme.activeBg
+             : root.selected ? Theme.hoverBg
+             : root.isHovered ? Theme.hoverBg : "transparent"
         border.color: root.selected ? Theme.accentAlpha(0.5) : "transparent"
         border.width: 1
-        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
     }
 
     // --- Cover ---
@@ -37,7 +38,7 @@ Item {
         anchors.left: parent.left; anchors.leftMargin: 6
         anchors.verticalCenter: parent.verticalCenter
         width: 34; height: 34; radius: Config.radiusCard; clip: true
-        color: Theme.fgAlpha(Config.alphaTrack)
+        color: Theme.cardBg
 
         Image {
             id: coverImg
@@ -52,7 +53,7 @@ Item {
             anchors.centerIn: parent; visible: !coverImg.visible
             text: root.youtube ? "󰗃" : "󰎈"
             color: root.youtube ? Theme.red : Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: 15
+            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
         }
         // Playing marker over the cover
         Rectangle {
@@ -61,7 +62,7 @@ Item {
             Text {
                 anchors.centerIn: parent
                 text: SystemState.mediaState === "playing" ? "󰐊" : "󰏤"
-                color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 16
+                color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: Config.iconMd
             }
         }
     }
@@ -75,7 +76,7 @@ Item {
             width: parent.width; elide: Text.ElideRight
             text: root.trackName
             color: root.isCurrent ? Theme.accent : Theme.fg
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
             font.weight: root.isCurrent ? Font.DemiBold : Font.Normal
         }
         Row {
@@ -85,7 +86,7 @@ Item {
                 visible: root.youtube
                 width: 20; height: 13; radius: Config.radiusSmall; color: Theme.red; opacity: 0.85
                 anchors.verticalCenter: parent.verticalCenter
-                Text { anchors.centerIn: parent; text: "YT"; color: "#ffffff"; font.family: Theme.fontFamily; font.pixelSize: 8; font.weight: Font.Bold }
+                Text { anchors.centerIn: parent; text: "YT"; color: "#ffffff"; font.family: Theme.fontFamily; font.pixelSize: Config.textBadge; font.weight: Font.Bold }
             }
             Text {
                 width: parent.width - (root.youtube ? 25 : 0); elide: Text.ElideRight
@@ -120,13 +121,13 @@ Item {
         visible: root.canQueue && (root.isHovered || root.selected)
 
         Rectangle {
-            anchors.fill: parent; radius: 14
-            color: addMa.containsMouse ? Theme.accentAlpha(Config.alphaActiveButton) : "transparent"
+            anchors.fill: parent; radius: width / 2
+            color: addMa.containsMouse ? Theme.activeBg : "transparent"
         }
         Text {
             anchors.centerIn: parent; text: "󰐕"
             color: addMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
-            font.family: Theme.fontFamily; font.pixelSize: 15
+            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
         }
         MouseArea {
             id: addMa; anchors.fill: parent; hoverEnabled: true

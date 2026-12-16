@@ -1,23 +1,24 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
 import "../../globals"
 import "../controls"
 
-PanelWindow {
+// App launcher (SUPER+Space), command palette (":" prefix), file search ("/").
+// Drops from the bar, centered.
+ShellOverlay {
     id: root
 
-    anchors { top: true; bottom: true; left: true; right: true }
-    exclusionMode: ExclusionMode.Ignore
-    color: "transparent"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    placement: "bar"
+    animateHeight: true
+    panel.width: Config.menuWidthNarrow
+    panel.height: contentCol.implicitHeight + 2 * Config.menuPadding
+    onDismissed: ShellBus.call("closeLauncher", "")
 
     // --- State ---
     property string query: ""
     // Text the field opens with (":" for the command palette). Set before
-    // showing: the window maps asynchronously, so a prefill done right after
-    // `visible = true` was wiped by onVisibleChanged.
+    // showing; consumed by onShownChanged.
     property string openWith: ""
     property int selectedIndex: 0
 
@@ -31,16 +32,15 @@ PanelWindow {
     // Visibility + Query Handling
     // =========================================================================
 
-    onVisibleChanged: {
-        if (visible) {
+    onShownChanged: {
+        if (shown) {
             let t = openWith;
             openWith = "";
             if (!_appsCached) buildAppCache();
-            searchInput.text = t;
-            searchInput.cursorPosition = t.length;
+            search.setText(t);
             query = t;
             selectedIndex = 0;
-            searchInput.forceActiveFocus();
+            search.focusInput();
             loadHistory.running = true;
             // Explicit: query may equal its previous value (no change signal)
             if (t.startsWith(":")) filterCommands();
@@ -56,9 +56,8 @@ PanelWindow {
     }
 
     function prefill(text) {
-        searchInput.text = text;
+        search.setText(text);
         query = text;
-        searchInput.cursorPosition = text.length;
     }
 
     // =========================================================================
@@ -124,7 +123,7 @@ PanelWindow {
         target: DesktopEntries.applications
         function onValuesChanged() {
             root.buildAppCache();
-            if (root.visible && root.query === "") root.filterApps();
+            if (root.shown && root.query === "") root.filterApps();
         }
     }
 
@@ -280,222 +279,80 @@ PanelWindow {
     }
 
     // =========================================================================
-    // UI — Backdrop
+    // UI
     // =========================================================================
 
-    MouseArea {
-        anchors.fill: parent
-        onClicked: ShellBus.call("closeLauncher", "")
-    }
+    Column {
+        id: contentCol
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Config.menuPadding
+        spacing: Config.gapItem
 
-    // =========================================================================
-    // UI — Panel
-    // =========================================================================
+        SearchField {
+            id: search
+            width: parent.width
+            glyph: root.query.startsWith(":") ? "⏻"
+                 : (root.query.startsWith("/") || root.query.startsWith("~/")) ? "󰉋" : "󰍉"
+            placeholder: "Search apps..."
+            onTextEdited: function(text) { root.query = text }
+            onUpPressed: if (root.selectedIndex > 0) root.selectedIndex--
+            onDownPressed: if (root.selectedIndex < resultsModel.count - 1) root.selectedIndex++
+            onAccepted: root.activateItem(root.selectedIndex)
+            onEscapePressed: ShellBus.call("closeLauncher", "")
+        }
 
-    Rectangle {
-        id: panel
-        width: Config.menuWidthNarrow
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: Config.barPosition === "top" ? parent.top : undefined
-        anchors.bottom: Config.barPosition === "bottom" ? parent.bottom : undefined
-        anchors.topMargin: Config.barPosition === "top" ? Config.barHeight + Config.barMargin + 4 : 0
-        anchors.bottomMargin: Config.barPosition === "bottom" ? Config.barHeight + Config.barMargin + 4 : 0
-        height: contentCol.implicitHeight + 2 * Config.menuPadding
-        color: Theme.bgAlpha(Config.menuOpacity)
-        border.color: Theme.fgAlpha(Config.alphaBorder)
-        border.width: 1
-        radius: Config.radiusPanel
-        clip: true
+        Item {
+            width: parent.width
+            height: Math.min(resultsList.contentHeight, 5 * (Config.rowHeight + 1) + Config.rowHeight / 2)
+            visible: resultsModel.count > 0
 
-        Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+            ListView {
+                id: resultsList
+                SmoothScroll { flickable: resultsList }
+                anchors.fill: parent
+                model: resultsModel
+                spacing: 1
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                currentIndex: root.selectedIndex
+                highlightMoveDuration: 0
 
-        MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
+                onCurrentIndexChanged: {
+                    if (currentIndex >= 0 && currentIndex < count)
+                        positionViewAtIndex(currentIndex, ListView.Contain);
+                }
 
-        Column {
-            id: contentCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: Config.menuPadding
-            spacing: Config.gapItem
-
-            // =============================================================
-            // Search Input
-            // =============================================================
-
-            Rectangle {
-                width: parent.width; height: Config.inputHeight; radius: Config.radiusControl
-                color: Theme.fgAlpha(Config.alphaHover)
-                border.color: searchInput.activeFocus ? Theme.accent : Theme.fgAlpha(Config.alphaBorder)
-                border.width: searchInput.activeFocus ? 2 : 1
-                Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-
-                Row {
-                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                    spacing: 6
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        font.family: Theme.fontFamily; font.pixelSize: 14
-                        color: Theme.fgAlpha(Config.alphaMeta)
-                        text: {
-                            if (root.query.startsWith(":")) return "⏻";
-                            if (root.query.startsWith("/") || root.query.startsWith("~/")) return "󰉋";
-                            return "󰍉";
-                        }
-                    }
-
-                    TextInput {
-                        id: searchInput
-                        width: parent.width - 28
-                        anchors.verticalCenter: parent.verticalCenter
-                        font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                        color: Theme.fg
-                        selectionColor: Theme.accent
-                        selectedTextColor: Theme.bg
-                        clip: true
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: !searchInput.text
-                            color: Theme.fgAlpha(Config.alphaMuted)
-                            font: searchInput.font
-                            text: "Search apps..."
-                        }
-
-                        onTextChanged: root.query = text
-
-                        Keys.onUpPressed: function(event) {
-                            if (root.selectedIndex > 0) root.selectedIndex--;
-                            event.accepted = true;
-                        }
-                        Keys.onDownPressed: function(event) {
-                            if (root.selectedIndex < resultsModel.count - 1) root.selectedIndex++;
-                            event.accepted = true;
-                        }
-                        Keys.onReturnPressed: function(event) { root.activateItem(root.selectedIndex); event.accepted = true; }
-                        Keys.onEnterPressed: function(event) { root.activateItem(root.selectedIndex); event.accepted = true; }
-                        Keys.onEscapePressed: function(event) { ShellBus.call("closeLauncher", ""); event.accepted = true; }
-                    }
+                delegate: ListRow {
+                    required property int index
+                    required property var model
+                    width: ListView.view.width
+                    glyph: model.glyph || ""
+                    label: model.label
+                    sublabel: model.sublabel || ""
+                    current: index === root.selectedIndex
+                    onClicked: root.activateItem(index)
+                    onHoveredChanged: if (hovered) root.selectedIndex = index
                 }
             }
 
-            // =============================================================
-            // Results List
-            // =============================================================
+            ScrollFade { target: resultsList }
+        }
 
-            Item {
-                width: parent.width
-                height: Math.min(resultsList.contentHeight, 200)
-                visible: resultsModel.count > 0
+        Label {
+            visible: resultsModel.count === 0 && root.query !== ""
+            text: (root.query.startsWith("/") || root.query.startsWith("~/")) ? "Searching..." : "No results"
+            color: Theme.fgAlpha(Config.alphaMuted)
+        }
 
-                ListView {
-                    id: resultsList
-                    SmoothScroll { flickable: resultsList }
-                    anchors.fill: parent
-                    model: resultsModel
-                    spacing: 1
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    currentIndex: root.selectedIndex
-
-                    onCurrentIndexChanged: {
-                        if (currentIndex >= 0 && currentIndex < count)
-                            positionViewAtIndex(currentIndex, ListView.Contain);
-                    }
-
-                    delegate: Item {
-                        id: delegateItem
-                        width: ListView.view.width
-                        height: (model.sublabel || "") !== "" ? 48 : 36
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Config.radiusControl
-                            color: index === root.selectedIndex
-                                ? Theme.accentAlpha(Config.alphaActiveButton)
-                                : (delegateMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
-                            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-
-                            // Glyph
-                            Text {
-                                visible: (model.glyph || "") !== ""
-                                text: model.glyph || ""
-                                font.family: Theme.fontFamily; font.pixelSize: 14
-                                color: index === root.selectedIndex ? Theme.accent : Theme.fgAlpha(Config.alphaSecondary)
-                                anchors.left: parent.left; anchors.leftMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-
-                            // Label
-                            Text {
-                                id: mainLabel
-                                text: model.label
-                                color: index === root.selectedIndex ? Theme.accent : Theme.fg
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Config.menuTextSize
-                                font.weight: index === root.selectedIndex ? Font.DemiBold : Font.Normal
-                                elide: Text.ElideRight
-                                anchors.left: parent.left
-                                anchors.leftMargin: (model.glyph || "") !== "" ? 30 : 10
-                                anchors.right: parent.right; anchors.rightMargin: 10
-                                anchors.verticalCenter: (model.sublabel || "") !== "" ? undefined : parent.verticalCenter
-                                anchors.top: (model.sublabel || "") !== "" ? parent.top : undefined
-                                anchors.topMargin: (model.sublabel || "") !== "" ? 6 : 0
-                            }
-
-                            // Sublabel
-                            Text {
-                                visible: (model.sublabel || "") !== ""
-                                text: model.sublabel || ""
-                                color: Theme.fgAlpha(Config.alphaMeta)
-                                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
-                                elide: Text.ElideMiddle
-                                anchors.left: parent.left
-                                anchors.leftMargin: (model.glyph || "") !== "" ? 30 : 10
-                                anchors.right: parent.right; anchors.rightMargin: 10
-                                anchors.bottom: parent.bottom; anchors.bottomMargin: 6
-                            }
-
-                            MouseArea {
-                                id: delegateMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.activateItem(index)
-                                onPositionChanged: root.selectedIndex = index
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    anchors.bottom: parent.bottom; width: parent.width; height: 20; radius: Config.radiusPanel
-                    visible: resultsList.contentHeight > resultsList.height
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: "transparent" }
-                        GradientStop { position: 1.0; color: Theme.bgAlpha(Config.menuOpacity) }
-                    }
-                }
-            }
-
-            // Empty state
-            Text {
-                visible: resultsModel.count === 0 && root.query !== ""
-                text: (root.query.startsWith("/") || root.query.startsWith("~/")) ? "Searching..." : "No results"
-                color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-            }
-
-            // Footer — same style as the overlay PanelFooter (this panel is
-            // a Column, so it is placed in flow rather than anchored)
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                topPadding: Config.gapItem
-                text: ": commands  ·  / files  ·  Esc close"
-                color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
-            }
+        // Footer — same style as the overlay PanelFooter (in flow here)
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            topPadding: Config.gapTight
+            text: ": commands  ·  / files  ·  Esc close"
+            size: Config.textMeta
+            color: Theme.fgAlpha(Config.alphaMuted)
         }
     }
 

@@ -39,13 +39,19 @@ Singleton {
     property color cyan:        "#7dcfff"
     property color orange:      "#ff9e64"
 
-    // Typography
     readonly property string fontFamily: "JetBrainsMono Nerd Font"
-    readonly property int fontSize: 13
-    readonly property int fontSizeSmall: 11
-    readonly property int fontSizeIcon: 16
 
-    // Helpers — semi-transparent variants
+    // Surface roles — solid, from the theme's own surface colors. Components
+    // use these, never raw surfaces or bg alpha.
+    readonly property color panelBg: bg                        // panels, overlays, popups
+    readonly property color cardBg: surface1                   // cards, chips, inputs
+    readonly property color hoverBg: surface2                  // hovered row / control
+    readonly property color activeBg: accentAlpha(Config.alphaActive)   // selected / on
+    readonly property color borderColor: fgAlpha(Config.alphaBorder)
+    readonly property color separatorColor: fgAlpha(Config.alphaSeparator)
+    readonly property color trackColor: fgAlpha(Config.alphaTrack)
+
+    // Helpers — semi-transparent variants (text, strokes, scrims over images)
     function fgAlpha(a) { return Qt.rgba(fg.r, fg.g, fg.b, a) }
     function bgAlpha(a) { return Qt.rgba(bg.r, bg.g, bg.b, a) }
     function accentAlpha(a) { return Qt.rgba(accent.r, accent.g, accent.b, a) }

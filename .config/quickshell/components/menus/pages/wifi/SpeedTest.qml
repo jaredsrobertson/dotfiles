@@ -2,11 +2,14 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../../../globals"
+import "../../../controls"
+
+// Cloudflare speed test (ping + 10 MB down + 2 MB up) on demand.
 
 Column {
     id: root
-    width: parent ? parent.width : 100
-    spacing: 4
+    width: parent ? parent.width : 0
+    spacing: Config.gapTight
 
     property bool speedTesting: false
     property string speedDown: ""
@@ -26,133 +29,60 @@ Column {
         speedTestProcess.running = true
     }
 
-    // Results row
+    // Results
     Row {
         width: parent.width
-        spacing: 0
         visible: root.speedDown !== "" && !root.speedTesting
-
-        Row {
-            width: parent.width / 2
-            spacing: 6
-
-            Text {
-                text: "󰁅"
-                color: Theme.green
-                font.family: Theme.fontFamily
-                font.pixelSize: 14
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: root.speedDown + " Mbps"
-                color: Theme.fg
-                font.family: Theme.fontFamily
-                font.pixelSize: Config.menuTextSize
-                font.weight: Font.DemiBold
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
-
-        Row {
-            width: parent.width / 2
-            spacing: 6
-
-            Text {
-                text: "󰁝"
-                color: Theme.accent
-                font.family: Theme.fontFamily
-                font.pixelSize: 14
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: root.speedUp + " Mbps"
-                color: Theme.fg
-                font.family: Theme.fontFamily
-                font.pixelSize: Config.menuTextSize
-                font.weight: Font.DemiBold
-                anchors.verticalCenter: parent.verticalCenter
+        Repeater {
+            model: [
+                { glyph: "󰁅", color: Theme.green,  value: root.speedDown },
+                { glyph: "󰁝", color: Theme.accent, value: root.speedUp }
+            ]
+            Row {
+                required property var modelData
+                width: root.width / 2; spacing: Config.gapItem
+                Glyph { text: modelData.glyph; color: modelData.color; size: Config.iconSm; anchors.verticalCenter: parent.verticalCenter }
+                Label { text: modelData.value + " Mbps"; bold: true; anchors.verticalCenter: parent.verticalCenter }
             }
         }
     }
 
     // Ping + retest
     Item {
-        width: parent.width
-        height: 22
+        width: parent.width; height: Config.controlSm
         visible: root.speedDown !== "" && !root.speedTesting
 
-        Text {
+        Label {
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
             text: root.speedPing + " ms ping"
+            size: Config.textSmall
             color: Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily
-            font.pixelSize: Config.textSmall
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
         }
-
-        Text {
+        Label {
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             text: "↻ Retest"
+            size: Config.textSmall
             color: retestMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily
-            font.pixelSize: Config.textSmall
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
             MouseArea {
                 id: retestMa
-                anchors.fill: parent
-                anchors.margins: -4
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                anchors.fill: parent; anchors.margins: -Config.gapTight
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: root.runSpeedTest()
             }
         }
     }
 
-    // Run button
-    Rectangle {
+    // Run / testing / error
+    ActionButton {
         width: parent.width
-        height: 30
-        radius: Config.radiusControl
-        visible: (root.speedDown === "" && !root.speedTesting) || root.speedError
-        color: runTestMa.containsMouse ? Theme.accentAlpha(Config.alphaActiveButton) : Theme.fgAlpha(Config.alphaHover)
-        border.color: runTestMa.containsMouse ? Theme.accent : "transparent"
-        border.width: 1
-        Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-
-        Text {
-            anchors.centerIn: parent
-            text: root.speedError ? root.speedErrorMsg : "󰓅  Run Speed Test"
-            color: root.speedError ? Theme.red : (runTestMa.containsMouse ? Theme.accent : Theme.fg)
-            font.family: Theme.fontFamily
-            font.pixelSize: Config.menuTextSize
-        }
-
-        MouseArea {
-            id: runTestMa
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.runSpeedTest()
-        }
-    }
-
-    // Testing indicator
-    Rectangle {
-        width: parent.width
-        height: 30
-        radius: Config.radiusControl
-        visible: root.speedTesting
-        color: Theme.fgAlpha(Config.alphaHover)
-
-        Text {
-            anchors.centerIn: parent
-            text: "󰓅  Testing..."
-            color: Theme.accent
-            font.family: Theme.fontFamily
-            font.pixelSize: Config.menuTextSize
-        }
+        visible: root.speedTesting || root.speedError || root.speedDown === ""
+        glyph: "󰓅"
+        text: root.speedTesting ? "Testing..." : (root.speedError ? root.speedErrorMsg : "Run Speed Test")
+        active: root.speedTesting
+        busy: root.speedTesting
+        danger: root.speedError && !root.speedTesting
+        onClicked: root.runSpeedTest()
     }
 
     // Speed test process

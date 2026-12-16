@@ -3,7 +3,7 @@ import "../../globals"
 
 // Small label that appears next to a control after a short hover, without
 // moving anything (it floats above the layout).
-//   Tooltip { text: "Focus"; shown: ma.containsMouse; side: "below"; align: "left" }
+//   Tooltip { text: "Focus"; shown: ma.containsMouse; side: "below"; align: "start" }
 Rectangle {
     id: root
 
@@ -14,20 +14,20 @@ Rectangle {
     property int delay: 400
 
     z: 1000
-    width: label.implicitWidth + 14
-    height: 22
+    width: label.implicitWidth + 2 * Config.gapItem
+    height: Config.controlSm
     radius: Config.radiusSmall
-    color: Theme.bgAlpha(1.0)
-    border.color: Theme.fgAlpha(Config.alphaBorder); border.width: 1
+    color: Theme.panelBg
+    border.color: Theme.borderColor; border.width: 1
     visible: opacity > 0
     opacity: _on ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: Config.animFast } }
+    Behavior on opacity { Anim { duration: Config.animFast } }
 
     property bool _on: false
     onShownChanged: { if (shown) showTimer.restart(); else { showTimer.stop(); _on = false; } }
     Timer { id: showTimer; interval: root.delay; onTriggered: root._on = root.text !== "" }
 
-    readonly property real gap: 6
+    readonly property real gap: Config.gapTight
     x: {
         if (!parent) return 0;
         if (side === "right") return parent.width + gap;
@@ -45,11 +45,10 @@ Rectangle {
         return (parent.height - height) / 2;
     }
 
-    Text {
+    Label {
         id: label
         anchors.centerIn: parent
         text: root.text
-        color: Theme.fg
-        font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
+        size: Config.textMeta
     }
 }

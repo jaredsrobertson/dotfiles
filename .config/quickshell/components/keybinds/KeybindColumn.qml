@@ -1,34 +1,34 @@
 import QtQuick
 import "../../globals"
+import "../controls"
 
-// One column of the keybinds overlay. Renders section headers + keybind rows
-// from an array of {kind, action, combo}. KeybindsOverlay repeats it once
-// per column.
+// One column of the keybinds overlay: section headers + keybind rows from an
+// array of {kind, action, combo}. KeybindsOverlay repeats it per column and
+// balances columns with the two heights below.
 Column {
     id: col
     property var entries: []
-    spacing: 0
+    readonly property int sectionHeight: Config.rowHeight
+    readonly property int rowHeight: Config.rowHeight - Config.gapTight
 
     Repeater {
         model: col.entries.length
 
         Item {
             id: del
-            property var e: col.entries[index]
+            required property int index
+            readonly property var e: col.entries[index]
             width: col.width
-            height: e.kind === "section" ? 30 : 28   // keep in sync with KeybindsOverlay split
+            height: e.kind === "section" ? col.sectionHeight : col.rowHeight
 
             // Section header
-            Text {
+            Label {
                 visible: del.e.kind === "section"
+                anchors.left: parent.left; anchors.leftMargin: Config.gapTight
+                anchors.bottom: parent.bottom; anchors.bottomMargin: Config.gapTight
                 text: del.e.action
+                bold: true
                 color: Theme.accent
-                font.family: Theme.fontFamily
-                font.pixelSize: Config.menuTextSize
-                font.weight: Font.DemiBold
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 4
             }
 
             // Keybind row
@@ -36,50 +36,45 @@ Column {
                 visible: del.e.kind === "keybind"
                 anchors.fill: parent
                 radius: Config.radiusControl
-                color: hov.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                color: hov.hovered ? Theme.hoverBg : "transparent"
+                HoverHandler { id: hov }
 
-                Text {
-                    text: del.e.action
-                    color: Theme.fg
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Config.menuTextSize
-                    anchors.left: parent.left; anchors.leftMargin: 6
-                    anchors.right: badges.left; anchors.rightMargin: 8
+                Label {
+                    anchors.left: parent.left; anchors.leftMargin: Config.gapTight
+                    anchors.right: badges.left; anchors.rightMargin: Config.gapItem
                     anchors.verticalCenter: parent.verticalCenter
-                    elide: Text.ElideRight
+                    text: del.e.action
                 }
 
                 Row {
                     id: badges
-                    anchors.right: parent.right; anchors.rightMargin: 6
+                    anchors.right: parent.right; anchors.rightMargin: Config.gapTight
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 3
+                    spacing: Config.gapTight
 
                     Repeater {
                         model: del.e.kind === "keybind" ? del.e.combo.split(" + ") : []
 
                         Rectangle {
                             required property string modelData
-                            height: 20; radius: Config.radiusSmall
-                            width: keyText.implicitWidth + 10
-                            color: Theme.fgAlpha(Config.alphaTrack)
-                            border.color: Theme.fgAlpha(Config.alphaSeparator)
+                            height: Config.controlSm - Config.gapTight
+                            width: keyText.implicitWidth + 2 * Config.gapItem
+                            radius: Config.radiusSmall
+                            color: Theme.cardBg
+                            border.color: Theme.borderColor
                             border.width: 1
 
-                            Text {
+                            Label {
                                 id: keyText
                                 anchors.centerIn: parent
                                 text: modelData
+                                size: Config.textBadge
+                                bold: true
                                 color: Theme.fgAlpha(Config.alphaBarIcon)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Config.textBadge
-                                font.weight: Font.DemiBold
                             }
                         }
                     }
                 }
-
-                MouseArea { id: hov; anchors.fill: parent; hoverEnabled: true }
             }
         }
     }

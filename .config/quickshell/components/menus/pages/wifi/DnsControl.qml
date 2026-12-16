@@ -2,11 +2,18 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "../../../../globals"
+import "../../../controls"
+
+// DNS provider for the active connection (nmcli). Looked up when the page
+// becomes active.
 
 Column {
     id: root
-    width: parent ? parent.width : 100
+    width: parent ? parent.width : 0
     spacing: 0
+
+    property bool active: true
+    onActiveChanged: if (active) fetchDns.running = true
 
     property string activeDns: "default"
     property bool dnsChanging: false
@@ -56,116 +63,34 @@ Column {
         setDnsProcess.running = true
     }
 
-    // Collapsible header
-    Item {
-        width: parent.width
-        height: 24
-
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.dnsExpanded = !root.dnsExpanded
-        }
-
-        Text {
-            text: "DNS"
-            color: Theme.fgAlpha(Config.alphaSecondary)
-            font.family: Theme.fontFamily
-            font.pixelSize: Config.menuTextSize
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-        }
-
-        Text {
-            text: root.dnsDisplayName()
-            color: root.dnsChanging ? Theme.accent : Theme.fg
-            font.family: Theme.fontFamily
-            font.pixelSize: Config.menuTextSize
-            anchors.right: dnsChevron.left
-            anchors.rightMargin: 6
-            anchors.verticalCenter: parent.verticalCenter
-            opacity: root.dnsChanging ? 0.6 : 1.0
-            Behavior on opacity { NumberAnimation { duration: 300 } }
-        }
-
-        Text {
-            id: dnsChevron
-            text: root.dnsExpanded ? "󰅃" : "󰅀"
-            color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily
-            font.pixelSize: 14
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-        }
+    CollapsibleHeader {
+        label: "DNS"
+        trailing: root.dnsDisplayName()
+        trailingSmall: false
+        trailingColor: root.dnsChanging ? Theme.accent : Theme.fg
+        expanded: root.dnsExpanded
+        onToggled: root.dnsExpanded = !root.dnsExpanded
     }
 
-    // Provider list
-    Column {
-        width: parent.width
-        spacing: 0
-        visible: root.dnsExpanded
-        clip: true
+    Collapsible {
+        expanded: root.dnsExpanded
+        spacing: 2
 
         Repeater {
             model: root.dnsProviders
 
-            Rectangle {
+            ListRow {
                 required property var modelData
-                required property int index
-                width: root.width
-                height: 34
-                radius: Config.radiusControl
-                color: dnsDelegateMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-                opacity: root.dnsChanging ? 0.5 : 1.0
-
-                Row {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 6
-                    anchors.right: parent.right
-                    anchors.rightMargin: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    Text {
-                        text: root.activeDns === modelData.value ? "󰄬" : "  "
-                        color: Theme.accent
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 14
-                        width: 18
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 1
-
-                        Text {
-                            text: modelData.label
-                            color: root.activeDns === modelData.value ? Theme.accent : Theme.fg
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Config.menuTextSize
-                            font.weight: root.activeDns === modelData.value ? Font.DemiBold : Font.Normal
-                        }
-
-                        Text {
-                            text: modelData.dns || "from router"
-                            color: Theme.fgAlpha(Config.alphaMeta)
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Config.textMeta
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: dnsDelegateMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (root.dnsChanging) return
-                        root.setDns(modelData.value, modelData.dns)
-                        root.dnsExpanded = false
-                    }
+                readonly property bool isActive: root.activeDns === modelData.value
+                glyph: isActive ? "󰄬" : " "
+                label: modelData.label
+                sublabel: modelData.dns || "from router"
+                current: isActive
+                busy: root.dnsChanging
+                onClicked: {
+                    if (root.dnsChanging) return;
+                    root.setDns(modelData.value, modelData.dns);
+                    root.dnsExpanded = false;
                 }
             }
         }
@@ -212,5 +137,5 @@ Column {
         onTriggered: fetchDns.running = true
     }
 
-    Component.onCompleted: fetchDns.running = true
+    Component.onCompleted: if (active) fetchDns.running = true
 }

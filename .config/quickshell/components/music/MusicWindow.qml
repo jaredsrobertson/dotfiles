@@ -11,7 +11,7 @@ FloatingWindow {
     implicitWidth: Config.overlayWidth
     implicitHeight: Config.overlayHeight
     minimumSize: Qt.size(420, 520)
-    color: Theme.bgAlpha(Config.menuOpacity)
+    color: Theme.panelBg
 
     onClosed: ShellBus.call("musicWindowClosed", "")
 

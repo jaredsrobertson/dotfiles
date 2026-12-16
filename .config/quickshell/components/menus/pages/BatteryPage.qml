@@ -1,131 +1,69 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "../../../globals"
 import "../../controls"
 
+// Battery status + details, power mode, idle profile, Gaming / Stay Awake,
+// GPU MUX restart (laptops with a switchable MUX).
 Column {
     id: battRoot
     width: parent ? parent.width : Config.menuWidth - 2 * Config.menuPadding
-    spacing: 10
-
-    // =========================================================================
-    // Battery Status
-    // =========================================================================
+    spacing: Config.gapItem
 
     Row {
-        width: parent.width; spacing: 8
-        Text {
+        width: parent.width; spacing: Config.gapItem
+        Glyph {
+            anchors.verticalCenter: parent.verticalCenter
+            size: Config.iconLg
             text: SystemState.isCharging ? "󰂄" : (SystemState.battPercent <= 20 ? "󰁻" : "󰁹")
             color: SystemState.isCharging ? Theme.green : (SystemState.battPercent <= 20 ? Theme.red : Theme.fg)
-            font.family: Theme.fontFamily; font.pixelSize: 18; anchors.verticalCenter: parent.verticalCenter
         }
-        Text {
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
             text: SystemState.battPercent + "%"
+            bold: true
             color: SystemState.isCharging ? Theme.green : Theme.fg
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
-            anchors.verticalCenter: parent.verticalCenter
         }
-        Text { text: "·"; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
-        Text {
-            text: SystemState.isCharging ? "Charging" : "On battery"
-            color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+        Label {
             anchors.verticalCenter: parent.verticalCenter
+            text: "·  " + (SystemState.isCharging ? "Charging" : "On battery")
+            color: Theme.fgAlpha(Config.alphaMeta)
         }
     }
-
-    // =========================================================================
-    // Battery Details
-    // =========================================================================
 
     Column {
-        width: parent.width; spacing: 4
-
-        // Time remaining
-        Item {
-            width: parent.width; height: 22
+        width: parent.width
+        InfoRow {
             visible: SystemState.battTimeRemaining !== ""
-            Text {
-                text: SystemState.isCharging ? "Time to full" : "Time remaining"
-                color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: SystemState.battTimeRemaining
-                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            }
+            label: SystemState.isCharging ? "Time to full" : "Time remaining"
+            value: SystemState.battTimeRemaining
         }
-
-        // Power draw
-        Item {
-            width: parent.width; height: 22
+        InfoRow {
             visible: SystemState.battPowerDraw !== ""
-            Text {
-                text: "Power draw"
-                color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: SystemState.battPowerDraw
-                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            }
+            label: "Power draw"
+            value: SystemState.battPowerDraw
         }
-
-        // Battery health
-        Item {
-            width: parent.width; height: 22
+        InfoRow {
             visible: SystemState.battHealthPercent >= 0
-            Text {
-                text: "Battery health"
-                color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: SystemState.battHealthPercent + "%"
-                color: {
-                    if (SystemState.battHealthPercent >= 80) return Theme.fg;
-                    if (SystemState.battHealthPercent >= 50) return Theme.yellow;
-                    return Theme.red;
-                }
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            }
+            label: "Battery health"
+            value: SystemState.battHealthPercent + "%"
+            valueColor: SystemState.battHealthPercent >= 80 ? Theme.fg
+                      : (SystemState.battHealthPercent >= 50 ? Theme.yellow : Theme.red)
         }
-
-        // Capacity detail
-        Item {
-            width: parent.width; height: 22
+        InfoRow {
             visible: SystemState.battEnergyFull !== "" && SystemState.battEnergyDesign !== ""
-            Text {
-                text: "Capacity"
-                color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: SystemState.battEnergyFull + " / " + SystemState.battEnergyDesign + " Wh"
-                color: Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            }
+            label: "Capacity"
+            value: SystemState.battEnergyFull + " / " + SystemState.battEnergyDesign + " Wh"
+            valueColor: Theme.fgAlpha(Config.alphaMeta)
         }
     }
 
-    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
+    Separator { gap: Config.gapTight }
 
-    // =========================================================================
-    // Power Profile
-    // =========================================================================
-
-    PowerProfileChips { width: parent.width }
+    PowerProfileChips {}
 
     // Idle profile: what happens when the laptop is left alone
-    Text {
+    Label {
         width: parent.width
         text: {
             if (Power.stayAwake || Power.gaming) return "Idle: stays awake";
@@ -133,18 +71,17 @@ Column {
                 ? "Idle: Home  ·  lock at 60 min  ·  sleep at 2 h"
                 : "Idle: Away  ·  lock at 7 min  ·  sleep at 30 min";
         }
+        size: Config.textSmall
         color: Theme.fgAlpha(Config.alphaMeta)
-        font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
-        elide: Text.ElideRight
     }
 
     Grid {
         id: powerToggles
         width: parent.width
         columns: 2
-        rowSpacing: 6
-        columnSpacing: 6
-        property real cellW: (width - columnSpacing) / 2
+        rowSpacing: Config.gapItem
+        columnSpacing: Config.gapItem
+        readonly property real cellW: (width - columnSpacing) / 2
 
         ToggleChip {
             cellWidth: powerToggles.cellW

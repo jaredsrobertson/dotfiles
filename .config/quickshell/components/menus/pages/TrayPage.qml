@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Widgets
 import Quickshell.Services.SystemTray
 import "../../../globals"
+import "../../controls"
 
 // System tray page — native (Quickshell.Services.SystemTray).
 // Quickshell is the StatusNotifierWatcher/host; item menus come from DBusMenu
@@ -10,7 +11,7 @@ import "../../../globals"
 Column {
     id: trayRoot
     width: parent ? parent.width : Config.menuWidth - 2 * Config.menuPadding
-    spacing: 6
+    spacing: Config.gapItem
 
     // --- State: icon grid vs in-panel menu view ---
     property int selectedIndex: -1        // -1 = grid
@@ -88,18 +89,12 @@ Column {
 
     Column {
         width: parent.width
-        spacing: 8
+        spacing: Config.gapItem
         visible: trayRoot.selectedIndex === -1
-
-        Text {
-            text: "System Tray"; color: Theme.accent
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
-        }
-        Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
 
         Flow {
             width: parent.width
-            spacing: 6
+            spacing: Config.gapTight
             visible: trayRoot.gridItems.length > 0
 
             Repeater {
@@ -108,41 +103,29 @@ Column {
                 Rectangle {
                     id: trayIcon
                     required property var modelData
-                    width: 36; height: 36; radius: Config.radiusControl
-                    color: trayIconMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                    width: Config.inputHeight; height: Config.inputHeight
+                    radius: Config.radiusControl
+                    color: trayIconMa.containsMouse ? Theme.hoverBg : "transparent"
+                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
 
                     IconImage {
                         anchors.centerIn: parent
                         source: trayIcon.modelData.icon
-                        implicitSize: 20
+                        implicitSize: Config.iconLg
                         visible: trayIcon.modelData.icon !== ""
                     }
-                    Text {
+                    Glyph {
                         anchors.centerIn: parent
                         visible: trayIcon.modelData.icon === ""
-                        text: ""; color: Theme.fgAlpha(Config.alphaMuted)
-                        font.family: Theme.fontFamily; font.pixelSize: 18
+                        text: ""
+                        size: Config.iconLg
+                        color: Theme.fgAlpha(Config.alphaMuted)
                     }
 
-                    // Hover tooltip
-                    Rectangle {
-                        visible: trayIconMa.containsMouse
-                        color: Theme.bgAlpha(0.92)
-                        border.color: Theme.fgAlpha(Config.alphaBorder); border.width: 1
-                        radius: Config.radiusControl
-                        width: tooltipText.implicitWidth + 16
-                        height: tooltipText.implicitHeight + 8
-                        anchors.top: parent.bottom; anchors.topMargin: 4
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        z: 100
-
-                        Text {
-                            id: tooltipText
-                            anchors.centerIn: parent
-                            text: trayIcon.modelData.tooltipTitle || trayIcon.modelData.title || trayIcon.modelData.id || ""
-                            color: Theme.fg; font.family: Theme.fontFamily
-                            font.pixelSize: Config.textSmall
-                        }
+                    Tooltip {
+                        text: trayIcon.modelData.tooltipTitle || trayIcon.modelData.title || trayIcon.modelData.id || ""
+                        shown: trayIconMa.containsMouse
+                        side: "below"
                     }
 
                     MouseArea {
@@ -161,10 +144,10 @@ Column {
             }
         }
 
-        Text {
+        Label {
             visible: trayRoot.gridItems.length === 0
-            text: "No tray items"; color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            text: "No tray items"
+            color: Theme.fgAlpha(Config.alphaMuted)
         }
     }
 
@@ -175,48 +158,32 @@ Column {
     Column {
         id: menuView
         width: parent.width
-        spacing: 4
+        spacing: Config.gapTight
         visible: trayRoot.selectedIndex !== -1 && trayRoot.selectedItem !== null
 
-        Row {
-            width: parent.width; spacing: 8
-
-            Text {
-                text: "󰅁"; color: Theme.fgAlpha(Config.alphaSecondary)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
-                anchors.verticalCenter: parent.verticalCenter
-                MouseArea {
-                    anchors.fill: parent; anchors.margins: -6
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: trayRoot.back()
-                }
+        ListRow {
+            glyph: "󰅁"
+            label: {
+                if (!trayRoot.selectedItem) return "";
+                if (trayRoot.menuStack.length > 0)
+                    return trayRoot.cleanLabel(trayRoot.menuStack[trayRoot.menuStack.length - 1].text);
+                return trayRoot.selectedItem.title || trayRoot.selectedItem.id || "Menu";
             }
+            labelColor: Theme.accent
+            labelBold: true
+            onClicked: trayRoot.back()
 
             IconImage {
                 source: trayRoot.selectedItem ? trayRoot.selectedItem.icon : ""
-                implicitSize: 16
-                anchors.verticalCenter: parent.verticalCenter
+                implicitSize: Config.iconMd
                 visible: source != ""
-            }
-
-            Text {
-                text: {
-                    if (!trayRoot.selectedItem) return "";
-                    if (trayRoot.menuStack.length > 0)
-                        return trayRoot.cleanLabel(trayRoot.menuStack[trayRoot.menuStack.length - 1].text);
-                    return trayRoot.selectedItem.title || trayRoot.selectedItem.id || "Menu";
-                }
-                color: Theme.accent; font.family: Theme.fontFamily
-                font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 50; elide: Text.ElideRight
             }
         }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
+        Separator { gap: 0 }
 
         Column {
-            width: parent.width; spacing: 0
+            width: parent.width
 
             Repeater {
                 model: opener.children.values
@@ -225,90 +192,48 @@ Column {
                     id: entryItem
                     required property var modelData     // QsMenuEntry
                     width: menuView.width
-                    height: modelData.isSeparator ? 9 : 32
+                    height: modelData.isSeparator ? Config.gapItem * 2 + 1 : Config.rowHeight
 
-                    // Separator
-                    Rectangle {
-                        visible: entryItem.modelData.isSeparator
-                        anchors.centerIn: parent
-                        width: parent.width; height: 1
-                        color: Theme.fgAlpha(Config.alphaSeparator)
-                    }
+                    Separator { visible: entryItem.modelData.isSeparator; gap: Config.gapItem }
 
-                    // Entry row
-                    Rectangle {
+                    ListRow {
                         visible: !entryItem.modelData.isSeparator
-                        anchors.fill: parent; radius: Config.radiusControl
-                        color: entryMa.containsMouse && entryItem.modelData.enabled
-                            ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-                        opacity: entryItem.modelData.enabled ? 1.0 : 0.45
+                        readonly property int kind: entryItem.modelData.buttonType
+                        readonly property bool on: entryItem.modelData.checkState === Qt.Checked
+                        interactive: entryItem.modelData.enabled
+                        opacity: entryItem.modelData.enabled ? 1 : Config.alphaDisabled
+                        glyph: kind === QsMenuButtonType.RadioButton ? (on ? "󰄯" : "󰄰")
+                             : (kind === QsMenuButtonType.CheckBox ? (on ? "󰄬" : " ") : "")
+                        glyphColor: Theme.accent
+                        label: trayRoot.cleanLabel(entryItem.modelData.text)
+                        trailing: entryItem.modelData.hasChildren ? "󰅂" : ""
 
-                        Row {
-                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                            spacing: 8
-
-                            // Check / radio indicator
-                            Text {
-                                readonly property int kind: entryItem.modelData.buttonType
-                                readonly property bool on: entryItem.modelData.checkState === Qt.Checked
-                                visible: kind !== QsMenuButtonType.None
-                                text: kind === QsMenuButtonType.RadioButton ? (on ? "󰄯" : "󰄰") : (on ? "󰄬" : "  ")
-                                color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 14
-                                width: visible ? implicitWidth : 0
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-
-                            IconImage {
-                                source: entryItem.modelData.icon
-                                implicitSize: 14
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: entryItem.modelData.icon !== ""
-                            }
-
-                            Text {
-                                text: trayRoot.cleanLabel(entryItem.modelData.text)
-                                textFormat: Text.PlainText
-                                color: Theme.fg; font.family: Theme.fontFamily
-                                font.pixelSize: Config.menuTextSize
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 40; elide: Text.ElideRight
-                            }
-
-                            Text {
-                                visible: entryItem.modelData.hasChildren
-                                text: "󰅂"; color: Theme.fgAlpha(Config.alphaMuted)
-                                font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
+                        IconImage {
+                            source: entryItem.modelData.icon
+                            implicitSize: Config.iconSm
+                            visible: entryItem.modelData.icon !== ""
                         }
 
-                        MouseArea {
-                            id: entryMa; anchors.fill: parent; hoverEnabled: true
-                            cursorShape: entryItem.modelData.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-
-                            onClicked: {
-                                let entry = entryItem.modelData;
-                                if (!entry.enabled) return;
-
-                                if (entry.hasChildren) {
-                                    trayRoot.menuStack = trayRoot.menuStack.concat([entry]);
-                                    return;
-                                }
-
-                                entry.triggered();
-                                trayRoot.backToList();
-                                ShellBus.call("closeMenu", "");
+                        onClicked: {
+                            let entry = entryItem.modelData;
+                            if (!entry.enabled) return;
+                            if (entry.hasChildren) {
+                                trayRoot.menuStack = trayRoot.menuStack.concat([entry]);
+                                return;
                             }
+                            entry.triggered();
+                            trayRoot.backToList();
+                            ShellBus.call("closeMenu", "");
                         }
                     }
                 }
             }
         }
 
-        Text {
+        Label {
             visible: opener.children.values.length === 0
-            text: "No menu entries"; color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            text: "No menu entries"
+            color: Theme.fgAlpha(Config.alphaMuted)
         }
     }
 }

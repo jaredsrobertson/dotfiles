@@ -1,19 +1,17 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
-import Quickshell.Widgets
 import Quickshell.Services.SystemTray
 import "../../globals"
 
 // Pins the update applet's SNI item to the bar. CachyOS registers it as
 // "Cachy-Update"; upstream Arch-Update uses "Arch-Update" — accept either.
 // Left-click: run cachy-update in a floating terminal.
-// Right-click: open its DBusMenu (Run / Check / Exit).
-Item {
+// Right-click: open its DBusMenu (Run / Check / Exit) in the tray page.
+BarButton {
     id: root
 
     readonly property var targetIds: ["cachy-update", "arch-update"]   // lowercased SNI ids
-    property var item: {
+    readonly property var item: {
         let items = SystemTray.items.values;
         for (let i = 0; i < items.length; i++)
             if (targetIds.indexOf((items[i].id || "").toLowerCase()) >= 0) return items[i];
@@ -21,28 +19,11 @@ Item {
     }
 
     visible: item !== null
-    width: visible ? 24 : 0
-    height: parent.height
+    iconSource: item ? item.icon : ""
+    onClicked: runProc.running = true
+    onRightClicked: ShellBus.call("openTrayItem", item ? item.id : "")
 
-    IconImage {
-        anchors.centerIn: parent
-        source: root.item ? root.item.icon : ""
-        implicitSize: 18
-        visible: source != ""
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: function(mouse) {
-            if (mouse.button === Qt.RightButton) ShellBus.call("openTrayItem", root.item ? root.item.id : "");
-            else runProc.running = true;
-        }
-    }
-
-    // Floating terminal — title 'cachy-update' matches a rules.conf float rule.
+    // Floating terminal — title 'cachy-update' matches a rules.lua float rule.
     Process {
         id: runProc
         command: ["kitty", "--title", "cachy-update", "-e", "bash", "-c",

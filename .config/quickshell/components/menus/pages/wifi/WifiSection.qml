@@ -6,9 +6,10 @@ import "../../../controls"
 // Wi-Fi + primary connection (Net = NetworkManager via Quickshell.Networking).
 Column {
     id: root
-    width: parent ? parent.width : 100
-    spacing: 6
+    width: parent ? parent.width : 0
+    spacing: Config.gapItem
 
+    property bool active: true           // scan only while the page is current and shown
     property bool scanListExpanded: false
 
     // Reflects the PRIMARY link (ethernet wins over wifi), like the bar icon.
@@ -16,100 +17,85 @@ Column {
     readonly property bool wifiUp: Net.wifiUp
     readonly property bool anyUp: ethUp || wifiUp
 
-    // Scan only while this section exists (the page unloads when hidden).
-    Component.onCompleted: Net.setScanning(true)
+    onActiveChanged: Net.setScanning(active)
+    Component.onCompleted: Net.setScanning(active)
     Component.onDestruction: Net.setScanning(false)
 
-    // =========================================================================
-    // Header — primary connection + wifi radio toggle
-    // Glyphs match the bar: wifi bars when on wifi, globe when on ethernet,
-    // globe-with-slash when offline (either medium).
-    // =========================================================================
-
-    Row {
-        width: parent.width; spacing: 8
-        Text {
+    // Header — primary connection + Wi-Fi radio. Glyphs match the bar.
+    Item {
+        width: parent.width; height: Config.rowHeight
+        Glyph {
+            id: netGlyph
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
             text: root.wifiUp ? "󰤨" : (root.ethUp ? "󰖟" : "󰖪")
             color: root.anyUp ? Theme.fg : Theme.red
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize
+        }
+        Label {
+            anchors.left: netGlyph.right; anchors.leftMargin: Config.gapItem
+            anchors.right: radio.left; anchors.rightMargin: Config.gapItem
             anchors.verticalCenter: parent.verticalCenter
-        }
-        Text {
             text: root.wifiUp ? Net.ssid : (root.ethUp ? "Ethernet" : "Disconnected")
-            color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
-            anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
-            width: parent.width - 80
+            size: Config.textHeader
+            bold: true
         }
-        Rectangle {
-            id: toggleTrack; width: 38; height: 18; radius: 9; anchors.verticalCenter: parent.verticalCenter
+        ToggleSwitch {
+            id: radio
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             visible: Net.wifi !== null
-            color: Net.radioOn ? Theme.green : Theme.fgAlpha(Config.alphaMuted)
-            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
-            Rectangle {
-                width: 14; height: 14; radius: 7; color: Theme.bg
-                anchors.verticalCenter: parent.verticalCenter
-                x: Net.radioOn ? toggleTrack.width - width - 2 : 2
-                Behavior on x { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutBack } }
-            }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Net.setRadio(!Net.radioOn) }
+            checked: Net.radioOn
+            onToggled: Net.setRadio(!Net.radioOn)
         }
     }
 
-    // Wifi signal + IP — wifi-specific, so only when wifi is the live link
-    Text {
+    // Signal + IP — only when wifi is the live link
+    Label {
         visible: root.wifiUp
         text: Net.signal + "%" + (Net.ip ? "  ·  " + Net.ip : "")
-        color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+        color: Theme.fgAlpha(Config.alphaSecondary)
     }
 
     // Trusted network = Home idle profile while plugged in (idle-gate.sh)
     Item {
         visible: root.wifiUp && Power.onWifi
-        width: parent.width; height: 22
-        Text {
-            text: "Trusted network  ·  longer idle when plugged in"
-            color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+        width: parent.width; height: Config.controlSm
+        Label {
+            anchors.left: parent.left; anchors.right: trust.left; anchors.rightMargin: Config.gapItem
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - trustTrack.width - 8; elide: Text.ElideRight
+            text: "Trusted network  ·  longer idle when plugged in"
+            color: Theme.fgAlpha(Config.alphaSecondary)
         }
-        Rectangle {
-            id: trustTrack; width: 38; height: 18; radius: 9
+        ToggleSwitch {
+            id: trust
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            color: Power.wifiTrusted ? Theme.green : Theme.fgAlpha(Config.alphaMuted)
-            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animNormal } }
-            Rectangle {
-                width: 14; height: 14; radius: 7; color: Theme.bg
-                anchors.verticalCenter: parent.verticalCenter
-                x: Power.wifiTrusted ? trustTrack.width - width - 2 : 2
-                Behavior on x { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutBack } }
-            }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Power.toggleTrust() }
+            checked: Power.wifiTrusted
+            onToggled: Power.toggleTrust()
         }
     }
 
-    // --- Live Speed (primary interface — eth or wifi) ---
+    // Live speed (primary interface — eth or wifi)
     Row {
-        width: parent.width; spacing: 0
+        width: parent.width
         visible: root.anyUp
-
-        Row {
-            width: parent.width / 2; spacing: 6
-            Text { text: "󰁅"; color: Theme.green; font.family: Theme.fontFamily; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: SystemState.formatSpeed(SystemState.netDownSpeed); color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
-        }
-        Row {
-            width: parent.width / 2; spacing: 6
-            Text { text: "󰁝"; color: Theme.accent; font.family: Theme.fontFamily; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: SystemState.formatSpeed(SystemState.netUpSpeed); color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; anchors.verticalCenter: parent.verticalCenter }
+        Repeater {
+            model: [
+                { glyph: "󰁅", color: Theme.green,  speed: SystemState.netDownSpeed },
+                { glyph: "󰁝", color: Theme.accent, speed: SystemState.netUpSpeed }
+            ]
+            Row {
+                required property var modelData
+                width: root.width / 2; spacing: Config.gapItem
+                Glyph { text: modelData.glyph; color: modelData.color; size: Config.iconSm; anchors.verticalCenter: parent.verticalCenter }
+                Label { text: SystemState.formatSpeed(modelData.speed); anchors.verticalCenter: parent.verticalCenter }
+            }
         }
     }
 
     // =========================================================================
-    // Available Networks (collapsible). Known / open: click connects.
-    // Secured + unknown: click opens a password field (Enter or GO).
+    // Available networks (collapsible). Known / open: click connects.
+    // Secured + unknown: click opens a password field (Enter or Join).
     // =========================================================================
 
-    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator); visible: Net.wifi !== null }
+    Separator { gap: 0; visible: Net.wifi !== null }
 
     CollapsibleHeader {
         visible: Net.wifi !== null
@@ -119,83 +105,83 @@ Column {
         onToggled: root.scanListExpanded = !root.scanListExpanded
     }
 
-    Item {
-        width: parent.width
-        height: root.scanListExpanded ? Math.min(netList.contentHeight, 180) : 0
-        clip: true; visible: root.scanListExpanded
-        Behavior on height { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+    Collapsible {
+        expanded: root.scanListExpanded && Net.wifi !== null
 
         ListView {
-            id: netList; anchors.fill: parent; spacing: 1; model: Net.available
+            id: netList
             SmoothScroll { flickable: netList }
-            focus: true; keyNavigationEnabled: true; highlightFollowsCurrentItem: false
+            width: parent.width
+            height: Math.min(contentHeight, 6 * (Config.rowHeight + 1))
+            spacing: 1
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: Net.available
 
-            delegate: Item {
-                id: delegateRoot
+            delegate: Column {
+                id: net
                 required property var modelData
                 required property int index
-                readonly property var net: modelData
-                readonly property bool secured: Net.needsPassword(net)
+                readonly property var n: modelData
+                readonly property bool secured: Net.needsPassword(n)
                 property bool showInput: false
                 property bool failed: false
-                width: ListView.view.width; height: showInput ? 60 : 32
-                property bool isHighlighted: ListView.isCurrentItem && netList.activeFocus
+                width: ListView.view.width
 
                 function join() {
                     failed = false;
-                    if (showInput && passInput.text !== "") delegateRoot.net.connectWithPsk(passInput.text);
-                    else delegateRoot.net.connect();
+                    if (showInput && pass.text !== "") n.connectWithPsk(pass.text);
+                    else n.connect();
                 }
 
                 Connections {
-                    target: delegateRoot.net
-                    function onConnectionFailed(reason) { delegateRoot.failed = true; delegateRoot.showInput = true; }
+                    target: net.n
+                    function onConnectionFailed(reason) { net.failed = true; net.showInput = true; }
                 }
 
-                Rectangle {
-                    anchors.fill: parent; radius: Config.radiusControl
-                    color: delegateRoot.isHighlighted ? Theme.fgAlpha(Config.alphaHover) : (ma.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent")
-                    Row {
-                        anchors.verticalCenter: delegateRoot.showInput ? undefined : parent.verticalCenter
-                        anchors.top: delegateRoot.showInput ? parent.top : undefined; anchors.topMargin: delegateRoot.showInput ? 6 : 0
-                        anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 6; anchors.rightMargin: 6; spacing: 6
-                        Text { text: delegateRoot.secured ? "󰌾" : " "; color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.textSmall; width: 14; anchors.verticalCenter: parent.verticalCenter }
-                        Text {
-                            text: delegateRoot.net.name + (delegateRoot.net.stateChanging ? "  …" : "") + (delegateRoot.failed ? "  · failed" : "")
-                            color: delegateRoot.failed ? Theme.red : (delegateRoot.isHighlighted ? Theme.accent : Theme.fg)
-                            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; width: parent.width - 56; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Text { text: Math.round(delegateRoot.net.signalStrength * 100) + "%"; color: Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; anchors.verticalCenter: parent.verticalCenter }
-                    }
-                    Row {
-                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-                        anchors.margins: 6; visible: delegateRoot.showInput; spacing: 6
-                        Rectangle {
-                            width: parent.width - 46; height: 24; radius: Config.radiusSmall; color: Theme.bgAlpha(0.5); border.color: Theme.fgAlpha(Config.alphaBorder)
-                            TextInput {
-                                id: passInput; anchors.fill: parent; anchors.leftMargin: 8
-                                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                                verticalAlignment: TextInput.AlignVCenter; echoMode: TextInput.Password; clip: true
-                                Keys.onReturnPressed: delegateRoot.join()
-                                Keys.onEscapePressed: netList.forceActiveFocus()
-                            }
-                        }
-                        Rectangle {
-                            width: 40; height: 24; radius: Config.radiusSmall; color: Theme.accent
-                            Text { anchors.centerIn: parent; text: "GO"; color: Theme.bg; font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; font.weight: Font.Bold }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: delegateRoot.join() }
-                        }
-                    }
-                    MouseArea {
-                        id: ma; anchors.fill: parent; hoverEnabled: true; z: -1; cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            netList.currentIndex = delegateRoot.index;
-                            if (delegateRoot.secured) { delegateRoot.showInput = !delegateRoot.showInput; if (delegateRoot.showInput) passInput.forceActiveFocus(); }
-                            else delegateRoot.join();
-                        }
+                ListRow {
+                    glyph: net.secured ? "󰌾" : "󰤨"
+                    label: net.n.name + (net.n.stateChanging ? "  …" : "") + (net.failed ? "  · failed" : "")
+                    labelColor: net.failed ? Theme.red : Theme.fg
+                    trailing: Math.round(net.n.signalStrength * 100) + "%"
+                    selected: net.showInput
+                    onClicked: {
+                        if (net.secured) { net.showInput = !net.showInput; if (net.showInput) pass.forceActiveFocus(); }
+                        else net.join();
                     }
                 }
-                Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutExpo } }
+
+                // Password row
+                Item {
+                    width: parent.width
+                    height: net.showInput ? Config.rowHeight + Config.gapTight : 0
+                    clip: true
+                    Behavior on height { Anim {} }
+
+                    Rectangle {
+                        anchors.left: parent.left; anchors.right: joinBtn.left; anchors.rightMargin: Config.gapItem
+                        anchors.bottom: parent.bottom
+                        height: Config.rowHeight; radius: Config.radiusControl
+                        color: Theme.cardBg
+                        border.width: 1
+                        border.color: pass.activeFocus ? Theme.accent : Theme.borderColor
+                        TextInput {
+                            id: pass
+                            anchors.fill: parent; anchors.leftMargin: Config.rowPadding; anchors.rightMargin: Config.rowPadding
+                            color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.textBody
+                            verticalAlignment: TextInput.AlignVCenter; echoMode: TextInput.Password; clip: true
+                            Keys.onReturnPressed: net.join()
+                            Keys.onEscapePressed: net.showInput = false
+                        }
+                    }
+                    ActionButton {
+                        id: joinBtn
+                        anchors.right: parent.right; anchors.bottom: parent.bottom
+                        text: "Join"
+                        active: true
+                        onClicked: net.join()
+                    }
+                }
             }
         }
     }

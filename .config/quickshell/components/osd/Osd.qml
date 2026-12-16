@@ -1,76 +1,112 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
 import "../../globals"
+import "../controls"
 
+// Volume / brightness OSD, on the screen edge opposite the bar.
+// Volume: follows Sound (PipeWire) directly, whatever changed it (keys,
+// headset buttons, apps). A default-sink switch only re-baselines.
+// Brightness: brightness.sh up/down (the brightness keys) write the new value
+// to $XDG_RUNTIME_DIR/quickshell-osd-brightness; idle dim/restore and the menu
+// slider do not, so only key presses show it.
+// Hidden while the menu is open (its own sliders show the value).
 PanelWindow {
     id: root
 
-    anchors {
-        bottom: Config.barPosition === "top"
-        top: Config.barPosition === "bottom"
-    }
+    property bool suppressed: false
 
-    margins {
-        bottom: Config.barPosition === "top" ? 48 : 0
-        top: Config.barPosition === "bottom" ? 48 : 0
-    }
-
-    implicitWidth: 375
-    implicitHeight: 60
-    color: "transparent"
-    visible: false
-    exclusionMode: ExclusionMode.Ignore
-
+    property bool shown: false
     property string icon: ""
-    property int value: 0
-    property string label: ""
-    property bool showBar: true
-    property bool capsLockOn: false
+    property real value: 0
     property color barColor: Theme.accent
 
-    Rectangle {
+    anchors.top: !Config.barTop
+    anchors.bottom: Config.barTop
+    margins.top: Config.osdOffset
+    margins.bottom: Config.osdOffset
+    implicitWidth: Config.osdWidth
+    implicitHeight: Config.inputHeight + 2 * Config.gapBlock
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+    visible: panel.present
+    WlrLayershell.namespace: "qs-osd"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+    mask: Region {}
+
+    function show(icon, value, color) {
+        if (suppressed) return;
+        root.icon = icon; root.value = value; root.barColor = color;
+        root.shown = true;
+        hideTimer.restart();
+    }
+
+    Timer { id: hideTimer; interval: Config.osdTimeout; onTriggered: root.shown = false }
+
+    // --- Volume (PipeWire) ---
+    property var _sink: null
+    Connections {
+        target: Sound
+        function onVolumeChanged() { root._volume() }
+        function onMutedChanged() { root._volume() }
+    }
+    function _volume() {
+        if (!Sound._sinkOk) return;
+        if (Sound.sink !== _sink) { _sink = Sound.sink; return; }   // new device: baseline only
+        show(Sound.muted ? "󰝟" : "󰓃", Sound.volume, Sound.muted ? Theme.red : Theme.accent);
+    }
+    Component.onCompleted: _sink = Sound._sinkOk ? Sound.sink : null
+
+    // --- Brightness (keys) ---
+    FileView {
+        path: Config.runtimeDir + "/quickshell-osd-brightness"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            let first = !root._brightnessArmed;      // first load = startup state, no OSD
+            root._brightnessArmed = true;
+            let v = parseInt(text().trim());
+            if (isNaN(v)) return;                    // empty (fresh file / mid-write)
+            SystemState.brightness = v;
+            if (!first) root.show("󰃠", v, Theme.yellow);
+        }
+    }
+    property bool _brightnessArmed: false
+
+    ShellPanel {
+        id: panel
         anchors.fill: parent
-        color: Theme.bgAlpha(0.75)
-        border.color: Theme.fgAlpha(Config.alphaBorder)
-        border.width: 1; radius: Config.radiusPanel
-        opacity: root.visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+        shown: root.shown
+        fromY: Config.barTop ? Config.gapItem : -Config.gapItem
 
-        Row {
-            anchors.fill: parent; anchors.margins: 18; spacing: 16
-            visible: root.showBar
-            Text { text: root.icon; color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: 24; anchors.verticalCenter: parent.verticalCenter }
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter; width: parent.width - 48; height: 8; radius: 4; color: Theme.fgAlpha(Config.alphaTrack)
-                Rectangle { width: parent.width * (Math.min(root.value, 100) / 100); height: parent.height; radius: 4; color: root.barColor; Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutQuint } } }
-            }
+        Glyph {
+            id: glyph
+            anchors.left: parent.left; anchors.leftMargin: Config.gapBlock + Config.gapTight
+            anchors.verticalCenter: parent.verticalCenter
+            width: Config.iconXl + Config.gapTight
+            size: Config.iconXl
+            text: root.icon
         }
-        Row {
-            anchors.centerIn: parent; spacing: 14; visible: !root.showBar
-            Text { text: root.icon; color: root.capsLockOn ? Theme.accent : Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 24; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: root.label; color: root.capsLockOn ? Theme.fg : Theme.fgAlpha(Config.alphaMeta); font.family: Theme.fontFamily; font.pixelSize: 20; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+
+        Slider {
+            anchors.left: glyph.right; anchors.leftMargin: Config.gapItem
+            anchors.right: pct.left; anchors.rightMargin: Config.gapBlock
+            anchors.verticalCenter: parent.verticalCenter
+            interactive: false
+            value: root.value
+            fillColor: root.barColor
         }
-    }
 
-    Timer { id: displayTimer; interval: Config.osdTimeout; repeat: false; onTriggered: root.visible = false }
-
-    function showVolume(vol, isMuted) {
-        root.showBar = true;
-        root.icon = isMuted ? "󰝟" : "󰓃";
-        root.barColor = isMuted ? Theme.red : Theme.accent;
-        root.value = vol; root.visible = true; displayTimer.restart();
-    }
-    function showBrightness(bright) {
-        root.showBar = true;
-        root.icon = "󰃠"; root.barColor = Theme.yellow;
-        root.value = bright; root.visible = true; displayTimer.restart();
-    }
-    function toggleCapsLock() {
-        root.capsLockOn = !root.capsLockOn;
-        root.showBar = false;
-        root.icon = "󰪛";
-        root.label = root.capsLockOn ? "CAPS LOCK ON" : "CAPS LOCK OFF";
-        root.visible = true;
-        displayTimer.restart();
+        Label {
+            id: pct
+            anchors.right: parent.right; anchors.rightMargin: Config.gapBlock + Config.gapTight
+            anchors.verticalCenter: parent.verticalCenter
+            width: implicitWidth
+            text: Math.round(root.value) + "%"
+            color: Theme.fgAlpha(Config.alphaSecondary)
+        }
     }
 }

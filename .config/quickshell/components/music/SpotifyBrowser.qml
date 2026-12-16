@@ -94,10 +94,10 @@ Item {
             visible: root.hasHeader
 
             Rectangle {
-                width: 28; height: 28; radius: 14
+                width: 28; height: 28; radius: height / 2
                 anchors.verticalCenter: parent.verticalCenter
-                color: backMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
-                Text { anchors.centerIn: parent; text: "󰅁"; color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.menuIconSize }
+                color: backMa.containsMouse ? Theme.hoverBg : "transparent"
+                Text { anchors.centerIn: parent; text: "󰅁"; color: Theme.fgAlpha(Config.alphaSecondary); font.family: Theme.fontFamily; font.pixelSize: Config.iconMd }
                 // Signal, not assignment: writing playlistView here would break
                 // the binding MusicMenu owns.
                 MouseArea { id: backMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.backToList() }
@@ -109,7 +109,7 @@ Item {
                 width: 44; height: 44
                 anchors.verticalCenter: parent.verticalCenter
                 radius: root.playlistView === "artist" ? 22 : Config.radiusCard
-                color: Theme.fgAlpha(Config.alphaTrack)
+                color: Theme.cardBg
                 Image {
                     anchors.fill: parent; source: root.pageInfo.image || ""
                     sourceSize.width: 88; sourceSize.height: 88
@@ -121,7 +121,7 @@ Item {
                 width: parent.width - 36 - (root.inPage ? 52 : 0)
                 Text {
                     text: root.inPage ? (root.pageInfo.name || "") : root.selectedName; color: Theme.fg
-                    font.family: Theme.fontFamily; font.pixelSize: root.inPage ? 16 : Config.menuTextSize; font.weight: Font.DemiBold
+                    font.family: Theme.fontFamily; font.pixelSize: root.inPage ? Config.textHeader : Config.textBody; font.weight: Font.DemiBold
                     width: parent.width; elide: Text.ElideRight
                 }
                 LinkLine {
@@ -180,12 +180,12 @@ Item {
                 Rectangle {
                     required property var modelData
                     visible: modelData.act !== "now" || (SystemState.mediaUri !== "" && root.playlistView !== "artist")
-                    width: chipRow.implicitWidth + 16; height: 26; radius: 13
+                    width: chipRow.implicitWidth + 16; height: 26; radius: height / 2
                     color: modelData.act === "play" ? (chipMa.containsMouse ? Theme.accent : Theme.accentAlpha(0.85))
-                         : (chipMa.containsMouse ? Theme.fgAlpha(Config.alphaTrack) : Theme.fgAlpha(Config.alphaHover))
+                         : (chipMa.containsMouse ? Theme.hoverBg : Theme.cardBg)
                     Row {
                         id: chipRow; anchors.centerIn: parent; spacing: 4
-                        Text { text: modelData.icon; color: modelData.act === "play" ? Theme.bg : Theme.fg; font.family: Theme.fontFamily; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: modelData.icon; color: modelData.act === "play" ? Theme.bg : Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.iconSm; anchors.verticalCenter: parent.verticalCenter }
                         Text { text: modelData.label; color: modelData.act === "play" ? Theme.bg : Theme.fg; font.family: Theme.fontFamily; font.pixelSize: Config.textMeta; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea {
@@ -195,7 +195,7 @@ Item {
                             else root.playAll(modelData.act === "shuffle");
                         }
                     }
-                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
                 }
             }
         }
@@ -230,10 +230,10 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent; radius: Config.radiusControl
-                    color: plDel.selected ? Theme.fgAlpha(Config.alphaTrack)
-                         : plMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+                    color: plDel.selected ? Theme.hoverBg
+                         : plMa.containsMouse ? Theme.hoverBg : "transparent"
                     border.color: plDel.selected ? Theme.accentAlpha(0.5) : "transparent"; border.width: 1
-                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
+                    Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim {} }
                 }
 
                 Rectangle {
@@ -242,7 +242,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 40; height: 40; radius: Config.radiusCard; clip: true
                     gradient: plDel.liked ? likedGrad : null
-                    color: Theme.fgAlpha(Config.alphaTrack)
+                    color: Theme.cardBg
                     Gradient {
                         id: likedGrad
                         GradientStop { position: 0.0; color: Theme.accent }
@@ -260,7 +260,7 @@ Item {
                         anchors.centerIn: parent; visible: !plImg.visible
                         text: plDel.liked ? "󰋑" : "󰲸"
                         color: plDel.liked ? Theme.bg : Theme.fgAlpha(Config.alphaSecondary)
-                        font.family: Theme.fontFamily; font.pixelSize: 18
+                        font.family: Theme.fontFamily; font.pixelSize: Config.iconLg
                     }
                 }
 
@@ -272,7 +272,7 @@ Item {
                         width: parent.width; elide: Text.ElideRight
                         text: plDel.name
                         color: plMa.containsMouse || plDel.selected ? Theme.accent : Theme.fg
-                        font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+                        font.family: Theme.fontFamily; font.pixelSize: Config.textBody
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight

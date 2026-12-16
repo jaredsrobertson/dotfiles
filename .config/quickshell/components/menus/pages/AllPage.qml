@@ -26,13 +26,8 @@ Column {
     // Header
     // =========================================================================
 
-    Text {
-        text: Theme.themeName; color: Theme.accent
-        font.family: Theme.fontFamily; font.pixelSize: Config.menuHeaderSize; font.weight: Font.DemiBold
-    }
-    Item { width: 1; height: 8 }
-    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
-    Item { width: 1; height: 8 }
+    Label { text: Theme.themeName; color: Theme.accent; size: Config.textHeader; bold: true }
+    Separator {}
 
     // =========================================================================
     // Toggle Grid (2 columns × 3 rows) — uses ToggleChip component
@@ -42,8 +37,8 @@ Column {
         id: toggleGrid
         width: parent.width
         columns: 2
-        rowSpacing: 6
-        columnSpacing: 6
+        rowSpacing: Config.gapItem
+        columnSpacing: Config.gapItem
         property real cellW: (width - columnSpacing) / 2
 
         ToggleChip {
@@ -115,9 +110,7 @@ Column {
         }
     }
 
-    Item { width: 1; height: 8 }
-    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
-    Item { width: 1; height: 8 }
+    Separator {}
 
     // =========================================================================
     // Sliders — Volume + Brightness
@@ -126,9 +119,9 @@ Column {
     // =========================================================================
 
     Column {
-        width: parent.width; spacing: 10
-        VolumeControl { width: parent.width }
-        BrightnessControl { width: parent.width }
+        width: parent.width; spacing: Config.gapItem
+        VolumeControl {}
+        BrightnessControl {}
     }
 
     // =========================================================================
@@ -139,60 +132,34 @@ Column {
     // =========================================================================
 
     Column {
-        width: parent.width; spacing: 0
+        width: parent.width
         visible: SystemState.hasBattery
 
-        Item { width: 1; height: 8 }
-        Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
-        Item { width: 1; height: 6 }
+        Separator {}
 
         Row {
-            width: parent.width; spacing: 6
+            width: parent.width; spacing: Config.gapItem
 
-            Text {
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
                 text: SystemState.isCharging ? "󰂄" : (SystemState.battPercent <= 20 ? "󰁻" : "󰁹")
                 color: SystemState.isCharging ? Theme.green : (SystemState.battPercent <= 20 ? Theme.red : Theme.fg)
-                font.family: Theme.fontFamily; font.pixelSize: 16
-                anchors.verticalCenter: parent.verticalCenter
             }
-            Text {
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
                 text: SystemState.battPercent + "%"
+                bold: true
                 color: SystemState.isCharging ? Theme.green : Theme.fg
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize; font.weight: Font.DemiBold
-                anchors.verticalCenter: parent.verticalCenter
             }
-            Text {
-                visible: SystemState.battTimeRemaining !== ""
-                text: "·"; color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            Label {
                 anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                visible: SystemState.battTimeRemaining !== ""
-                text: SystemState.battTimeRemaining
+                text: [SystemState.battTimeRemaining, SystemState.battPowerDraw].filter(t => t !== "").join("  ·  ")
                 color: Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                visible: SystemState.battPowerDraw !== ""
-                text: "·"; color: Theme.fgAlpha(Config.alphaMuted)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                visible: SystemState.battPowerDraw !== ""
-                text: SystemState.battPowerDraw
-                color: Theme.fgAlpha(Config.alphaMeta)
-                font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
-                anchors.verticalCenter: parent.verticalCenter
             }
         }
     }
 
-    Item { width: 1; height: 6 }
-    Rectangle { width: parent.width; height: 1; color: Theme.fgAlpha(Config.alphaSeparator) }
-    Item { width: 1; height: 6 }
+    Separator {}
 
     // =========================================================================
     // Notification History (collapsible, last 5)
@@ -205,76 +172,40 @@ Column {
         onToggled: allRoot.notifsExpanded = !allRoot.notifsExpanded
     }
 
-    Column {
-        width: parent.width; spacing: 2
-        visible: allRoot.notifsExpanded
-        clip: true
+    Collapsible {
+        expanded: allRoot.notifsExpanded
+        spacing: 2
 
         Repeater {
-            model: Math.min(Notifs.history.length, 5)
+            model: Notifs.history.slice(0, 5)
 
-            Rectangle {
-                id: notifDelegate
-                property var notif: Notifs.history[index]
-                width: allRoot.width; height: notifCol.implicitHeight + 10; radius: Config.radiusControl
-                color: "transparent"
-
-                Column {
-                    id: notifCol
-                    anchors.left: parent.left; anchors.leftMargin: 6
-                    anchors.right: parent.right; anchors.rightMargin: 6
-                    anchors.verticalCenter: parent.verticalCenter; spacing: 1
-
-                    Row {
-                        spacing: 6
-                        Text {
-                            text: notifDelegate.notif ? (notifDelegate.notif.app || "") : ""
-                            color: Theme.accent
-                            font.family: Theme.fontFamily; font.pixelSize: Config.textBadge; font.weight: Font.DemiBold
-                        }
-                        Text {
-                            text: {
-                                if (!notifDelegate.notif || !notifDelegate.notif.time) return "";
-                                let d = new Date(notifDelegate.notif.time * 1000);
-                                return d.getHours().toString().padStart(2, '0') + ":" +
-                                       d.getMinutes().toString().padStart(2, '0');
-                            }
-                            color: Theme.fgAlpha(Config.alphaMuted)
-                            font.family: Theme.fontFamily; font.pixelSize: Config.textBadge
-                        }
-                    }
-
-                    Text {
-                        text: notifDelegate.notif ? (notifDelegate.notif.summary || "") : ""
-                        color: Theme.fg
-                        font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
-                        width: parent.width; elide: Text.ElideRight
-                    }
-
-                    Text {
-                        visible: notifDelegate.notif && (notifDelegate.notif.body || "") !== ""
-                        text: notifDelegate.notif ? (notifDelegate.notif.body || "") : ""
-                        color: Theme.fgAlpha(Config.alphaMeta)
-                        font.family: Theme.fontFamily; font.pixelSize: Config.textMeta
-                        width: parent.width; elide: Text.ElideRight; maximumLineCount: 1
-                    }
+            ListRow {
+                required property var modelData
+                interactive: false
+                height: Config.rowHeight + Config.gapBlock + Config.gapTight
+                label: modelData.summary || ""
+                sublabel: modelData.body || ""
+                trailing: {
+                    if (!modelData.time) return modelData.app || "";
+                    let d = new Date(modelData.time * 1000);
+                    return (modelData.app ? modelData.app + "  ·  " : "")
+                        + d.getHours().toString().padStart(2, '0') + ":" + d.getMinutes().toString().padStart(2, '0');
                 }
             }
         }
 
-        Text {
+        Label {
             visible: Notifs.history.length === 0
             text: "No recent notifications"
             color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            topPadding: Config.gapTight
+            bottomPadding: Config.gapTight
         }
     }
 
     // =========================================================================
-    // State Fetch Processes
+    // State
     // =========================================================================
-
-
 
     // Mode files: watched, so the chips follow hotkeys and theme-switch too.
     // Empty text (mid-truncate write) keeps the previous value. The toggle

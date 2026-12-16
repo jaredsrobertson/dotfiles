@@ -9,7 +9,8 @@ import "../../globals"
 //   ring    spectrum bars around a circle (NowPlaying puts the cover inside)
 // cava (64 bars, 30 fps) listens to the "Music" output when it exists (before
 // the music volume, music only), else to the default output. Runs only while
-// `running`.
+// `running`. cava frames are targets; the drawn levels ease toward them once
+// per display frame (FrameAnimation), so motion is smooth at any refresh rate.
 Item {
     id: root
 
@@ -18,13 +19,31 @@ Item {
     property color barColor: Theme.accent
     property real spacing: 2
     property real ringInner: Math.min(width, height) * 0.36   // ring: cover radius
-    property var levels: []          // spectrum, 0..100
+    property var levels: []          // drawn spectrum, 0..100
+    property var _target: []         // latest cava frame
     readonly property int bars: 64
+    readonly property real rate: 18  // easing rate (1/s): ~55 ms to settle 63%
 
     signal clicked()
 
-    onRunningChanged: if (!running) { levels = []; canvas.requestPaint(); }
+    onRunningChanged: if (!running) { levels = []; _target = []; canvas.requestPaint(); }
     onStyleChanged: { levels = []; canvas.requestPaint(); }
+
+    FrameAnimation {
+        running: root.running && root._target.length > 0
+        onTriggered: {
+            let t = root._target, cur = root.levels, k = 1 - Math.exp(-frameTime * root.rate);
+            let out = new Array(root.bars), moving = false;
+            for (let i = 0; i < root.bars; i++) {
+                let a = cur[i] || 0, b = t[i] || 0, v = a + (b - a) * k;
+                if (Math.abs(b - v) > 0.2) moving = true; else v = b;
+                out[i] = v;
+            }
+            root.levels = out;
+            if (root.style !== "bars" && root.style !== "mirror") canvas.requestPaint();
+            if (!moving) root._target = [];      // settled: stop until the next cava frame
+        }
+    }
 
     Process {
         id: cava
@@ -35,8 +54,7 @@ Item {
                 let parts = data.split(";");
                 let out = new Array(root.bars);
                 for (let i = 0; i < root.bars; i++) out[i] = parseInt(parts[i]) || 0;
-                root.levels = out;
-                if (root.style !== "bars" && root.style !== "mirror") canvas.requestPaint();
+                root._target = out;
             }
         }
     }
@@ -57,7 +75,6 @@ Item {
                 radius: Math.min(width / 2, 2)
                 color: root.barColor
                 opacity: 0.35 + 0.65 * lvl
-                Behavior on height { NumberAnimation { duration: 33 } }
             }
         }
     }

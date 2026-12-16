@@ -9,8 +9,8 @@ Rectangle {
     visible: false
     height: Math.min(list.contentHeight, 280) + header.height + 16
     radius: Config.radiusPanel
-    color: Theme.bgAlpha(1.0)
-    border.color: Theme.fgAlpha(Config.alphaBorder); border.width: 1
+    color: Theme.panelBg
+    border.color: Theme.borderColor; border.width: 1
 
     property bool loading: false
     property string error: ""
@@ -74,7 +74,7 @@ Rectangle {
         Text {
             anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
             text: "󰑐"; color: refMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaMeta)
-            font.family: Theme.fontFamily; font.pixelSize: 13
+            font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
             MouseArea { id: refMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.refresh() }
         }
     }
@@ -94,7 +94,7 @@ Rectangle {
             required property bool current
             required property bool local
             width: ListView.view.width; height: 38; radius: Config.radiusControl
-            color: dMa.containsMouse ? Theme.fgAlpha(Config.alphaHover) : "transparent"
+            color: dMa.containsMouse ? Theme.hoverBg : "transparent"
 
             Row {
                 anchors.left: parent.left; anchors.leftMargin: 8
@@ -102,14 +102,14 @@ Rectangle {
                 Text {
                     text: root.icon(type); anchors.verticalCenter: parent.verticalCenter
                     color: current ? Theme.green : Theme.fgAlpha(Config.alphaSecondary)
-                    font.family: Theme.fontFamily; font.pixelSize: 16
+                    font.family: Theme.fontFamily; font.pixelSize: Config.iconMd
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     Text {
                         text: local ? "This computer" : name
                         color: current ? Theme.green : Theme.fg
-                        font.family: Theme.fontFamily; font.pixelSize: 13
+                        font.family: Theme.fontFamily; font.pixelSize: Config.textSmall
                         font.weight: current ? Font.DemiBold : Font.Normal
                     }
                     Text {
@@ -123,7 +123,7 @@ Rectangle {
             Text {
                 anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                 text: root.busyId === devId ? "…" : (current ? "󰄬" : "")
-                color: Theme.green; font.family: Theme.fontFamily; font.pixelSize: 14
+                color: Theme.green; font.family: Theme.fontFamily; font.pixelSize: Config.textBody
             }
             MouseArea {
                 id: dMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor

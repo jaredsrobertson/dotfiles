@@ -72,7 +72,7 @@ Item {
             anchors.centerIn: parent; visible: list.count === 0 && root.emptyText !== ""
             width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
             text: root.emptyText; color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
         }
     }
 }

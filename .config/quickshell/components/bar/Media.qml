@@ -1,20 +1,20 @@
 import QtQuick
-import Quickshell
 import "../../globals"
+import "../controls"
 
 // Bar mini player: prev / play / next. "Artist — Title" slides out on hover
 // and for a few seconds on every track change. Scroll = music volume,
-// click the title = music panel, right-click = music panel.
+// click the title or right-click = music panel.
 Item {
     id: root
-    width: SystemState.mediaActive ? layout.implicitWidth + 16 : 0
+    width: SystemState.mediaActive ? layout.implicitWidth : 0
     height: parent.height
-    visible: SystemState.mediaActive
+    visible: width > 0
     clip: true
+    Behavior on width { Anim {} }
 
-    property bool isHovered: hoverMa.containsMouse
     property bool reveal: false             // track just changed
-    readonly property bool showTitle: (isHovered || reveal) && SystemState.mediaTitle !== ""
+    readonly property bool showTitle: (hover.hovered || reveal) && SystemState.mediaTitle !== ""
                                       && !SystemState.mediaLoading
 
     Connections {
@@ -28,122 +28,62 @@ Item {
     }
     Timer { id: revealTimer; interval: 5000; onTriggered: root.reveal = false }
 
-    Row {
-        id: layout
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.left: parent.left
-        anchors.leftMargin: 8
-        spacing: 2
-
-        // Previous
-        Item {
-            width: 22; height: root.height
-            Text {
-                anchors.centerIn: parent
-                font.family: Theme.fontFamily; font.pixelSize: 16
-                color: prevMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaBarIcon)
-                text: "󰒮"
-                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-            }
-            MouseArea {
-                id: prevMa; anchors.fill: parent
-                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: Music.prev()
-            }
-        }
-
-        // Play / Pause
-        Item {
-            width: 26; height: root.height
-            Text {
-                anchors.centerIn: parent
-                font.family: Theme.fontFamily; font.pixelSize: 20
-                color: playMa.containsMouse || SystemState.mediaLoading ? Theme.accent : Theme.fg
-                text: SystemState.mediaState === "playing" ? "󰏤" : "󰐊"
-                // Loading: pulse until audio really runs
-                SequentialAnimation on opacity {
-                    running: SystemState.mediaLoading; loops: Animation.Infinite
-                    onRunningChanged: if (!running) parent.opacity = 1
-                    NumberAnimation { from: 1.0; to: 0.3; duration: 500; easing.type: Easing.InOutQuad }
-                    NumberAnimation { from: 0.3; to: 1.0; duration: 500; easing.type: Easing.InOutQuad }
-                }
-                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-            }
-            MouseArea {
-                id: playMa; anchors.fill: parent
-                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: Music.toggle()
-            }
-        }
-
-        // Next
-        Item {
-            width: 22; height: root.height
-            Text {
-                anchors.centerIn: parent
-                font.family: Theme.fontFamily; font.pixelSize: 16
-                color: nextMa.containsMouse ? Theme.accent : Theme.fgAlpha(Config.alphaBarIcon)
-                text: "󰒭"
-                Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-            }
-            MouseArea {
-                id: nextMa; anchors.fill: parent
-                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: Music.next()
-            }
-        }
-
-        // Track info — expands on hover
-        Item {
-            id: trackInfoContainer
-            width: root.showTitle ? trackInfoText.width + 8 : 0
-            height: parent.height
-            clip: true
-            anchors.verticalCenter: parent.verticalCenter
-
-            Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
-
-            Text {
-                id: trackInfoText
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left; anchors.leftMargin: 6
-                font.family: Theme.fontFamily; font.pixelSize: 13
-                font.weight: Font.DemiBold; color: Theme.fg
-                width: Math.min(implicitWidth, 220)
-                elide: Text.ElideRight
-                opacity: root.showTitle ? 1.0 : 0.0
-                text: {
-                    if (SystemState.mediaArtist && SystemState.mediaTitle)
-                        return SystemState.mediaArtist + " — " + SystemState.mediaTitle;
-                    return SystemState.mediaTitle || "";
-                }
-                Behavior on opacity { NumberAnimation { duration: Config.animNormal } }
-            }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: ShellBus.call("toggleMusic", "")
-            }
-        }
-    }
-
-    // Hover detection for track info expansion; wheel = music volume
-    MouseArea {
-        id: hoverMa
-        anchors.fill: parent
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
-        onWheel: function(wheel) {
-            let step = wheel.angleDelta.y > 0 ? 5 : -5;
+    HoverHandler { id: hover }
+    WheelHandler {
+        onWheel: function(event) {
+            let step = event.angleDelta.y > 0 ? 5 : -5;
             Music.setVolume(Math.max(0, Math.min(100, Music.volume + step)));
         }
     }
 
-    // Right-click opens music menu
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.RightButton
-        onClicked: ShellBus.call("toggleMusic", "")
-    }
+    Row {
+        id: layout
+        height: parent.height
 
-    Behavior on width { NumberAnimation { duration: Config.animNormal; easing.type: Easing.OutQuint } }
+        BarButton { glyph: "󰒮"; onClicked: Music.prev(); onRightClicked: ShellBus.call("toggleMusic", "") }
+
+        BarButton {
+            glyph: SystemState.mediaState === "playing" ? "󰏤" : "󰐊"
+            size: Config.iconLg
+            glyphColor: SystemState.mediaLoading ? Theme.accent : Theme.fg
+            onClicked: Music.toggle()
+            onRightClicked: ShellBus.call("toggleMusic", "")
+            // Loading: pulse until audio really runs
+            SequentialAnimation on opacity {
+                running: SystemState.mediaLoading; loops: Animation.Infinite
+                onRunningChanged: if (!running) parent.opacity = 1
+                NumberAnimation { to: 0.3; duration: Config.animPulse; easing.type: Easing.InOutQuad }
+                NumberAnimation { to: 1.0; duration: Config.animPulse; easing.type: Easing.InOutQuad }
+            }
+        }
+
+        BarButton { glyph: "󰒭"; onClicked: Music.next(); onRightClicked: ShellBus.call("toggleMusic", "") }
+
+        // Track info — expands on hover / track change
+        Item {
+            width: root.showTitle ? title.width + 2 * Config.gapItem : 0
+            height: parent.height
+            clip: true
+            Behavior on width { Anim {} }
+
+            Label {
+                id: title
+                anchors.verticalCenter: parent.verticalCenter
+                x: Config.gapItem
+                width: Math.min(implicitWidth, 220)
+                bold: true
+                opacity: root.showTitle ? 1 : 0
+                Behavior on opacity { Anim {} }
+                text: SystemState.mediaArtist && SystemState.mediaTitle
+                    ? SystemState.mediaArtist + " — " + SystemState.mediaTitle
+                    : (SystemState.mediaTitle || "")
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: ShellBus.call("toggleMusic", "")
+            }
+        }
+    }
 }

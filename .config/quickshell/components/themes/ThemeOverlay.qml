@@ -1,17 +1,19 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
 import "../../globals"
 import "../controls"
 
-PanelWindow {
+// Theme picker (SUPER+Shift+T): one card per theme, drawn in its own colors.
+ShellOverlay {
     id: root
 
-    anchors { top: true; bottom: true; left: true; right: true }
-    exclusionMode: ExclusionMode.Ignore
-    color: "transparent"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    onDismissed: ShellBus.call("closeThemes", "")
+    // content + top padding + gap + footer + bottom
+    panel.width: Config.menuWidthWide
+    panel.height: Math.min(contentCol.implicitHeight + Config.overlayPadding + Config.gapBlock
+                           + footer.implicitHeight + Config.panelBottom,
+                           height * 0.80)
 
     // --- Data ---
     property var _themes: []
@@ -25,10 +27,10 @@ PanelWindow {
         function onThemeIdChanged() { root._activeId = Theme.themeId }
     }
 
-    onVisibleChanged: {
-        if (visible) {
+    onShownChanged: {
+        if (shown) {
             loadThemes.running = true;
-            backdrop.forceActiveFocus();
+            keys.forceActiveFocus();
         }
     }
 
@@ -59,234 +61,191 @@ PanelWindow {
         ShellBus.call("switchTheme", themeId);
     }
 
-    // =========================================================================
-    // Backdrop
-    // =========================================================================
-
-    MouseArea {
-        id: backdrop
-        anchors.fill: parent
+    Item {
+        id: keys
         focus: true
-        onClicked: ShellBus.call("closeThemes", "")
-
-        Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Escape) {
-                ShellBus.call("closeThemes", "");
-                event.accepted = true;
-            }
-        }
+        Keys.onEscapePressed: ShellBus.call("closeThemes", "")
     }
 
-    // =========================================================================
-    // Panel
-    // =========================================================================
-
-    Rectangle {
-        id: panel
-        width: Config.menuWidthWide
-        // content + top padding + gap + footer + bottom
-        height: Math.min(contentCol.implicitHeight + Config.overlayPadding + Config.gapBlock
-                         + footer.implicitHeight + Config.panelBottom,
-                         parent.height * 0.80)
-        anchors.centerIn: parent
-        color: Theme.bgAlpha(Config.menuOpacity)
-        border.color: Theme.fgAlpha(Config.alphaBorder)
-        border.width: 1
-        radius: Config.radiusPanel
+    Flickable {
+        id: flick
+        SmoothScroll { flickable: flick }
+        anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding
+        anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
+        contentHeight: contentCol.implicitHeight
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
 
-        MouseArea { anchors.fill: parent; onClicked: function(mouse) {} }
+        Column {
+            id: contentCol
+            width: parent.width
+            spacing: Config.gapBlock
 
-        Flickable {
-            id: flick
-            SmoothScroll { flickable: flick }
-            anchors.top: parent.top; anchors.topMargin: Config.overlayPadding
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.leftMargin: Config.overlayPadding; anchors.rightMargin: Config.overlayPadding
-            anchors.bottom: footer.top; anchors.bottomMargin: Config.gapBlock
-            contentHeight: contentCol.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
+            // =============================================================
+            // Theme Grid — 2 columns, each card in its own theme colors
+            // =============================================================
 
-            Column {
-                id: contentCol
+            Grid {
+                id: themeGrid
                 width: parent.width
+                columns: 2
                 spacing: Config.gapBlock
+                property real cellW: (width - spacing) / 2
 
-                // =============================================================
-                // Theme Grid — 2 columns, each card in its own theme colors
-                // =============================================================
+                Repeater {
+                    model: root._themes.length
 
-                Grid {
-                    id: themeGrid
-                    width: parent.width
-                    columns: 2
-                    spacing: Config.gapBlock
-                    property real cellW: (width - spacing) / 2
+                    // =====================================================
+                    // Theme Card
+                    // =====================================================
 
-                    Repeater {
-                        model: root._themes.length
+                    Rectangle {
+                        id: card
+                        property var t: root._themes[index]
+                        property var c: t ? t.colors : null
+                        property bool isActive: t ? t.id === root._activeId : false
+                        property bool isHovered: cardMa.containsMouse
 
-                        // =====================================================
-                        // Theme Card
-                        // =====================================================
+                        width: themeGrid.cellW
+                        height: 120
+                        radius: Config.radiusCard
+                        color: c ? c.bg : "#1a1b26"
+                        border.color: isActive ? (c ? c.accent : Theme.accent) : (isHovered ? Qt.rgba(1, 1, 1, 0.15) : "transparent")
+                        border.width: isActive ? 2 : (isHovered ? 1 : 0)
 
+                        Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnim {} }
+
+                        // --- Accent bar at top ---
                         Rectangle {
-                            id: card
-                            property var t: root._themes[index]
-                            property var c: t ? t.colors : null
-                            property bool isActive: t ? t.id === root._activeId : false
-                            property bool isHovered: cardMa.containsMouse
-
-                            width: themeGrid.cellW
-                            height: 120
+                            anchors.top: parent.top; anchors.topMargin: 1
+                            anchors.left: parent.left; anchors.leftMargin: 1
+                            anchors.right: parent.right; anchors.rightMargin: 1
+                            height: 4
                             radius: Config.radiusCard
-                            color: c ? c.bg : "#1a1b26"
-                            border.color: isActive ? (c ? c.accent : Theme.accent) : (isHovered ? Qt.rgba(1, 1, 1, 0.15) : "transparent")
-                            border.width: isActive ? 2 : (isHovered ? 1 : 0)
+                            color: c ? c.accent : "#7aa2f7"
 
-                            Behavior on border.color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: Config.animFast } }
-
-                            // --- Accent bar at top ---
+                            // Square off bottom corners
                             Rectangle {
-                                anchors.top: parent.top; anchors.topMargin: 1
-                                anchors.left: parent.left; anchors.leftMargin: 1
-                                anchors.right: parent.right; anchors.rightMargin: 1
-                                height: 4
-                                radius: Config.radiusCard
-                                color: c ? c.accent : "#7aa2f7"
-
-                                // Square off bottom corners
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    height: 3
-                                    color: parent.color
-                                }
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                height: 3
+                                color: parent.color
                             }
+                        }
 
-                            Column {
-                                anchors.fill: parent
-                                anchors.topMargin: 14
-                                anchors.leftMargin: 16
-                                anchors.rightMargin: 16
-                                anchors.bottomMargin: 12
-                                spacing: 10
+                        Column {
+                            anchors.fill: parent
+                            anchors.topMargin: 14
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.bottomMargin: 12
+                            spacing: 10
 
-                                // --- Name + Active badge ---
-                                Item {
-                                    width: parent.width; height: 22
+                            // --- Name + Active badge ---
+                            Item {
+                                width: parent.width; height: 22
+
+                                Text {
+                                    text: t ? t.name : ""
+                                    color: c ? c.fg : "#a9b1d6"
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Config.textHeader
+                                    font.weight: Font.DemiBold
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                Rectangle {
+                                    visible: card.isActive
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: activeLabel.implicitWidth + 12
+                                    height: 18; radius: height / 2
+                                    color: c ? c.accent : Theme.accent
 
                                     Text {
-                                        text: t ? t.name : ""
-                                        color: c ? c.fg : "#a9b1d6"
+                                        id: activeLabel
+                                        anchors.centerIn: parent
+                                        text: "Active"
+                                        color: c ? c.bg : "#1a1b26"
                                         font.family: Theme.fontFamily
-                                        font.pixelSize: Config.menuHeaderSize
-                                        font.weight: Font.DemiBold
-                                        anchors.verticalCenter: parent.verticalCenter
+                                        font.pixelSize: Config.textBadge
+                                        font.weight: Font.Bold
                                     }
+                                }
+                            }
+
+                            // --- Color swatches ---
+                            Row {
+                                spacing: 6
+
+                                Repeater {
+                                    model: c ? [
+                                        c.accent, c.accent_alt,
+                                        c.red, c.green, c.yellow,
+                                        c.blue, c.magenta, c.cyan, c.orange
+                                    ] : []
 
                                     Rectangle {
-                                        visible: card.isActive
+                                        required property string modelData
+                                        width: 18; height: 18; radius: height / 2
+                                        color: modelData
+                                        border.color: Qt.rgba(1, 1, 1, 0.1)
+                                        border.width: 1
+                                    }
+                                }
+                            }
+
+                            // --- Surface strip ---
+                            Row {
+                                width: parent.width; height: 12; spacing: 0
+
+                                Rectangle {
+                                    width: parent.width / 3; height: parent.height
+                                    radius: Config.radiusSmall
+                                    color: c ? c.surface0 : "#16161e"
+                                    // Square off right side
+                                    Rectangle {
                                         anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: activeLabel.implicitWidth + 12
-                                        height: 18; radius: 9
-                                        color: c ? c.accent : Theme.accent
-
-                                        Text {
-                                            id: activeLabel
-                                            anchors.centerIn: parent
-                                            text: "Active"
-                                            color: c ? c.bg : "#1a1b26"
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: Config.textBadge
-                                            font.weight: Font.Bold
-                                        }
+                                        width: 4; height: parent.height
+                                        color: parent.color
                                     }
                                 }
-
-                                // --- Color swatches ---
-                                Row {
-                                    spacing: 6
-
-                                    Repeater {
-                                        model: c ? [
-                                            c.accent, c.accent_alt,
-                                            c.red, c.green, c.yellow,
-                                            c.blue, c.magenta, c.cyan, c.orange
-                                        ] : []
-
-                                        Rectangle {
-                                            required property string modelData
-                                            width: 18; height: 18; radius: 9
-                                            color: modelData
-                                            border.color: Qt.rgba(1, 1, 1, 0.1)
-                                            border.width: 1
-                                        }
-                                    }
+                                Rectangle {
+                                    width: parent.width / 3; height: parent.height
+                                    color: c ? c.surface1 : "#1e2030"
                                 }
-
-                                // --- Surface strip ---
-                                Row {
-                                    width: parent.width; height: 12; spacing: 0
-
+                                Rectangle {
+                                    width: parent.width / 3; height: parent.height
+                                    radius: Config.radiusSmall
+                                    color: c ? c.surface2 : "#24283b"
+                                    // Square off left side
                                     Rectangle {
-                                        width: parent.width / 3; height: parent.height
-                                        radius: Config.radiusSmall
-                                        color: c ? c.surface0 : "#16161e"
-                                        // Square off right side
-                                        Rectangle {
-                                            anchors.right: parent.right
-                                            width: 4; height: parent.height
-                                            color: parent.color
-                                        }
-                                    }
-                                    Rectangle {
-                                        width: parent.width / 3; height: parent.height
-                                        color: c ? c.surface1 : "#1e2030"
-                                    }
-                                    Rectangle {
-                                        width: parent.width / 3; height: parent.height
-                                        radius: Config.radiusSmall
-                                        color: c ? c.surface2 : "#24283b"
-                                        // Square off left side
-                                        Rectangle {
-                                            anchors.left: parent.left
-                                            width: 4; height: parent.height
-                                            color: parent.color
-                                        }
+                                        anchors.left: parent.left
+                                        width: 4; height: parent.height
+                                        color: parent.color
                                     }
                                 }
                             }
+                        }
 
-                            // --- Click to apply ---
-                            MouseArea {
-                                id: cardMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.applyTheme(t.id)
-                            }
+                        // --- Click to apply ---
+                        MouseArea {
+                            id: cardMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.applyTheme(t.id)
                         }
                     }
                 }
             }
         }
-
-        PanelFooter { id: footer; text: "click apply  ·  Super+T cycle  ·  Esc close" }
-
-        // Scroll fade at the bottom of the grid
-        Rectangle {
-            anchors.bottom: flick.bottom
-            anchors.left: flick.left; anchors.right: flick.right
-            height: 24
-            visible: flick.contentHeight > flick.height
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 1.0; color: Theme.bgAlpha(Config.menuOpacity) }
-            }
-        }
     }
+
+    PanelFooter { id: footer; text: "click apply  ·  Super+T cycle  ·  Esc close" }
+
+    ScrollFade { target: flick }
 }

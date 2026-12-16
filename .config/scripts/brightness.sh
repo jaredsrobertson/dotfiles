@@ -16,7 +16,8 @@
 #   set <pct>         set absolute brightness 0-100
 #   up   [step]       increase by step% (default 5), print new brightness 0-100
 #   down [step]       decrease by step% (default 5), print new brightness 0-100
-#                     (prints nothing with no backend, so callers can skip the OSD)
+#                     and write it to $XDG_RUNTIME_DIR/quickshell-osd-brightness
+#                     (the QuickShell OSD); nothing with no backend
 #   dim               save current, drop to 10% (idle warning)
 #   restore           restore the value saved by `dim`
 #
@@ -43,6 +44,7 @@ DDC_VCP="10"
 # in $XDG_RUNTIME_DIR (cleared at logout/reboot). After plugging in a DDC
 # monitor mid-session: rm "$XDG_RUNTIME_DIR/brightness-backend"
 BACKEND_CACHE="${XDG_RUNTIME_DIR:-/tmp}/brightness-backend"
+OSD_FILE="${XDG_RUNTIME_DIR:-/tmp}/quickshell-osd-brightness"
 
 detect_backend() {
     if compgen -G "/sys/class/backlight/*" > /dev/null 2>&1 \
@@ -121,15 +123,19 @@ case "$CMD" in
         sign="+"; [[ "$CMD" == "down" ]] && sign="-"
         if [[ "$BACKEND" == "brightnessctl" ]]; then
             # -m set prints the device line after the change: one call, no re-read
-            brightnessctl "${BL[@]}" -m set "${STEP}%${sign}" 2>/dev/null \
-                | awk -F, '{gsub("%","",$4); print $4}' || true
+            new="$(brightnessctl "${BL[@]}" -m set "${STEP}%${sign}" 2>/dev/null \
+                | awk -F, '{gsub("%","",$4); print $4}' || true)"
         else
             cur="$(get_pct)"; cur="${cur:-50}"
             delta=$STEP; [[ "$sign" == "-" ]] && delta=$(( -STEP ))
             new=$(( cur + delta )); (( new < 1 )) && new=1; (( new > 100 )) && new=100
             set_pct "$new"
-            echo "$new"
         fi
+        [[ -n "$new" ]] || exit 0
+        echo "$new"
+        # QuickShell OSD channel (components/osd/Osd.qml watches it). Only the
+        # keys use up/down, so idle dim/restore and the slider never show it.
+        echo "$new" > "$OSD_FILE" 2>/dev/null || true
         ;;
     dim)
         [[ "$BACKEND" == "none" ]] && exit 0

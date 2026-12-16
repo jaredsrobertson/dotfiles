@@ -83,7 +83,7 @@ Item {
             font.pixelSize: current ? 18 : 16
             font.weight: current ? Font.DemiBold : Font.Normal
             topPadding: 4; bottomPadding: 4
-            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnimation { duration: 200 } }
+            Behavior on color { enabled: !SystemState.themeSwitching; ColorAnim { duration: Config.animNormal } }
             MouseArea {
                 anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                 onClicked: Music.seek(root.lines[parent.index][0] / 1000)
@@ -104,7 +104,7 @@ Item {
             width: parent.width; topPadding: 12
             text: root.plain; wrapMode: Text.WordWrap; lineHeight: 1.35
             color: Theme.fgAlpha(Config.alphaBarIcon)
-            font.family: Theme.fontFamily; font.pixelSize: 15
+            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
         }
     }
 
@@ -115,7 +115,7 @@ Item {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.state_ === "instrumental" ? "󰝚" : "󰍬"
-            color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: 28
+            color: Theme.fgAlpha(Config.alphaMuted); font.family: Theme.fontFamily; font.pixelSize: Config.displaySm
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -130,7 +130,7 @@ Item {
                 return "";
             }
             color: Theme.fgAlpha(Config.alphaMuted)
-            font.family: Theme.fontFamily; font.pixelSize: Config.menuTextSize
+            font.family: Theme.fontFamily; font.pixelSize: Config.textBody
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
