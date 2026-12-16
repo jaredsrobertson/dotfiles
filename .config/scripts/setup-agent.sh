@@ -1,29 +1,34 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup-agent.sh — local AI "manager" agent: Ollama (CUDA) + model, Python venv
-# with voice stack (faster-whisper, Piper, openWakeWord), launcher, checks.
+# setup-agent.sh — local AI stack, same script on desktop and laptop (NVIDIA):
+#   Ollama (CUDA) sized to the detected GPU, agent venv (+ voice libs),
+#   Claude Code, Open WebUI (browser) and Alpaca (GTK) chat front ends.
 #
 #   ~/.config/scripts/setup-agent.sh [flags]
 #
-# Over SSH from the laptop, run it inside tmux so a dropped link can't kill a
-# model download half-way:
+# Over SSH, run it inside tmux so a dropped link can't kill it half-way:
 #   ssh desktop -t 'tmux new -A -s agent-setup ~/.config/scripts/setup-agent.sh'
 #
-# Non-interactive: one sudo password at the start (skipped if sudo is cached
-# or with --no-sudo), then no prompts. Idempotent: every step checks first,
-# so re-running only does what's missing or changed. Log:
-# ~/.local/state/agent/setup.log
+# Downloads NO models (LLM, voice, embedding). Pull your own:
+#   ollama pull <name>; then set [llm].model in ~/.config/agent/local.toml
+#   agent --fetch-voice      (voice models, when you want voice)
+#
+# Non-interactive: one sudo password at the start (skipped if cached or with
+# --no-sudo), then no prompts. Idempotent: every step checks first; re-run
+# after a dotfiles pull or a GPU change. Log: ~/.local/state/agent/setup.log
 #
 # Flags:
-#   --model NAME      pull NAME instead of config.toml [llm].model
-#   --no-voice        skip voice deps, voice + wake word downloads
-#   --no-sudo         skip root steps (packages, ollama drop-in, services)
+#   --no-voice        skip voice Python deps (portaudio, whisper, piper, oww)
+#   --no-webui        skip Open WebUI
+#   --no-alpaca       skip Alpaca (and flatpak)
+#   --upgrade-ui      upgrade Open WebUI + Alpaca to their latest versions
 #   --enable-voice    enable + start the agent-voice user service
+#   --no-sudo         skip root steps (packages, ollama drop-in, services)
 #   --no-check        skip the final `agent --check`
 #
 # Root changes (what sudo is for):
-#   pacman -S --needed: ollama-cuda uv portaudio tailscale openssh
-#   /etc/systemd/system/ollama.service.d/override.conf  (from .config/system/)
+#   pacman -S --needed: ollama-cuda uv tailscale openssh curl [flatpak] [portaudio]
+#   /etc/systemd/system/ollama.service.d/override.conf  (generated per GPU)
 #   systemctl enable --now ollama tailscaled
 # =============================================================================
 set -uo pipefail   # NOT -e: each step reports its own failure, the rest go on.
@@ -32,31 +37,29 @@ CFG_DIR="$HOME/.config/agent"
 DATA="$HOME/.local/share/agent"
 VENV="$DATA/venv"
 STATE="$HOME/.local/state/agent"
-PYVER="3.11"       # openWakeWord -> tflite-runtime: no wheels past 3.11
-OVERRIDE_SRC="$HOME/.config/system/ollama-override.conf"
+PYVER="3.11"                  # openWakeWord -> tflite-runtime: no wheels past 3.11
+WEBUI_DIR="$HOME/.local/share/open-webui"
+WEBUI_PY="3.12"               # open-webui: >=3.11,<3.13
+ALPACA_ID="com.jeffser.Alpaca"
 OVERRIDE_DST="/etc/systemd/system/ollama.service.d/override.conf"
 
-MODEL=""
-VOICE=true
-SUDO=true
-ENABLE_VOICE=false
-CHECK=true
+VOICE=true; WEBUI=true; ALPACA=true; UPGRADE_UI=false
+ENABLE_VOICE=false; SUDO=true; CHECK=true
 for arg in "$@"; do
     case "$arg" in
-        --model=*)      MODEL="${arg#*=}" ;;
-        --model)        MODEL="__next__" ;;
         --no-voice)     VOICE=false ;;
-        --no-sudo)      SUDO=false ;;
+        --no-webui)     WEBUI=false ;;
+        --no-alpaca)    ALPACA=false ;;
+        --upgrade-ui)   UPGRADE_UI=true ;;
         --enable-voice) ENABLE_VOICE=true ;;
+        --no-sudo)      SUDO=false ;;
         --no-check)     CHECK=false ;;
-        -h|--help)      sed -n '2,30p' "$0"; exit 0 ;;
-        *)  if [[ "$MODEL" == "__next__" ]]; then MODEL="$arg"
-            else echo "Unknown argument: $arg" >&2; exit 2; fi ;;
+        -h|--help)      sed -n '2,32p' "$0"; exit 0 ;;
+        *)              echo "Unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
-[[ "$MODEL" == "__next__" ]] && { echo "--model needs a value" >&2; exit 2; }
 
-mkdir -p "$STATE" "$DATA"
+mkdir -p "$STATE/backups" "$DATA"
 exec > >(tee -a "$STATE/setup.log") 2>&1
 printf '\n##### setup-agent %s #####\n' "$(date -Is)"
 
@@ -65,28 +68,45 @@ section() { printf '\n=== %s ===\n' "$*"; }
 warn()    { printf '  ! %s\n' "$*" >&2; WARNED+=("$*"); }
 die()     { printf '\nError: %s\n' "$*" >&2; exit 1; }
 WARNED=()
+webui_ver() { "$WEBUI_DIR/venv/bin/python" -c 'import importlib.metadata as m; print(m.version("open-webui"))' 2>/dev/null; }
 
 # =============================================================================
-# 0. Preconditions
+# 0. Preconditions + hardware
 # =============================================================================
-section "Preconditions"
+section "Machine"
 [[ $EUID -ne 0 ]] || die "run as your user, not root (sudo is used per step)"
 command -v pacman &>/dev/null || die "pacman not found — this targets CachyOS/Arch"
 [[ -f "$CFG_DIR/config.toml" ]] || die "$CFG_DIR/config.toml missing — pull dotfiles first"
 [[ -z "${TMUX:-}" && -n "${SSH_CONNECTION:-}" ]] \
     && warn "over SSH without tmux: a dropped link kills the run (re-run is safe, but use tmux)"
 
-if [[ -z "$MODEL" ]]; then
-    MODEL="$(sed -nE 's/^model[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$CFG_DIR/config.toml" | head -1)"
-fi
-[[ -n "$MODEL" ]] || die "no model in config.toml [llm].model"
-say "model: $MODEL   voice: $VOICE   sudo: $SUDO"
+# Same rule as hypr/hw.lua: a battery means laptop.
+if compgen -G "/sys/class/power_supply/BAT*" >/dev/null; then ROLE=laptop; else ROLE=desktop; fi
+RAM_GIB=$(awk '/^MemTotal:/ {printf "%d", $2/1048576 + 0.5}' /proc/meminfo)
 
-if command -v nvidia-smi &>/dev/null && nvidia-smi &>/dev/null; then
-    say "GPU: $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader)"
+# NVIDIA only (both machines).
+GPU_NAME=""; VRAM_MIB=0
+if command -v nvidia-smi &>/dev/null \
+    && IFS=, read -r GPU_NAME VRAM_MIB < <(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null | head -1) \
+    && [[ -n "$GPU_NAME" ]]; then
+    GPU_NAME="${GPU_NAME# }"; VRAM_MIB="${VRAM_MIB// /}"
 else
-    warn "nvidia-smi failed: no working NVIDIA driver — Ollama will fall back to CPU"
+    die "nvidia-smi failed: no working NVIDIA driver (check: nvidia-smi; pacman -Q | grep nvidia)"
 fi
+
+# Ollama sizing from VRAM. KV cache is q8_0 with flash attention, so these
+# context lengths leave most of the card for weights.
+if   (( VRAM_MIB >= 11000 )); then CTX=32768
+elif (( VRAM_MIB >=  7500 )); then CTX=16384
+else                               CTX=8192
+fi
+# Laptop: unload sooner so the dGPU can power down on battery (hybrid mode).
+if [[ $ROLE == laptop ]]; then KEEP_ALIVE=5m; else KEEP_ALIVE=30m; fi
+
+say "role:   $ROLE"
+say "GPU:    $GPU_NAME, $(( (VRAM_MIB + 512) / 1024 )) GiB VRAM"
+say "RAM:    $RAM_GIB GiB (a model larger than VRAM spills into RAM: runs, but slower)"
+say "Ollama: context $CTX, keep-alive $KEEP_ALIVE"
 
 # =============================================================================
 # 1. sudo: ask once, keep alive for the run
@@ -109,11 +129,12 @@ if $SUDO; then
 fi
 
 # =============================================================================
-# 2. Packages (official repos only: pacman, no AUR needed)
+# 2. Packages (official repos)
 # =============================================================================
 section "Packages"
 PKGS=(ollama-cuda uv tailscale openssh curl)
-$VOICE && PKGS+=(portaudio)
+$VOICE  && PKGS+=(portaudio)
+$ALPACA && PKGS+=(flatpak)
 mapfile -t MISSING < <(pacman -T "${PKGS[@]}" 2>/dev/null)
 if (( ${#MISSING[@]} == 0 )); then
     say "all present: ${PKGS[*]}"
@@ -123,20 +144,31 @@ elif $SUDO; then
 else
     warn "missing (no sudo): ${MISSING[*]} — sudo pacman -S --needed ${MISSING[*]}"
 fi
-if pacman -Q ollama &>/dev/null && ! pacman -Q ollama-cuda &>/dev/null; then
-    warn "plain 'ollama' installed without 'ollama-cuda': CPU only. sudo pacman -S ollama-cuda"
-fi
 
 # =============================================================================
-# 3. Ollama service: drop-in + enable
+# 3. Ollama service: generated drop-in + enable
 # =============================================================================
 section "Ollama service"
-if $SUDO && [[ -f "$OVERRIDE_SRC" ]]; then
-    if sudo cmp -s "$OVERRIDE_SRC" "$OVERRIDE_DST"; then
+OVERRIDE_NEW="$STATE/ollama-override.conf"
+cat > "$OVERRIDE_NEW" <<EOF
+# Generated by ~/.config/scripts/setup-agent.sh for this machine ($ROLE,
+# $GPU_NAME, $(( (VRAM_MIB + 512) / 1024 )) GiB). Re-run the script to regenerate.
+[Service]
+# Localhost only: agent, Open WebUI and Alpaca use 127.0.0.1; the other
+# machine goes through SSH, never an exposed API.
+Environment="OLLAMA_HOST=127.0.0.1:11434"
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+Environment="OLLAMA_CONTEXT_LENGTH=$CTX"
+Environment="OLLAMA_KEEP_ALIVE=$KEEP_ALIVE"
+Environment="OLLAMA_MAX_LOADED_MODELS=1"
+EOF
+if $SUDO; then
+    OLLAMA_CHANGED=false
+    if sudo cmp -s "$OVERRIDE_NEW" "$OVERRIDE_DST"; then
         say "drop-in up to date"
-        OLLAMA_CHANGED=false
     else
-        sudo install -Dm644 -o root -g root "$OVERRIDE_SRC" "$OVERRIDE_DST" \
+        sudo install -Dm644 -o root -g root "$OVERRIDE_NEW" "$OVERRIDE_DST" \
             && say "drop-in installed: $OVERRIDE_DST" || warn "drop-in install failed"
         sudo systemctl daemon-reload
         OLLAMA_CHANGED=true
@@ -152,35 +184,22 @@ if $SUDO && [[ -f "$OVERRIDE_SRC" ]]; then
         sudo systemctl enable --now tailscaled && say "enabled tailscaled" || warn "could not enable tailscaled"
     fi
 else
-    $SUDO || say "skipped (no sudo)"
+    say "skipped (no sudo); generated drop-in left at $OVERRIDE_NEW"
 fi
 
-# Wait for the API (fresh start can take a few seconds to init CUDA)
 API="http://127.0.0.1:11434"
 for _ in $(seq 1 30); do curl -fsS "$API/api/version" &>/dev/null && break; sleep 1; done
 if curl -fsS "$API/api/version" &>/dev/null; then
-    say "API up: $(curl -fsS "$API/api/version")"
+    NMODELS=$(ollama list 2>/dev/null | tail -n +2 | grep -c .)
+    say "API up: $(curl -fsS "$API/api/version"), $NMODELS model(s) pulled"
 else
     warn "Ollama API not answering on $API (journalctl -u ollama -e)"
 fi
 
 # =============================================================================
-# 4. Model
+# 4. Agent venv (uv-managed Python $PYVER, independent of system python)
 # =============================================================================
-section "Model"
-if ! command -v ollama &>/dev/null; then
-    warn "ollama CLI missing — skipped"
-elif grep -qxF -e "$MODEL" -e "$MODEL:latest" < <(ollama list 2>/dev/null | awk 'NR>1 {print $1}'); then
-    say "$MODEL already pulled"
-else
-    say "pulling $MODEL (several GB; resumes if interrupted)"
-    ollama pull "$MODEL" || warn "pull failed: ollama pull $MODEL"
-fi
-
-# =============================================================================
-# 5. Python venv (uv-managed Python $PYVER, independent of system python)
-# =============================================================================
-section "Python venv"
+section "Agent venv"
 if ! command -v uv &>/dev/null; then
     warn "uv missing — skipped venv (sudo pacman -S uv)"
 else
@@ -190,14 +209,9 @@ else
         rm -rf "$VENV"
         uv venv --python "$PYVER" "$VENV" && say "created $VENV" || warn "uv venv failed"
     fi
-
     REQ="$CFG_DIR/requirements.txt"
     REQ_USE="$STATE/requirements.effective.txt"
-    if $VOICE; then
-        cp "$REQ" "$REQ_USE"
-    else
-        grep -E '^ollama' "$REQ" > "$REQ_USE"
-    fi
+    if $VOICE; then cp "$REQ" "$REQ_USE"; else grep -E '^ollama' "$REQ" > "$REQ_USE"; fi
     STAMP="$STATE/requirements.sha256"
     if [[ -x "$VENV/bin/python" ]]; then
         if [[ "$(sha256sum < "$REQ_USE")" == "$(cat "$STAMP" 2>/dev/null)" ]]; then
@@ -205,72 +219,128 @@ else
         else
             say "installing requirements ($(grep -cvE '^\s*(#|$)' "$REQ_USE") packages)"
             if uv pip install --python "$VENV/bin/python" -r "$REQ_USE"; then
-                sha256sum < "$REQ_USE" > "$STAMP"
-                say "ok"
+                sha256sum < "$REQ_USE" > "$STAMP"; say "ok"
             else
                 warn "uv pip install failed — see log"
             fi
         fi
     fi
 fi
-
-# =============================================================================
-# 6. Voice assets: Piper voice + openWakeWord models
-# =============================================================================
-section "Voice assets"
-if ! $VOICE; then
-    say "skipped (--no-voice)"
-elif [[ ! -x "$VENV/bin/python" ]]; then
-    warn "no venv — skipped"
-else
-    TTS_VOICE="$(sed -nE 's/^tts_voice[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$CFG_DIR/config.toml" | head -1)"
-    WAKEWORD="$(sed -nE 's/^wakeword[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$CFG_DIR/config.toml" | head -1)"
-    VOICES="$DATA/voices"
-    mkdir -p "$VOICES"
-    if [[ -f "$VOICES/$TTS_VOICE.onnx" && -f "$VOICES/$TTS_VOICE.onnx.json" ]]; then
-        say "Piper voice $TTS_VOICE present"
-    else
-        # piper-tts >= 1.9 is `piper_tts`; older releases are `piper`
-        if "$VENV/bin/python" -c 'import piper_tts' 2>/dev/null; then PMOD=piper_tts; else PMOD=piper; fi
-        (cd "$VOICES" && "$VENV/bin/python" -m "$PMOD.download_voices" --download-dir "$VOICES" "$TTS_VOICE") \
-            && say "downloaded Piper voice $TTS_VOICE" || warn "Piper voice download failed ($TTS_VOICE)"
-    fi
-    if "$VENV/bin/python" - "$WAKEWORD" <<'PY'
-import sys
-import openwakeword
-from openwakeword.utils import download_models
-download_models(model_names=[sys.argv[1]])
-PY
-    then say "openWakeWord models ready ($WAKEWORD)"
-    else warn "openWakeWord model download failed"
-    fi
-fi
-
-# =============================================================================
-# 7. Launcher, Claude Code, SSH/Tailscale, voice service
-# =============================================================================
-section "Launcher"
 chmod +x "$HOME/.local/bin/agent" "$CFG_DIR/agent.py" 2>/dev/null && say "agent launcher executable"
-mkdir -p "$STATE/backups"
 
-section "Claude Code"
-if command -v claude &>/dev/null; then
-    say "claude $(claude --version 2>/dev/null | head -1)"
+# Per-machine config, seeded once (untracked; never overwritten).
+LOCAL="$CFG_DIR/local.toml"
+if [[ -f "$LOCAL" ]]; then
+    say "local.toml present"
 else
-    warn "claude not on PATH — claude_code tool disabled until installed (curl -fsSL https://claude.ai/install.sh | bash)"
+    cat > "$LOCAL" <<EOF
+# Per-machine agent overrides ($ROLE). Untracked; merged over config.toml.
+[llm]
+model = ""          # ollama pull <name>, then put the name here (agent --models)
+
+[peer]
+host = ""           # Tailscale name of the other machine, for remote_command
+EOF
+    say "seeded $LOCAL — set [llm].model and [peer].host"
 fi
 
-section "Laptop link"
-LAPTOP="$(sed -nE '/^\[laptop\]/,/^\[/ s/^host[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$CFG_DIR/config.toml" | head -1)"
+# =============================================================================
+# 5. Claude Code (official native installer -> ~/.local/bin/claude, auto-updates)
+# =============================================================================
+section "Claude Code"
+CLAUDE_BIN="$(command -v claude || true)"
+[[ -z "$CLAUDE_BIN" && -x "$HOME/.local/bin/claude" ]] && CLAUDE_BIN="$HOME/.local/bin/claude"
+if [[ -n "$CLAUDE_BIN" ]]; then
+    say "present: $("$CLAUDE_BIN" --version 2>/dev/null | head -1)"
+else
+    say "installing (curl -fsSL https://claude.ai/install.sh | bash)"
+    if curl -fsSL https://claude.ai/install.sh | bash; then
+        say "installed — run 'claude' once to log in"
+    else
+        warn "Claude Code install failed"
+    fi
+fi
+
+# =============================================================================
+# 6. Open WebUI (own venv, user unit on 127.0.0.1:8080)
+# =============================================================================
+section "Open WebUI"
+WV="$WEBUI_DIR/venv"
+if ! $WEBUI; then
+    say "skipped (--no-webui)"
+elif ! command -v uv &>/dev/null; then
+    warn "uv missing — skipped"
+else
+    if [[ ! -x "$WV/bin/open-webui" ]]; then
+        say "installing into $WV (large: pulls torch; several minutes)"
+        mkdir -p "$WEBUI_DIR/data"
+        if { [[ -x "$WV/bin/python" ]] || uv venv --python "$WEBUI_PY" "$WV"; } \
+            && uv pip install --python "$WV/bin/python" open-webui; then
+            say "installed $(webui_ver)"
+        else
+            warn "Open WebUI install failed — see log"
+        fi
+    elif $UPGRADE_UI; then
+        if uv pip install --python "$WV/bin/python" -U open-webui; then
+            say "upgraded to $(webui_ver)"
+            systemctl --user restart open-webui.service 2>/dev/null || true
+        else
+            warn "Open WebUI upgrade failed"
+        fi
+    else
+        say "present $(webui_ver) (--upgrade-ui to update)"
+    fi
+    if [[ -x "$WV/bin/open-webui" ]]; then
+        systemctl --user daemon-reload
+        if systemctl --user is-enabled --quiet open-webui.service 2>/dev/null; then
+            say "service enabled: http://127.0.0.1:8080"
+        elif systemctl --user enable --now open-webui.service; then
+            say "service enabled + started: http://127.0.0.1:8080 (first start takes ~1 min)"
+        else
+            warn "could not enable open-webui.service"
+        fi
+    fi
+fi
+
+# =============================================================================
+# 7. Alpaca (Flathub, per-user install)
+# =============================================================================
+section "Alpaca"
+if ! $ALPACA; then
+    say "skipped (--no-alpaca)"
+elif ! command -v flatpak &>/dev/null; then
+    warn "flatpak missing — skipped (sudo pacman -S flatpak)"
+else
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    if flatpak info --user "$ALPACA_ID" &>/dev/null; then
+        if $UPGRADE_UI; then
+            flatpak update --user -y --noninteractive "$ALPACA_ID" && say "updated" || warn "Alpaca update failed"
+        else
+            say "present (--upgrade-ui to update)"
+        fi
+    elif flatpak install --user -y --noninteractive flathub "$ALPACA_ID"; then
+        say "installed — in Alpaca, add an Ollama instance at http://127.0.0.1:11434"
+    else
+        warn "Alpaca install failed"
+    fi
+fi
+
+# =============================================================================
+# 8. Link to the other machine, voice service
+# =============================================================================
+section "Peer link"
 if command -v tailscale &>/dev/null && tailscale status &>/dev/null; then
     say "tailscale up"
 else
     warn "tailscale not logged in: run 'sudo tailscale up' once (prints a login URL)"
 fi
-if ssh -o BatchMode=yes -o ConnectTimeout=5 "$LAPTOP" true 2>/dev/null; then
-    say "ssh $LAPTOP ok (key auth)"
+PEER="$(sed -nE '/^\[peer\]/,/^\[/ s/^host[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$LOCAL" | head -1)"
+if [[ -z "$PEER" ]]; then
+    say "[peer].host not set in local.toml — remote_command off"
+elif ssh -o BatchMode=yes -o ConnectTimeout=5 "$PEER" true 2>/dev/null; then
+    say "ssh $PEER ok (key auth)"
 else
-    warn "ssh $LAPTOP failed: set [laptop].host in ~/.config/agent/local.toml, then ssh-copy-id $LAPTOP"
+    warn "ssh $PEER failed: ssh-copy-id $PEER (key auth needed)"
 fi
 
 section "Voice service"
@@ -281,16 +351,15 @@ if $ENABLE_VOICE && $VOICE; then
 elif systemctl --user is-enabled --quiet agent-voice.service 2>/dev/null; then
     say "agent-voice already enabled"
 else
-    say "not enabled (opt-in): --enable-voice, or try it first: agent --voice"
+    say "not enabled (opt-in): agent --fetch-voice, try agent --voice, then --enable-voice"
 fi
 
 # =============================================================================
-# 8. Health check
+# 9. Health check
 # =============================================================================
 if $CHECK && [[ -x "$VENV/bin/python" ]]; then
     section "Check"
-    if $VOICE; then "$HOME/.local/bin/agent" --check --voice; else "$HOME/.local/bin/agent" --check; fi \
-        || warn "agent --check reported failures (above)"
+    "$HOME/.local/bin/agent" --check || warn "agent --check reported failures (above)"
 fi
 
 # =============================================================================
@@ -299,6 +368,9 @@ if (( ${#WARNED[@]} )); then
     say "Warnings:"
     printf '    - %s\n' "${WARNED[@]}"
 fi
-say "Text:   agent            (REPL)   |  agent \"check hyprctl configerrors\""
-say "Voice:  agent --voice    (wake word: say 'hey jarvis')"
-say "Log:    $STATE/actions.jsonl   setup log: $STATE/setup.log"
+say "Models:  ollama pull <name>; set [llm].model in ~/.config/agent/local.toml"
+say "Agent:   agent (tools) | agent --chat | agent --models | /model NAME in the REPL"
+say "Web UI:  http://127.0.0.1:8080  (from the other machine: ssh -L 8080:127.0.0.1:8080 <host>)"
+say "Alpaca:  app launcher, or flatpak run $ALPACA_ID"
+say "Voice:   agent --fetch-voice, then agent --voice"
+say "Logs:    $STATE/actions.jsonl   $STATE/setup.log"

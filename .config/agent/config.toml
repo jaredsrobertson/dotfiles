@@ -6,13 +6,12 @@
 
 [llm]
 host  = "http://127.0.0.1:11434"
-# 6.6 GB Q4, native tool calling, 256K max context. Leaves ~4 GB on the
-# 3080 Ti for KV cache + faster-whisper. Heavier alternative: "qwen3:14b"
-# (9.3 GB, tight at 12 GB once context grows).
-model = "qwen3.5:9b"
-num_ctx   = 32768
+# Empty: set it per machine in local.toml, or pass --model. `agent --models`
+# lists what's pulled. Models are never downloaded by setup or the agent.
+model = ""
+num_ctx   = 0           # 0: Ollama's OLLAMA_CONTEXT_LENGTH (setup sizes it to VRAM)
 max_steps = 10          # tool-call rounds per request before giving up
-think     = false       # qwen3.x thinking mode: slower, sometimes better plans
+think     = false       # thinking mode for models that support it
 
 [files]
 # read_file / write_file only touch paths under these roots ($HOME-relative ok).
@@ -47,7 +46,7 @@ confirm = [
     "dotfiles restore", "dotfiles stash",
     "theme-switch",
     "hyprctl reload", "hyprctl dispatch",
-    "ollama pull", "ollama rm",
+    "ollama rm",
     "notify-send",
 ]
 # Refused anywhere in argv (glob): file-writing or never-ending flags.
@@ -63,18 +62,20 @@ permission_mode = "acceptEdits"
 max_turns = 30
 timeout   = 1800
 
-[laptop]
-# Reached over Tailscale (MagicDNS name or 100.x IP). Key auth only (BatchMode).
-# Remote commands go through the same [commands] whitelist.
-host = "laptop"
+[peer]
+# The other machine (desktop <-> laptop), reached over Tailscale (MagicDNS name
+# or 100.x IP), key auth only (BatchMode). Set host per machine in local.toml;
+# empty disables remote_command. Remote commands use the same [commands] whitelist.
+host = ""
 user = ""               # empty: ssh config / current user
 connect_timeout = 8
 
 [voice]
 wakeword   = "hey_jarvis"       # openWakeWord pre-trained model name
 threshold  = 0.5
-stt_model  = "small.en"         # faster-whisper: tiny.en base.en small.en medium.en distil-large-v3
+stt_model  = "small.en"         # faster-whisper model name
 stt_device = "cuda"             # falls back to cpu if CUDA libs fail to load
+# Voice models are fetched only by `agent --fetch-voice` (you run it).
 tts_voice  = "en_US-lessac-medium"
 silence_ms = 900                # end of utterance after this much quiet
 max_record_s = 20

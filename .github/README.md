@@ -33,7 +33,7 @@ Root helpers are copied root-owned from `.config/system/`; nothing in `$HOME` ru
 - `~/.config/scripts/setup-autologin.sh enable` (optional: autologin + hyprlock as login screen)
 - `~/.config/git/local` for private git settings (untracked)
 - `gh auth login` (git credentials)
-- Desktop, optional: `~/.config/scripts/setup-agent.sh` (local AI agent, see below)
+- Optional, either machine: `~/.config/scripts/setup-agent.sh` (local AI, see below)
 
 ## Layout
 
@@ -50,15 +50,22 @@ Root helpers are copied root-owned from `.config/system/`; nothing in `$HOME` ru
 
 Keybind help in session: `SUPER + /`.
 
-## Local agent (desktop)
+## Local AI (desktop + laptop)
 
-Ollama (`ollama-cuda`, `qwen3.5:9b`) + tool-calling agent that edits dotfiles, runs whitelisted commands here and on the laptop (SSH over Tailscale), and hands coding jobs to `claude -p`. Optional voice: openWakeWord ("hey jarvis") → faster-whisper (CUDA) → agent → Piper.
+Same script on both machines (NVIDIA): detects role (battery), GPU and VRAM, then installs `ollama-cuda` with a generated service drop-in (context 32K / 16K / 8K by VRAM, shorter keep-alive on the laptop so the dGPU sleeps), the agent venv, Claude Code (native installer, if missing), Open WebUI (user unit, `127.0.0.1:8080`) and Alpaca (Flatpak). **No models are downloaded**: `ollama pull <name>`, then set `[llm].model` in `~/.config/agent/local.toml`.
+
+The agent edits dotfiles, runs whitelisted commands here and on the other machine (`[peer].host`, SSH over Tailscale), and hands coding jobs to `claude -p`. Optional voice: openWakeWord → faster-whisper → agent → Piper.
 
 ```sh
 ssh desktop -t 'tmux new -A -s agent-setup ~/.config/scripts/setup-agent.sh'   # one sudo prompt, then unattended; re-run safe
-agent                      # REPL      agent "why did quickshell restart?"   # one-shot
+agent                      # agent REPL (tools)   /model NAME, /models, /chat, /tools, /clear
+agent --chat               # plain chat, streamed, no tools
+agent "why did quickshell restart?"   agent --model NAME …   agent --models
+agent --fetch-voice        # voice models, only when you ask
 agent --voice              # wake word loop   (--enable-voice on setup: user unit agent-voice)
 agent --check [--voice]    # health: API, model, tool call, GPU offload, ssh, voice libs
 ```
 
-Guardrails live in code, not the prompt: file tools only under `[files].roots` (symlinks resolved, deny list), commands only by whitelisted argv prefix with no shell, every write / risky command / Claude job asks y/N (spoken "confirm" in voice mode; no TTY → refused), every tool call logged to `~/.local/state/agent/actions.jsonl`, old file versions backed up next to it. Per-machine overrides (laptop hostname, model): `~/.config/agent/local.toml` (untracked).
+Flags: `--no-voice`, `--no-webui`, `--no-alpaca`, `--upgrade-ui`, `--enable-voice`, `--no-sudo`, `--no-check`. Open WebUI runs with `OFFLINE_MODE=True` (no Hugging Face downloads; document upload/voice in the web UI need that removed).
+
+Guardrails live in code, not the prompt: file tools only under `[files].roots` (symlinks resolved, deny list), commands only by whitelisted argv prefix with no shell, every write / risky command / Claude job asks y/N (spoken "confirm" in voice mode; no TTY → refused), every tool call logged to `~/.local/state/agent/actions.jsonl`, old file versions backed up next to it. Per-machine overrides (model, peer host): `~/.config/agent/local.toml` (untracked, seeded by setup).
