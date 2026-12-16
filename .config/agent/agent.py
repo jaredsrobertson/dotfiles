@@ -4,15 +4,21 @@ agent.py — local "manager" agent: Ollama LLM + tools + optional voice.
 
     agent                       text REPL (works over SSH)
     agent "restart quickshell"  one request, then exit
+    agent --chat ["…"]          plain chat, no tools (streamed)
+    agent --model NAME          any of the above with another model
+    agent --models              list pulled models
     agent --voice               wake word -> speech -> agent -> speech
-    agent --check               health check (Ollama, model, tool call, voice libs)
+    agent --fetch-voice         download the voice models (only on request)
+    agent --check [--voice]     health check (Ollama, model, tool call, voice libs)
+
+REPL: /model NAME, /models, /chat, /tools, /clear.
 
 Run through ~/.local/bin/agent (venv + CUDA lib path). Config:
 ~/.config/agent/config.toml, overrides in ~/.config/agent/local.toml.
 
 Tools: read_file, list_dir, edit_file, write_file (dotfiles roots only),
-run_command (argv whitelist, no shell), laptop_command (same whitelist over
-SSH/Tailscale), claude_code (`claude -p` headless coding job).
+run_command (argv whitelist, no shell), remote_command (same whitelist on the
+other machine over SSH/Tailscale), claude_code (`claude -p` headless coding job).
 
 Guardrails, enforced here, not by the model:
   * paths: resolved (symlinks followed) and checked against [files] roots/deny
@@ -195,7 +201,8 @@ TOOLS = [
     _fn("run_command", "Run a whitelisted command on this desktop (no shell: no pipes, globs, &&, $VARS). "
         "`dotfiles <git args>` runs git on the dotfiles bare repo.",
         {"command": S}, ["command"]),
-    _fn("laptop_command", "Run a whitelisted command on the laptop over SSH (Tailscale). Same whitelist.",
+    _fn("remote_command", "Run a whitelisted command on the other machine (desktop <-> laptop) over SSH. "
+        "Same whitelist.",
         {"command": S}, ["command"]),
     _fn("claude_code", "Hand a coding job to Claude Code (headless). Use for real code changes in a project, "
         "not for small config edits you can do with edit_file. Returns Claude's summary.",
@@ -279,10 +286,12 @@ class Tools:
             raise Refused("user declined")
         return self._run(expand_argv(argv), self.cfg["commands"]["timeout"])
 
-    def t_laptop_command(self, command):
+    def t_remote_command(self, command):
         argv = shlex.split(command)
         tier = self.g.classify(argv)
-        lp = self.cfg["laptop"]
+        lp = self.cfg["peer"]
+        if not lp.get("host"):
+            return "ERROR: no [peer].host set in ~/.config/agent/local.toml"
         target = f"{lp['user']}@{lp['host']}" if lp.get("user") else lp["host"]
         if tier == "confirm" and not self.g.ask(f"Run on {target}: {command}"):
             raise Refused("user declined")
@@ -314,11 +323,11 @@ class Tools:
 # =============================================================================
 # Agent loop
 # =============================================================================
-SYSTEM = """You are the local manager agent on Jared's CachyOS + Hyprland desktop (Ryzen 9800X3D, RTX 3080 Ti).
+SYSTEM = """You are the local manager agent on Jared's CachyOS + Hyprland {machine}.
 Dotfiles: bare git repo ~/.dotfiles with work tree ~ (`dotfiles status` etc. via run_command).
 Layout: ~/.config/hypr/*.lua (Hyprland Lua config, hosts/ per machine), ~/.config/quickshell/ (bar, QML),
 ~/.config/scripts/, ~/.local/bin/theme-switch, ~/bootstrap.sh. Hyprland reloads on save; check `hyprctl configerrors`.
-QuickShell runs as user unit `quickshell`. The laptop shares the same dotfiles; reach it with laptop_command.
+QuickShell runs as user unit `quickshell`. Desktop and laptop share the same dotfiles; {peer}
 
 Rules:
 - Use tools for facts; never invent file contents or command output. Read a file before editing it.
@@ -328,12 +337,42 @@ Rules:
 - Replies may be spoken aloud: short, plain sentences, no markdown tables, no code blocks unless asked."""
 
 
+def machine() -> str:
+    """'laptop (NVIDIA ..., 8 GiB VRAM)' — same detection as hypr/hw.lua: a battery means laptop."""
+    role = "laptop" if list(Path("/sys/class/power_supply").glob("BAT*")) else "desktop"
+    try:
+        gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=5).stdout.strip().splitlines()[0]
+        return f"{role} ({gpu})"
+    except Exception:
+        return role
+
+
+def system_prompt(cfg: dict) -> str:
+    host = cfg["peer"].get("host")
+    peer = f"reach the other machine ({host}) with remote_command." if host else "remote_command is not configured."
+    return SYSTEM.format(machine=machine(), peer=peer)
+
+
+CHAT_SYSTEM = "You are a helpful assistant running locally. Be concise."
+
+
+def llm_options(cfg: dict) -> dict:
+    n = cfg["llm"].get("num_ctx", 0)
+    return {"num_ctx": n} if n else {}
+
+
 class Agent:
-    def __init__(self, cfg: dict, tools: Tools):
+    """tools=None: plain chat (no tools, streamed)."""
+
+    def __init__(self, cfg: dict, tools: Tools | None):
         import ollama  # venv dependency
         self.cfg, self.tools = cfg, tools
         self.client = ollama.Client(host=cfg["llm"]["host"])
-        self.messages: list = [{"role": "system", "content": SYSTEM}]
+        self.reset()
+
+    def reset(self):
+        self.messages: list = [{"role": "system", "content": system_prompt(self.cfg) if self.tools else CHAT_SYSTEM}]
 
     def _trim(self, keep: int = 60):
         if len(self.messages) <= keep:
@@ -347,10 +386,11 @@ class Agent:
         llm = self.cfg["llm"]
         self.messages.append({"role": "user", "content": text})
         self._trim()
+        if self.tools is None:
+            return self._chat_stream()
         for _ in range(llm["max_steps"]):
             resp = self.client.chat(model=llm["model"], messages=self.messages, tools=TOOLS,
-                                    think=llm.get("think", False),
-                                    options={"num_ctx": llm["num_ctx"]})
+                                    think=llm.get("think", False), options=llm_options(self.cfg))
             msg = resp.message
             self.messages.append(msg)
             if not msg.tool_calls:
@@ -362,6 +402,18 @@ class Agent:
                 out = self.tools.dispatch(name, args)
                 self.messages.append({"role": "tool", "content": out, "tool_name": name})
         return "Stopped: too many tool steps for one request."
+
+    def _chat_stream(self) -> str:
+        llm, parts = self.cfg["llm"], []
+        for chunk in self.client.chat(model=llm["model"], messages=self.messages, stream=True,
+                                      think=llm.get("think", False), options=llm_options(self.cfg)):
+            piece = chunk.message.content or ""
+            parts.append(piece)
+            print(piece, end="", flush=True)
+        print()
+        text = "".join(parts).strip()
+        self.messages.append({"role": "assistant", "content": text})
+        return text
 
 
 # =============================================================================
@@ -386,6 +438,49 @@ def show_tool(name, args):
 # =============================================================================
 # Voice: openWakeWord -> faster-whisper -> agent -> Piper
 # =============================================================================
+VOICE_DATA = HOME / ".local/share/agent"
+
+
+def voice_missing(cfg: dict) -> list[str]:
+    """Voice model files not on disk yet (nothing is downloaded implicitly)."""
+    import openwakeword
+    v, missing = cfg["voice"], []
+    ww_dir = Path(openwakeword.__file__).parent / "resources/models"
+    if not list(ww_dir.glob(f"{v['wakeword']}*.onnx")):
+        missing.append(f"wake word {v['wakeword']}")
+    if not (VOICE_DATA / "voices" / f"{v['tts_voice']}.onnx").exists():
+        missing.append(f"Piper voice {v['tts_voice']}")
+    try:
+        from faster_whisper import download_model
+        download_model(v["stt_model"], local_files_only=True, cache_dir=str(VOICE_DATA / "whisper"))
+    except Exception:
+        missing.append(f"Whisper {v['stt_model']}")
+    return missing
+
+
+def fetch_voice(cfg: dict) -> int:
+    """Explicit, user-run download of the three voice models in [voice]."""
+    from faster_whisper import download_model
+    from openwakeword.utils import download_models
+    v = cfg["voice"]
+    print(f"wake word: {v['wakeword']}")
+    download_models(model_names=[v["wakeword"]])
+    print(f"Whisper: {v['stt_model']}")
+    download_model(v["stt_model"], cache_dir=str(VOICE_DATA / "whisper"))
+    print(f"Piper voice: {v['tts_voice']}")
+    vdir = VOICE_DATA / "voices"
+    vdir.mkdir(parents=True, exist_ok=True)
+    try:
+        import piper_tts  # noqa: F401
+        mod = "piper_tts.download_voices"
+    except ImportError:
+        mod = "piper.download_voices"
+    r = subprocess.run([sys.executable, "-m", mod, "--download-dir", str(vdir), v["tts_voice"]], cwd=vdir)
+    left = voice_missing(cfg)
+    print("missing: " + ", ".join(left) if left else "voice models ready")
+    return 1 if left or r.returncode else 0
+
+
 class Voice:
     RATE = 16000
     FRAME = 1280  # 80 ms, what openWakeWord expects
@@ -400,24 +495,28 @@ class Voice:
         except ImportError:  # piper-tts < 1.9
             from piper import PiperVoice
 
+        missing = voice_missing(cfg)
+        if missing:
+            raise RuntimeError(f"voice models missing ({', '.join(missing)}): run `agent --fetch-voice`")
+
         self.np, self.sd, self.v = np, sd, cfg["voice"]
         self.in_dev = self.v["input_device"] or None
         self.out_dev = self.v["output_device"] or None
         self.ww = Model(wakeword_models=[self.v["wakeword"]], inference_framework="onnx")
 
+        wkw = {"download_root": str(VOICE_DATA / "whisper"), "local_files_only": True}
         self.stt = None
         if self.v["stt_device"] == "cuda":
             try:
-                self.stt = WhisperModel(self.v["stt_model"], device="cuda", compute_type="float16")
+                self.stt = WhisperModel(self.v["stt_model"], device="cuda", compute_type="float16", **wkw)
                 list(self.stt.transcribe(np.zeros(self.RATE, dtype=np.float32))[0])  # loads cuDNN now
             except Exception as e:
                 print(f"[voice] CUDA STT failed ({e}); using CPU", file=sys.stderr)
                 self.stt = None
         if self.stt is None:
-            self.stt = WhisperModel(self.v["stt_model"], device="cpu", compute_type="int8")
+            self.stt = WhisperModel(self.v["stt_model"], device="cpu", compute_type="int8", **wkw)
 
-        voice_dir = HOME / ".local/share/agent/voices"
-        self.tts = PiperVoice.load(str(voice_dir / f"{self.v['tts_voice']}.onnx"))
+        self.tts = PiperVoice.load(str(VOICE_DATA / "voices" / f"{self.v['tts_voice']}.onnx"))
 
     def beep(self, hz=880, ms=120):
         t = self.np.linspace(0, ms / 1000, int(self.RATE * ms / 1000), endpoint=False)
@@ -489,6 +588,21 @@ class Voice:
 # =============================================================================
 # Health check
 # =============================================================================
+NO_MODEL = ("no model set: `ollama pull <name>`, then set [llm].model in ~/.config/agent/local.toml "
+            "or pass --model (`agent --models` lists pulled models)")
+
+
+def list_models(cfg: dict) -> int:
+    import ollama
+    models = ollama.Client(host=cfg["llm"]["host"]).list().models
+    if not models:
+        print("no models pulled (ollama pull <name>)")
+    for m in models:
+        mark = "*" if m.model in (cfg["llm"]["model"], f"{cfg['llm']['model']}:latest") else " "
+        print(f"{mark} {m.model:40} {m.size / 2**30:6.1f} GiB")
+    return 0
+
+
 def check(cfg: dict, voice: bool) -> int:
     import ollama
     ok = True
@@ -499,30 +613,40 @@ def check(cfg: dict, voice: bool) -> int:
         print(f"  {'ok ' if good else 'FAIL'} {name}{': ' + detail if detail else ''}")
 
     llm = cfg["llm"]
+    print(f"  ·   machine: {machine()}")
     try:
         c = ollama.Client(host=llm["host"])
         names = [m.model for m in c.list().models]
-        res("ollama reachable", True, llm["host"])
-        res("model pulled", llm["model"] in names or f"{llm['model']}:latest" in names, llm["model"])
-        r = c.chat(model=llm["model"], think=False, options={"num_ctx": 4096},
-                   messages=[{"role": "user", "content": "Check the uptime using a tool."}],
-                   tools=[TOOLS[4]])
-        calls = r.message.tool_calls or []
-        res("tool call", bool(calls), f"{calls[0].function.name}({dict(calls[0].function.arguments)})" if calls
-            else (r.message.content or "")[:80])
-        ps = c.ps().models
-        if ps:
-            m = ps[0]
-            res("on GPU", m.size_vram >= m.size, f"{m.size_vram / 2**30:.1f}/{m.size / 2**30:.1f} GiB in VRAM")
+        res("ollama reachable", True, f"{llm['host']}, {len(names)} model(s) pulled")
+        if not llm["model"]:
+            print(f"  warn {NO_MODEL}")
+        elif llm["model"] not in names and f"{llm['model']}:latest" not in names:
+            res("model pulled", False, f"{llm['model']} (ollama pull {llm['model']})")
+        else:
+            r = c.chat(model=llm["model"], think=False, options={"num_ctx": 4096},
+                       messages=[{"role": "user", "content": "Check the uptime using a tool."}],
+                       tools=[TOOLS[4]])
+            calls = r.message.tool_calls or []
+            res("tool call", bool(calls), f"{llm['model']}: " + (
+                f"{calls[0].function.name}({dict(calls[0].function.arguments)})" if calls
+                else (r.message.content or "")[:80]))
+            ps = c.ps().models
+            if ps:
+                m = ps[0]
+                res("on GPU", m.size_vram >= m.size,
+                    f"{m.size_vram / 2**30:.1f}/{m.size / 2**30:.1f} GiB in VRAM")
     except Exception as e:
         res("ollama", False, str(e))
 
     res("claude on PATH", bool(shutil.which(cfg["claude"]["bin"])))
-    lp = cfg["laptop"]
-    r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", lp["host"], "true"],
-                       capture_output=True, text=True)
-    print(f"  {'ok ' if r.returncode == 0 else 'warn'} ssh {lp['host']}"
-          f"{'' if r.returncode == 0 else ': ' + r.stderr.strip()[:120]}")
+    host = cfg["peer"].get("host")
+    if not host:
+        print("  warn [peer].host not set (remote_command off)")
+    else:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, "true"],
+                           capture_output=True, text=True)
+        print(f"  {'ok ' if r.returncode == 0 else 'warn'} ssh {host}"
+              f"{'' if r.returncode == 0 else ': ' + r.stderr.strip()[:120]}")
 
     if voice:
         try:
@@ -536,27 +660,87 @@ def check(cfg: dict, voice: bool) -> int:
 # =============================================================================
 # Main
 # =============================================================================
+REPL_HELP = """/model NAME  switch model     /models  list pulled models
+/tools       agent mode (tools)  /chat  plain chat (no tools)
+/clear       forget the conversation       Ctrl-D  quit"""
+
+
+def repl(cfg: dict, make_agent, chat: bool):
+    agent = make_agent(chat)
+    while True:
+        mode = "chat" if agent.tools is None else "agent"
+        print(f"{mode} · {cfg['llm']['model']} · /help", file=sys.stderr)
+        while True:
+            try:
+                text = input("\033[36m›\033[0m ").strip()
+            except EOFError:
+                print()
+                return 0
+            if not text:
+                continue
+            cmd, _, arg = text.partition(" ")
+            if cmd == "/help":
+                print(REPL_HELP)
+            elif cmd == "/models":
+                try:
+                    list_models(cfg)
+                except Exception as e:
+                    print(f"error: {e}", file=sys.stderr)
+            elif cmd == "/model" and arg:
+                cfg["llm"]["model"] = arg.strip()
+                break
+            elif cmd in ("/chat", "/tools"):
+                agent = make_agent(cmd == "/chat")
+                break
+            elif cmd == "/clear":
+                agent.reset()
+                print("cleared", file=sys.stderr)
+            else:
+                try:
+                    reply = agent.ask(text, on_tool=show_tool)
+                    if agent.tools is not None:  # chat mode already streamed it
+                        print(reply)
+                except Exception as e:
+                    print(f"error: {e}", file=sys.stderr)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="local manager agent")
     ap.add_argument("prompt", nargs="*", help="one request; omit for a REPL")
+    ap.add_argument("--chat", action="store_true", help="plain chat, no tools")
     ap.add_argument("--voice", action="store_true", help="wake-word voice loop")
-    ap.add_argument("--check", action="store_true", help="health check and exit")
     ap.add_argument("--model", help="override [llm].model")
+    ap.add_argument("--models", action="store_true", help="list pulled models")
+    ap.add_argument("--check", action="store_true", help="health check (add --voice for voice libs)")
+    ap.add_argument("--fetch-voice", action="store_true", help="download the voice models in [voice]")
     a = ap.parse_args()
 
     cfg = load_config()
     if a.model:
         cfg["llm"]["model"] = a.model
+    if a.models:
+        return list_models(cfg)
+    if a.fetch_voice:
+        return fetch_voice(cfg)
     if a.check:
         return check(cfg, voice=a.voice)
+    if not cfg["llm"]["model"]:
+        print(NO_MODEL, file=sys.stderr)
+        return 2
 
     log = ActionLog(cfg)
     voice = Voice(cfg) if a.voice else None
     guard = Guard(cfg, voice.confirm if voice else tty_confirm)
-    agent = Agent(cfg, Tools(cfg, guard, log))
-    log.write(tool="session", args={"mode": "voice" if voice else "text", "model": cfg["llm"]["model"]})
+    tools = Tools(cfg, guard, log)
+
+    def make_agent(chat: bool) -> Agent:
+        return Agent(cfg, None if chat else tools)
+
+    log.write(tool="session", args={"mode": "voice" if voice else ("chat" if a.chat else "text"),
+                                    "model": cfg["llm"]["model"]})
 
     if voice:
+        agent = make_agent(False)
         print(f"[voice] listening for '{cfg['voice']['wakeword']}' (Ctrl-C to quit)", file=sys.stderr)
         while True:
             voice.wait_wake()
@@ -574,22 +758,13 @@ def main() -> int:
             voice.say(reply)
 
     if a.prompt:
-        print(agent.ask(" ".join(a.prompt), on_tool=show_tool))
+        agent = make_agent(a.chat)
+        reply = agent.ask(" ".join(a.prompt), on_tool=show_tool)
+        if not a.chat:
+            print(reply)
         return 0
 
-    print(f"agent · {cfg['llm']['model']} · Ctrl-D to quit", file=sys.stderr)
-    while True:
-        try:
-            text = input("\033[36m›\033[0m ").strip()
-        except EOFError:
-            print()
-            return 0
-        if not text:
-            continue
-        try:
-            print(agent.ask(text, on_tool=show_tool))
-        except Exception as e:
-            print(f"error: {e}", file=sys.stderr)
+    return repl(cfg, make_agent, a.chat)
 
 
 if __name__ == "__main__":

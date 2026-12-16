@@ -1,0 +1,26 @@
+[Unit]
+Description=Open WebUI (browser chat front end for Ollama) on 127.0.0.1:8080
+Documentation=https://docs.openwebui.com
+After=network-online.target
+
+[Service]
+Type=simple
+# Venv created by ~/.config/scripts/setup-agent.sh
+ExecStart=%h/.local/share/open-webui/venv/bin/open-webui serve --host 127.0.0.1 --port 8080
+Environment=DATA_DIR=%h/.local/share/open-webui/data
+Environment=OLLAMA_BASE_URL=http://127.0.0.1:11434
+# Single user, localhost only: no login page. Only takes effect on a fresh
+# DATA_DIR (before any account exists).
+Environment=WEBUI_AUTH=False
+Environment=ENABLE_OPENAI_API=False
+# No implicit model downloads: blocks Hugging Face fetches (embedding /
+# reranker / whisper models) and the version check. Document upload (RAG)
+# and voice input in the UI need those models; drop this line to allow them.
+Environment=OFFLINE_MODE=True
+Environment=ANONYMIZED_TELEMETRY=False
+Environment=DO_NOT_TRACK=True
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
