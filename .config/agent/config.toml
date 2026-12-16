@@ -56,7 +56,9 @@ timeout = 60            # seconds per command
 [claude]
 # Coding jobs handed to Claude Code headless (`claude -p`). Always confirmed.
 bin = "claude"
-workdirs      = ["~/code", "~/projects", "~"]   # cwd must be one of these or under them
+# cwd must be one of these or under them; a missing dir under one is created
+# (after the confirm). /tmp: scratch jobs ("write a script in /tmp").
+workdirs      = ["~", "/tmp"]
 allowed_tools = "Read,Grep,Glob,Edit,Write,Bash(git status:*),Bash(git diff:*),Bash(git log:*)"
 permission_mode = "acceptEdits"
 max_turns = 30
