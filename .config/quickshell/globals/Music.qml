@@ -122,6 +122,30 @@ Singleton {
                                   index: index || 0, shuffle: !!shuffle, total: total || 0 });
     }
 
+    // Play by name (agent / voice: "play feliz navidad"). Spotify search, best
+    // result first (track, album, playlist or artist); YouTube when Spotify
+    // finds nothing or fails. Progress in queryStatus, read over IPC.
+    property string queryStatus: ""
+    function playQuery(query) {
+        queryStatus = "searching: " + query;
+        SystemState.mediaLoading = true;
+        request("search", { query: query }, function(rows, err) {
+            if (rows && rows.length) { _playRow(rows[0], "Spotify"); return; }
+            request("yt_search", { query: query }, function(yrows, yerr) {
+                if (yrows && yrows.length) { _playRow(yrows[0], "YouTube"); return; }
+                SystemState.mediaLoading = false;
+                queryStatus = "error: nothing found for '" + query + "'"
+                    + (err ? " (Spotify: " + err + ")" : "") + (yerr ? " (YouTube: " + yerr + ")" : "");
+            });
+        });
+    }
+    function _playRow(r, via) {
+        if (!r.kind || r.kind === "track") play(r.uri);
+        else playContext(r.uri, "", 0, false, 0);
+        queryStatus = "playing " + (r.kind || "track") + ": " + r.name
+            + (r.artist ? " by " + r.artist : "") + " (" + via + ")";
+    }
+
     // =========================================================================
     // Daemon
     // =========================================================================

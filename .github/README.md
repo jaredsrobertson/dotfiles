@@ -54,7 +54,7 @@ Keybind help in session: `SUPER + /`.
 
 Same script on both machines (NVIDIA): detects role (battery), GPU and VRAM, then installs `ollama-cuda` with a generated service drop-in (context 32K / 16K / 8K by VRAM, shorter keep-alive on the laptop so the dGPU sleeps), the agent venv, Claude Code (native installer, if missing), Open WebUI (user unit, `127.0.0.1:8080`) and Alpaca (Flatpak). **No models are downloaded**: `ollama pull <name>`, then set `[llm].model` in `~/.config/agent/local.toml`.
 
-The agent edits dotfiles, runs whitelisted commands here and on the other machine (`[peer].host`, SSH over Tailscale), and hands coding jobs to `claude -p`. Optional voice: openWakeWord → faster-whisper → agent → Piper.
+The agent opens web pages (`open_url`, http/https only), starts apps from `[apps]` (`launch_app`), plays music by name through the QuickShell music panel (`music`: "hey jarvis, play feliz navidad"; Spotify, YouTube fallback), edits dotfiles, runs whitelisted commands here and on the other machine (`[peer].host`, SSH over Tailscale), and hands coding jobs to `claude -p`. Optional voice: openWakeWord → faster-whisper → agent → Piper.
 
 ```sh
 ssh desktop -t 'tmux new -A -s agent-setup ~/.config/scripts/setup-agent.sh'   # one sudo prompt, then unattended; re-run safe
