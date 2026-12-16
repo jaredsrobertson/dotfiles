@@ -5,6 +5,7 @@
 # Usage:
 #   transparency-toggle.sh global    # Cycle all windows: solid → blur → glass → solid
 #   transparency-toggle.sh window    # Cycle focused window: solid → blur → glass → solid
+#   transparency-toggle.sh global|window solid|blur|glass   # set a mode directly
 #
 # Global presets live in ~/.config/hypr/transparency.lua, which also applies
 # the persisted mode on every config load — so reloads keep the mode and no
@@ -24,7 +25,15 @@ WINDOW_STATES="/tmp/hypr-transparency-windows"
 
 mkdir -p "$STATE_DIR"
 
+# Optional 2nd arg: set this mode instead of cycling.
+WANT="${2:-}"
+case "$WANT" in
+    ""|solid|blur|glass) ;;
+    *) echo "unknown mode '$WANT' (solid|blur|glass)" >&2; exit 2 ;;
+esac
+
 next_mode() {
+    [[ -n "$WANT" ]] && { echo "$WANT"; return; }
     local current="$1"
     case "$current" in
         solid) echo "blur" ;;
@@ -109,7 +118,7 @@ case "${1:-global}" in
         notify_mode "$NEXT" "$CLASS"
         ;;
     *)
-        echo "Usage: transparency-toggle.sh {global|window}" >&2
+        echo "Usage: transparency-toggle.sh {global|window} [solid|blur|glass]" >&2
         exit 1
         ;;
 esac

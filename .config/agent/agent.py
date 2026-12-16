@@ -269,9 +269,10 @@ TOOLS = [
     _fn("desktop", "Desktop control on this machine. workspace: focus workspace `value`. move_window: move the "
         "active window to workspace `value`. windows: list open windows. volume: output volume `value` 0-100. "
         "mute: toggle output mute. brightness: screen `value` 0-100. power_mode: `value` low|balanced|max|"
-        "gaming-on|gaming-off. lock: lock the screen. screen_off: turn displays off.",
+        "gaming-on|gaming-off. transparency: window look `value` solid|blur|glass for all windows, or "
+        "`window glass` etc. for the focused window only. lock: lock the screen. screen_off: turn displays off.",
         {"action": {"type": "string", "enum": ["workspace", "move_window", "windows", "volume", "mute",
-                                               "brightness", "power_mode", "lock", "screen_off"]},
+                                               "brightness", "power_mode", "transparency", "lock", "screen_off"]},
          "value": {"type": "string", "description": "number or mode, see action"}},
         ["action"]),
     _fn("look_at_screen", "Take a screenshot of the focused monitor and answer a question about it "
@@ -633,6 +634,15 @@ class Tools:
             if shutil.which("powerprofilesctl"):   # the system layer, not just the saved state
                 state += f", power-profiles-daemon={self._sess(['powerprofilesctl', 'get']).stdout.strip() or '?'}"
             return ran(r, f"power mode set: {state}") + ("" if not r.returncode else f" (now {state})")
+        if action == "transparency":
+            words = value.replace(",", " ").split()
+            scope = "window" if "window" in words or "focused" in words or "this" in words else "global"
+            mode = next((w for w in words if w in ("solid", "blur", "glass")),
+                        "solid" if {"opaque", "off", "none"} & set(words) else None)
+            if not mode:
+                raise Refused("transparency needs solid, blur or glass (add `window` for the focused window only)")
+            r = self._sess([str(scripts / "transparency-toggle.sh"), scope, mode], timeout=20)
+            return ran(r, f"transparency {mode} ({'focused window' if scope == 'window' else 'all windows'})")
         if action == "lock":
             return ran(self._sess(["loginctl", "lock-session"]), "locked")
         if action == "screen_off":
@@ -792,7 +802,7 @@ Rules:
 - Writes and risky commands ask the user; a decline is final for that action.
 - Desktop: open_url for web pages, launch_app for apps ({apps}), music for playing songs or artists by name
   and play/pause/next ("Play X" means music(action=play, query=X), not a browser), ui for QuickShell panels,
-  theme ({themes}), desktop for workspaces/volume/brightness/power mode/lock, look_at_screen for what's on
+  theme ({themes}), desktop for workspaces/volume/brightness/power mode/window transparency/lock, look_at_screen for what's on
   screen, timer for reminders ("remind me in 10 minutes to ..."). {web}
 - memory: save only lasting facts or preferences the user wants remembered.
 - Replies may be spoken aloud: short, plain sentences, no markdown, no lists or code blocks unless asked.
@@ -888,10 +898,23 @@ class Agent:
         if self.tools is not None:
             self.tools.new_turn()
         tools = tool_list(self.cfg) if self.tools is not None else None
-        for _ in range(llm["max_steps"]):
+        nudged = False
+        for step in range(llm["max_steps"]):
             content, calls = self._stream(tools, on_text)
+            if not calls and not content.strip() and not self.cancel.is_set() and step > 0 and not nudged:
+                # Some models stop with an empty turn after a tool result (all of it
+                # went to hidden thinking). Nudge once instead of ending silently.
+                nudged = True
+                print("\033[2m[agent] empty reply after a tool; asking the model to continue\033[0m", file=sys.stderr)
+                self.messages.append({"role": "user", "content": "(Continue: finish the remaining steps of my "
+                                      "request with tools, then answer in one or two sentences.)"})
+                continue
             self.messages.append({"role": "assistant", "content": content, **({"tool_calls": calls} if calls else {})})
             if not calls or self.cancel.is_set():
+                if not content.strip() and not self.cancel.is_set():
+                    content = "Sorry, the model gave no answer. Please ask again."
+                    if on_text:
+                        on_text(content)
                 return content.strip()
             for call in calls:
                 if self.cancel.is_set():
