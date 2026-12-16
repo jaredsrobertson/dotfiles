@@ -529,7 +529,7 @@ class Mic:
         info = sd.query_devices(dev, "input")
         self.name, self.index = info["name"], info["index"]
         try:
-            sd.check_input_settings(device=dev, samplerate=self.RATE, channels=1, dtype="float32")
+            sd.check_input_settings(device=dev, samplerate=self.RATE, channels=1, dtype="int16")
             self.rate = self.RATE
         except Exception:
             self.rate = int(info["default_samplerate"])
@@ -543,15 +543,30 @@ class Mic:
         np = self.np
         block = self.FRAME if self.rate == self.RATE else round(self.FRAME * self.rate / self.RATE)
         g = gcd(self.RATE, self.rate)
-        with self.sd.InputStream(samplerate=self.rate, channels=1, dtype="float32",
+        # int16 capture: the format openWakeWord and Whisper are fed, and the
+        # one PortAudio's ALSA path to PipeWire handles reliably (float32 came
+        # back saturated on the laptop).
+        with self.sd.InputStream(samplerate=self.rate, channels=1, dtype="int16",
                                  blocksize=block, device=self.dev) as st:
             while True:
                 x, _ = st.read(block)
-                x = x[:, 0]
+                x = x[:, 0].copy()
+                if self.rate == self.RATE and self.gain == 1.0:
+                    yield x
+                    continue
+                f = x.astype(np.float32)
                 if self.rate != self.RATE:
                     from scipy.signal import resample_poly  # openWakeWord dependency
-                    x = resample_poly(x, self.RATE // g, self.rate // g)
-                yield (np.clip(x * self.gain, -1.0, 1.0) * 32767).astype(np.int16)
+                    f = resample_poly(f, self.RATE // g, self.rate // g)
+                yield np.clip(f * self.gain, -32768, 32767).astype(np.int16)
+
+
+def wake_scores(ww, mic: Mic):
+    """(frame, score) for every 80 ms frame: the one wake-word path used by
+    both --voice and --voice-debug."""
+    with closing(mic.frames()) as frames:
+        for frame in frames:
+            yield frame, max(ww.predict(frame).values())
 
 
 def list_inputs():
@@ -576,10 +591,9 @@ def voice_debug(cfg: dict, device=None) -> int:
     print(f"\nusing {mic.describe()}\nwake word '{v['wakeword']}', threshold {thr}. "
           f"Say it a few times; Ctrl-C to stop.\n")
     peak, quiet_s = 0.0, 0.0
-    for frame in mic.frames():  # until Ctrl-C
+    for frame, score in wake_scores(ww, mic):  # until Ctrl-C
         rms = float(np.sqrt(np.mean((frame.astype(np.float32) / 32768) ** 2))) or 1e-9
         db = 20 * np.log10(rms)
-        score = max(ww.predict(frame).values())
         peak = max(peak, score)
         quiet_s = quiet_s + 0.08 if db < -55 else 0.0
         bar = "#" * max(0, min(30, int((db + 60) / 2)))
@@ -638,10 +652,9 @@ class Voice:
 
     def wait_wake(self):
         self.ww.reset()
-        with closing(self.mic.frames()) as mic:
-            for frame in mic:
-                if max(self.ww.predict(frame).values()) >= self.v["threshold"]:
-                    return
+        for _, score in wake_scores(self.ww, self.mic):
+            if score >= self.v["threshold"]:
+                return score
 
     def listen(self, start_timeout_s: float = 6.0) -> str:
         np, frames = self.np, []
@@ -671,6 +684,7 @@ class Voice:
                         break
         if not frames:
             return ""
+        print("\033[2m[voice] transcribing…\033[0m", file=sys.stderr, flush=True)
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         segs, _ = self.stt.transcribe(audio, language="en", vad_filter=True, beam_size=1)
         return " ".join(seg.text.strip() for seg in segs).strip()
@@ -864,20 +878,31 @@ def main() -> int:
         print(f"[voice] mic {voice.mic.describe()}\n[voice] listening for '{cfg['voice']['wakeword']}' "
               f"(threshold {cfg['voice']['threshold']}; Ctrl-C to quit; no response? agent --voice-debug)",
               file=sys.stderr)
+        wake = cfg["voice"]["wakeword"].replace("_", " ")
+
+        def status(msg):
+            print(f"\033[2m[voice] {msg}\033[0m", file=sys.stderr, flush=True)
+
         while True:
-            voice.wait_wake()
+            score = voice.wait_wake()
             voice.beep()
+            status(f"wake ({score:.2f}): say your request now; it ends after "
+                   f"{cfg['voice']['silence_ms'] / 1000:g} s of quiet")
             heard = voice.listen()
             if not heard:
+                voice.beep(440)
+                status(f"heard nothing; say '{wake}' again")
                 continue
-            print(f"> {heard}", file=sys.stderr)
+            print(f"\033[36m> {heard}\033[0m", file=sys.stderr)
             log.write(tool="heard", args={"text": heard})
+            status("thinking…")
             try:
                 reply = agent.ask(heard, on_tool=show_tool)
             except Exception as e:
                 reply = f"Error: {e}"
             print(reply)
             voice.say(reply)
+            status(f"listening for '{wake}'")
 
     if a.prompt:
         agent = make_agent(a.chat)
