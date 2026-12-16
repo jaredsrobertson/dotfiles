@@ -90,7 +90,10 @@ set_mode() {
     apply_system "$new"
     # Hyprland side only differs for Low Power (60 Hz, no blur, faster anims).
     [[ "$old" != "$new" && ( "$old" == low || "$new" == low ) ]] && reload=true
-    $reload && reload_hypr
+    # if, not `$reload && …`: as the last command a false test made the
+    # script exit 1 after a successful switch.
+    if $reload; then reload_hypr; fi
+    return 0
 }
 
 gaming_on() {
