@@ -212,6 +212,16 @@ UI_PANELS = {
 }
 CLOSE_ALL = ("closeMenu", "closeLauncher", "closeKeybinds", "closeClipboard", "closeThemes")
 THEME_DIR = HOME / ".config/themes"
+# what people say -> power-mode.sh argument
+POWER_MODES = {
+    "low": "low", "low power": "low", "power saver": "low", "power saving": "low", "saver": "low",
+    "eco": "low", "battery": "low", "battery saver": "low", "quiet": "low",
+    "balanced": "balanced", "normal": "balanced", "default": "balanced",
+    "max": "max", "max power": "max", "maximum": "max", "performance": "max", "high": "max",
+    "high performance": "max", "turbo": "max", "extreme": "max",
+    "gaming on": "gaming-on", "gaming": "gaming-on", "game": "gaming-on", "game mode": "gaming-on",
+    "gaming mode": "gaming-on", "gaming off": "gaming-off",
+}
 STOP_WORDS = {"stop", "cancel", "never mind", "nevermind", "nothing", "forget it", "stop it", "quiet", "be quiet"}
 
 TOOLS = [
@@ -584,7 +594,10 @@ class Tools:
             return v
 
         def ran(r, msg):
-            return f"ERROR: {(r.stderr or r.stdout).strip() or r.returncode}" if r.returncode else msg
+            if not r.returncode:
+                return msg
+            out = (r.stderr + r.stdout).strip()
+            return f"ERROR: `{shlex.join(r.args)}` exited {r.returncode}" + (f": {out[:500]}" if out else " (no output)")
 
         sink = "@DEFAULT_AUDIO_SINK@"
         if action == "workspace":
@@ -610,10 +623,14 @@ class Tools:
             n = num(0, 100)
             return ran(self._sess([str(scripts / "brightness.sh"), "set", str(n)]), f"brightness {n}%")
         if action == "power_mode":
-            if value not in ("low", "balanced", "max", "gaming-on", "gaming-off"):
-                raise Refused("power_mode needs low|balanced|max|gaming-on|gaming-off")
-            r = self._sess([str(scripts / "power-mode.sh"), value], timeout=30)
-            return ran(r, f"power mode {value}")
+            mode = POWER_MODES.get(value.replace("_", " ").replace("-", " ").strip())
+            if not mode:
+                raise Refused(f"unknown power mode {value!r}: low, balanced, max, gaming-on, gaming-off")
+            r = self._sess([str(scripts / "power-mode.sh"), mode], timeout=30)
+            st = self._sess([str(scripts / "power-mode.sh"), "status"]).stdout
+            now = dict(ln.split("=", 1) for ln in st.split() if "=" in ln)
+            state = f"mode={now.get('mode', '?')}, gaming={now.get('gaming', '?')}"
+            return ran(r, f"power mode set: {state}") + ("" if not r.returncode else f" (now {state})")
         if action == "lock":
             return ran(self._sess(["loginctl", "lock-session"]), "locked")
         if action == "screen_off":
@@ -768,7 +785,8 @@ Rules:
   claude_code with a self-contained task. claude_code workdirs: {claude_dirs}.
 - If claude_code is refused or fails, report the reason to the user. Never do that job yourself with other tools.
 - Commands: run_command for whitelisted ones (no shell). {shell}
-  If a tool is REFUSED, say so; do not retry variations to get around it.
+  If a tool is REFUSED or returns ERROR, tell the user the reason it gave; do not retry variations or
+  guess commands (run_command/shell) to get around it.
 - Writes and risky commands ask the user; a decline is final for that action.
 - Desktop: open_url for web pages, launch_app for apps ({apps}), music for playing songs or artists by name
   and play/pause/next ("Play X" means music(action=play, query=X), not a browser), ui for QuickShell panels,
