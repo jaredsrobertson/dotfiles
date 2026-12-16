@@ -72,6 +72,13 @@ apply_system() {
 
 reload_hypr() { hyprctl reload >/dev/null 2>&1; }
 
+# Tell QuickShell to re-read the mode (Power.qml only reads it after its own
+# switches): keeps the bar/panel right when the CLI or the agent switches.
+notify_shell() {
+    command -v quickshell >/dev/null 2>&1 || return 0
+    quickshell ipc call shell refreshPowerProfile >/dev/null 2>&1 &
+}
+
 # Do-not-disturb flag read by QuickShell (globals/Notifs.qml)
 dnd() { printf '%s\n' "$1" > "${XDG_RUNTIME_DIR:-/tmp}/notifications-dnd"; }
 
@@ -93,6 +100,7 @@ set_mode() {
     # if, not `$reload && …`: as the last command a false test made the
     # script exit 1 after a successful switch.
     if $reload; then reload_hypr; fi
+    notify_shell
     return 0
 }
 
@@ -104,6 +112,7 @@ gaming_on() {
     write_mode max
     apply_system max
     reload_hypr
+    notify_shell
 }
 
 gaming_off() {
@@ -116,6 +125,7 @@ gaming_off() {
     write_mode "$prev"
     apply_system "$prev"
     reload_hypr
+    notify_shell
 }
 
 status() {

@@ -630,6 +630,8 @@ class Tools:
             st = self._sess([str(scripts / "power-mode.sh"), "status"]).stdout
             now = dict(ln.split("=", 1) for ln in st.split() if "=" in ln)
             state = f"mode={now.get('mode', '?')}, gaming={now.get('gaming', '?')}"
+            if shutil.which("powerprofilesctl"):   # the system layer, not just the saved state
+                state += f", power-profiles-daemon={self._sess(['powerprofilesctl', 'get']).stdout.strip() or '?'}"
             return ran(r, f"power mode set: {state}") + ("" if not r.returncode else f" (now {state})")
         if action == "lock":
             return ran(self._sess(["loginctl", "lock-session"]), "locked")
