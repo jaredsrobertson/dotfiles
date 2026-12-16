@@ -102,7 +102,7 @@ QtObject {
     readonly property int pageShift: 16        // menu page slide distance
     readonly property real enterScale: 0.97    // centered overlays grow from
 
-    readonly property var curveStd: [0.22, 1, 0.36, 1, 1, 1]
+    readonly property var curveStd: [0.16, 1, 0.3, 1, 1, 1]
     readonly property var curveExit: [0.3, 0, 0.8, 0.15, 1, 1]
 
     // OSD

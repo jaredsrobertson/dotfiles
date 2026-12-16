@@ -148,9 +148,11 @@ hl.curve("crisp",  { type = "spring", mass = 1, stiffness = 600, dampening = 49 
 
 -- One bezier family, shared with QuickShell (globals/Config.qml curveStd /
 -- curveExit), so windows and the shell move alike. No overshoot.
---   std   enter / move: fast start, long soft settle
+--   std   enter / move: very fast start, long soft settle (the former
+--         "expo": a gesture swipe released mid-way continues at finger speed
+--         instead of hitching; a slower start read as abrupt)
 --   exit  dismiss: accelerates away
-hl.curve("std",  { type = "bezier", points = { { 0.22, 1 }, { 0.36, 1 } } })
+hl.curve("std",  { type = "bezier", points = { { 0.16, 1 }, { 0.3, 1 } } })
 hl.curve("exit", { type = "bezier", points = { { 0.3, 0 },  { 0.8, 0.15 } } })
 
 -- =============================================================================

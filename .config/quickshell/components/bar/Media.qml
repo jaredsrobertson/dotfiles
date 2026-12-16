@@ -43,6 +43,7 @@ Item {
         BarButton { glyph: "󰒮"; onClicked: Music.prev(); onRightClicked: ShellBus.call("toggleMusic", "") }
 
         BarButton {
+            id: playBtn
             glyph: SystemState.mediaState === "playing" ? "󰏤" : "󰐊"
             size: Config.iconLg
             glyphColor: SystemState.mediaLoading ? Theme.accent : Theme.fg
@@ -51,7 +52,7 @@ Item {
             // Loading: pulse until audio really runs
             SequentialAnimation on opacity {
                 running: SystemState.mediaLoading; loops: Animation.Infinite
-                onRunningChanged: if (!running) parent.opacity = 1
+                onRunningChanged: if (!running) playBtn.opacity = 1
                 NumberAnimation { to: 0.3; duration: Config.animPulse; easing.type: Easing.InOutQuad }
                 NumberAnimation { to: 1.0; duration: Config.animPulse; easing.type: Easing.InOutQuad }
             }
