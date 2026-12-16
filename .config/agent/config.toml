@@ -81,7 +81,11 @@ stt_device = "cuda"             # falls back to cpu if CUDA libs fail to load
 tts_voice  = "en_US-lessac-medium"
 silence_ms = 900                # end of utterance after this much quiet
 max_record_s = 20
-input_device  = ""              # sounddevice name/index; empty = default (PipeWire)
+# Mic of the machine running the agent (over SSH: the remote machine's mic).
+# `agent --devices` lists inputs; `agent --voice-debug` shows level + score.
+# Per machine in local.toml.
+input_device  = ""              # number or name; empty = system default (PipeWire)
+input_gain    = 1.0             # >1 boosts a quiet mic before the wake word sees it
 output_device = ""
 
 [log]

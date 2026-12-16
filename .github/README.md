@@ -63,6 +63,7 @@ agent --chat               # plain chat, streamed, no tools
 agent "why did quickshell restart?"   agent --model NAME …   agent --models
 agent --fetch-voice        # voice models, only when you ask
 agent --voice              # wake word loop   (--enable-voice on setup: user unit agent-voice)
+agent --voice-debug        # mic level + wake-word score live; --device N, --threshold X; agent --devices
 agent --check [--voice]    # health: API, model, tool call, GPU offload, ssh, voice libs
 ```
 
