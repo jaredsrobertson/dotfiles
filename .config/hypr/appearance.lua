@@ -154,6 +154,8 @@ hl.curve("crisp",  { type = "spring", mass = 1, stiffness = 600, dampening = 49 
 --   exit  dismiss: accelerates away
 hl.curve("std",  { type = "bezier", points = { { 0.16, 1 }, { 0.3, 1 } } })
 hl.curve("exit", { type = "bezier", points = { { 0.3, 0 },  { 0.8, 0.15 } } })
+-- Hyprland default config's workspace curve: even pace, soft end.
+hl.curve("almostLinear", { type = "bezier", points = { { 0.5, 0.5 }, { 0.75, 1 } } })
 
 -- =============================================================================
 -- ANIMATIONS
@@ -189,8 +191,10 @@ hl.animation({ leaf = "layersOut",     enabled = true, speed = 1.4 * ANIM, bezie
 hl.animation({ leaf = "fadeLayersIn",  enabled = true, speed = 1.5 * ANIM, bezier = "std" })
 hl.animation({ leaf = "fadeLayersOut", enabled = true, speed = 1.1 * ANIM, bezier = "exit" })
 
--- Workspace switching: std keeps the fast start that reads as responsive.
-hl.animation({ leaf = "workspaces", enabled = true, speed = 2.3 * ANIM, bezier = "std", style = "slide" })
+-- Workspace switching: Hyprland's default curve (near-linear). A swipe
+-- released mid-way finishes at an even pace instead of a fast-start snap.
+-- slidefade: windows fade out / in as they slide.
+hl.animation({ leaf = "workspaces", enabled = true, speed = 1.94 * ANIM, bezier = "almostLinear", style = "slidefade" })
 -- Scratchpads (special workspaces: dropdown, tmux, AI, music): a short
 -- slide + fade instead of a full-height slide. 20% of the travel moves far
 -- fewer pixels (large blurred windows re-blur every frame of a slide) and
