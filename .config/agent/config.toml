@@ -132,6 +132,18 @@ file = "~/.local/state/agent/memory.md"
 max_chars = 2000        # with [embeddings].model: most relevant notes first, else newest
 top_k = 8               # memory search results
 
+[mcp]
+# MCP servers (stdio). Add them in local.toml (env may hold tokens: keep those
+# out of this public file). Only enabled servers start; each tool shows up as
+# mcp_<server>_<tool>. `agent --mcp` lists them. Per server:
+#   [mcp.servers.NAME]
+#   enabled = true
+#   command = "..."          # argv[0]; args = [...]; env = { KEY = "..." }
+#   tools   = ["a", "b"]     # offer only these (default: all; keep it short for small models)
+#   confirm = true           # y/N (or voice confirm) before every call (default true)
+#   timeout = 60             # seconds per call
+servers = {}
+
 [apps]
 # launch_app: name -> command. Started through Hyprland (works over SSH),
 # under uwsm when the session uses it. Add apps here; names are what you say.
