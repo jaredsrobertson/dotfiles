@@ -3,7 +3,8 @@
 # power-mode.sh — Power modes, Gaming, and the unplug rule
 #
 #   power-mode.sh low|balanced|max   switch mode (ends Gaming if it was on)
-#   power-mode.sh gaming-on          Max Power + Gaming extras + DND
+#   power-mode.sh gaming-on          Max Power + Gaming extras + DND, unloads
+#                                    Ollama models, pauses the voice agent
 #   power-mode.sh gaming-off         back to the mode before Gaming, DND off
 #   power-mode.sh unplugged          Gaming off; Max Power -> Balanced
 #   power-mode.sh restore            login: re-apply the saved mode (no reload)
@@ -104,10 +105,21 @@ set_mode() {
     return 0
 }
 
+# Gaming: unload every Ollama model so the game gets the whole GPU. The local
+# agent sees $GAMING_FILE, unloads Whisper and pauses voice until it's gone.
+free_gpu() {
+    command -v ollama >/dev/null 2>&1 || return 0
+    local m
+    for m in $(ollama ps 2>/dev/null | awk 'NR > 1 { print $1 }'); do
+        ollama stop "$m" >/dev/null 2>&1
+    done
+}
+
 gaming_on() {
     [[ -e "$GAMING_FILE" ]] && return
     current_mode > "$PREV_FILE"
     touch "$GAMING_FILE"
+    free_gpu
     dnd 1
     write_mode max
     apply_system max

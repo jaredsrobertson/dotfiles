@@ -12,6 +12,7 @@ agent.py — local "manager" agent: Ollama LLM + tools + optional voice.
     agent --voice-debug         live mic level + wake-word score (--device N, --threshold X)
     agent --devices             list audio inputs
     agent --ptt                 push-to-talk: wake the running `agent --voice` (keybind)
+    agent -f FILE ["question"]  attach a PDF/image/text file (repeatable)
     agent --check [--voice]     health check (Ollama, model, tool call, voice libs)
 
 REPL: /model NAME, /models, /chat, /tools, /clear.
@@ -127,6 +128,8 @@ class Refused(Exception):
 class Guard:
     def __init__(self, cfg: dict, confirm_fn):
         self.roots = [xpath(r) for r in cfg["files"]["roots"]]
+        # read-only extras: documents the user hands over (read_file, list_dir, read_document)
+        self.read_roots = [xpath(r) for r in cfg["files"].get("read_roots", [])]
         self.deny = [os.path.expanduser(d) for d in cfg["files"]["deny"]]
         c = cfg["commands"]
         self.safe = [shlex.split(x) for x in c["safe"]]
@@ -136,10 +139,11 @@ class Guard:
         self.confirm_fn = confirm_fn
 
     # --- paths ---------------------------------------------------------------
-    def path(self, p: str) -> Path:
+    def path(self, p: str, read: bool = False) -> Path:
         rp = xpath(p)
-        if not any(rp == r or r in rp.parents for r in self.roots):
-            raise Refused(f"{rp} is outside the allowed roots")
+        roots = self.roots + (self.read_roots if read else [])
+        if not any(rp == r or r in rp.parents for r in roots):
+            raise Refused(f"{rp} is outside the allowed roots" + ("" if read else " for writing"))
         s = str(rp)
         for pat in self.deny:
             if fnmatch.fnmatch(s, pat) or fnmatch.fnmatch(s, pat.rstrip("/*")):
@@ -288,6 +292,12 @@ TOOLS = [
         "add: save `text` (one short fact or preference, only when the user asks you to remember something "
         "or states a lasting preference). remove: delete the note containing `text`. list: show notes.",
         {"action": {"type": "string", "enum": ["add", "remove", "list"]}, "text": S}, ["action"]),
+    _fn("python", "Run Python 3 code in a sandbox (no network, no access to the user's files, 30 s, numpy available) "
+        "for math, unit conversions, dates and data crunching. Print the results you need.",
+        {"code": S}, ["code"]),
+    _fn("read_document", "Read a file the user points to: PDF (text), image (described or answered by the vision "
+        "model, OCR fallback), or text/code. Optional `question` focuses the image description.",
+        {"path": S, "question": S}, ["path"]),
     _fn("web_search", "Search the web (DuckDuckGo). Returns titles, URLs and snippets. For facts that may be "
         "recent or that you don't know.",
         {"query": S}, ["query"]),
@@ -365,6 +375,44 @@ def bar_state(state: str):
         pass
 
 
+def sandbox_argv(bwrap: str) -> list[str]:
+    """bubblewrap: read-only system, empty $HOME//tmp//run, no network, no
+    other namespaces; only the Python install itself is mapped back in."""
+    pys = sorted({str(Path(p).resolve()) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)})
+    argv = [bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/home", "--tmpfs", "/root",
+            "--tmpfs", "/mnt", "--tmpfs", "/media", "--tmpfs", "/var"]
+    for p in pys:
+        argv += ["--ro-bind", p, p]
+    return argv + ["--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
+                   "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/bin", "--setenv", "LANG", "C.UTF-8",
+                   "--chdir", "/tmp", sys.executable, "-I", "-"]
+
+
+def sandbox_prelude(sb: dict) -> str:
+    mem = int(sb.get("memory_mb", 2048)) * 2**20
+    cpu = int(sb.get("timeout", 30))
+    return (f"import resource as _r\n_r.setrlimit(_r.RLIMIT_AS, ({mem}, {mem}))\n"
+            f"_r.setrlimit(_r.RLIMIT_CPU, ({cpu}, {cpu}))\ndel _r\n")
+
+
+GAMING_FLAG = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "gaming-mode"   # power-mode.sh
+
+
+def gaming() -> bool:
+    return GAMING_FLAG.exists()
+
+
+_STEP_SPLIT = re.compile(r"\b(?:and then|then|after that|afterwards|also|plus)\b|[,;]|\band\b", re.I)
+
+
+def multi_step(text: str) -> bool:
+    """Two or more actions in one request ("switch to nord and open the battery
+    panel"). Cheap guess; a false positive only costs one self-check."""
+    parts = [p for p in _STEP_SPLIT.split(text) if len(p.split()) >= 2]
+    return len(parts) >= 2
+
+
 class Tools:
     def __init__(self, cfg: dict, guard: Guard, log: ActionLog, voice_mode: bool = False):
         self.cfg, self.g, self.log = cfg, guard, log
@@ -374,6 +422,7 @@ class Tools:
 
     def new_turn(self):
         self.claude_failed = None  # reason, once claude_code was refused/failed this turn
+        self.end_turn = None       # set by a tool: final reply, no further model call
 
     def dispatch(self, name: str, args: dict) -> str:
         fn = getattr(self, f"t_{name}", None)
@@ -400,13 +449,13 @@ class Tools:
 
     # --- files ---------------------------------------------------------------
     def t_read_file(self, path):
-        p = self.g.path(path)
+        p = self.g.path(path, read=True)
         if p.stat().st_size > 400_000:
             raise Refused("file over 400 KB")
         return p.read_text(errors="replace")
 
     def t_list_dir(self, path):
-        p = self.g.path(path)
+        p = self.g.path(path, read=True)
         return "\n".join(sorted(f"{c.name}/" if c.is_dir() else c.name for c in p.iterdir()))
 
     def _write(self, p: Path, new: str, why: str) -> str:
@@ -627,7 +676,12 @@ class Tools:
             mode = POWER_MODES.get(value.replace("_", " ").replace("-", " ").strip())
             if not mode:
                 raise Refused(f"unknown power mode {value!r}: low, balanced, max, gaming-on, gaming-off")
-            r = self._sess([str(scripts / "power-mode.sh"), mode], timeout=30)
+            r = self._sess([str(scripts / "power-mode.sh"), mode], timeout=60)
+            if mode == "gaming-on" and not r.returncode:
+                # power-mode.sh unloaded the LLM to free the GPU: answer without
+                # another model call (which would load it straight back).
+                self.end_turn = "Gaming mode is on. I unloaded the AI models and paused voice; say it again " \
+                    "after gaming, or turn gaming mode off from the battery panel."
             st = self._sess([str(scripts / "power-mode.sh"), "status"]).stdout
             now = dict(ln.split("=", 1) for ln in st.split() if "=" in ln)
             state = f"mode={now.get('mode', '?')}, gaming={now.get('gaming', '?')}"
@@ -651,9 +705,6 @@ class Tools:
 
     def t_look_at_screen(self, question):
         import tempfile
-        import ollama
-        llm = self.cfg["llm"]
-        model = llm.get("vision_model") or llm["model"]
         mons = self._sess(["hyprctl", "monitors", "-j"])
         try:
             out = next((m["name"] for m in json.loads(mons.stdout or "[]") if m.get("focused")), None)
@@ -665,19 +716,78 @@ class Tools:
             r = self._sess(["grim", *(["-o", out] if out else []), path], timeout=20)
             if r.returncode:
                 return f"ERROR: grim: {(r.stderr or r.stdout).strip()}"
-            client = ollama.Client(host=llm["host"])
-            caps = getattr(client.show(model), "capabilities", None)
-            if caps is None or "vision" in caps:
-                resp = client.chat(model=model, think=False, options=llm_options(self.cfg),
-                                   messages=[{"role": "user", "content": question, "images": [path]}])
-                return f"[screen, {model}] {(resp.message.content or '').strip()}"
-            why = f"{model} has no vision; set [llm].vision_model"
-            if not shutil.which("tesseract"):
-                return f"ERROR: {why} (no tesseract for an OCR fallback)"
-            t = subprocess.run(["tesseract", path, "-"], capture_output=True, text=True, timeout=60)
-            return f"({why}) Text on screen, OCR:\n{t.stdout.strip() or '(none)'}"
+            return self._image(path, question, "screen")
         finally:
             os.unlink(path)
+
+    def _image(self, path, question: str, what: str) -> str:
+        """Vision model on an image file; tesseract OCR if the model has no vision."""
+        import ollama
+        llm = self.cfg["llm"]
+        model = llm.get("vision_model") or llm["model"]
+        client = ollama.Client(host=llm["host"])
+        caps = getattr(client.show(model), "capabilities", None)
+        if caps is None or "vision" in caps:
+            resp = client.chat(model=model, think=False, options=llm_options(self.cfg),
+                               messages=[{"role": "user", "content": question, "images": [str(path)]}])
+            return f"[{what}, {model}] {(resp.message.content or '').strip()}"
+        why = f"{model} has no vision; set [llm].vision_model"
+        if not shutil.which("tesseract"):
+            return f"ERROR: {why} (no tesseract for an OCR fallback)"
+        t = subprocess.run(["tesseract", str(path), "-"], capture_output=True, text=True, timeout=60)
+        return f"({why}) Text in the {what}, OCR:\n{t.stdout.strip() or '(none)'}"
+
+    # --- documents, python sandbox -------------------------------------------------
+    IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+    def t_read_document(self, path, question=""):
+        p = self.g.path(path, read=True)
+        if not p.is_file():
+            return f"ERROR: {p} is not a file"
+        ext = p.suffix.lower()
+        if ext in self.IMAGE_EXT:
+            return self._image(p, question or "Describe this image in detail, including any text in it.", "image")
+        if ext == ".pdf":
+            return self._pdf(p)
+        if p.stat().st_size > 2_000_000:
+            raise Refused("file over 2 MB")
+        data = p.read_bytes()
+        try:
+            if b"\0" in data[:4096]:
+                raise UnicodeDecodeError("utf-8", b"", 0, 1, "NUL")
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            return f"ERROR: {p.name} looks binary; supported: PDF, images, text"
+
+    def _pdf(self, p: Path) -> str:
+        pages = int(self.cfg.get("documents", {}).get("max_pages", 50))
+        try:
+            from pypdf import PdfReader
+            r = PdfReader(str(p))
+            n = len(r.pages)
+            text = "\n\n".join(f"[page {i + 1}]\n{(pg.extract_text() or '').strip()}"
+                               for i, pg in enumerate(r.pages[:pages]))
+        except ImportError:
+            if not shutil.which("pdftotext"):
+                return "ERROR: no PDF reader (pypdf not installed, no pdftotext)"
+            n = None
+            text = subprocess.run(["pdftotext", "-l", str(pages), "-layout", str(p), "-"], capture_output=True,
+                                  text=True, timeout=60).stdout
+        if not text.replace("[page", "").strip(" \n0123456789]"):
+            return f"{p.name}: no text layer (scanned PDF?). Try an image of the page."
+        more = f" (first {pages} of {n} pages)" if n and n > pages else ""
+        return f"{p.name}{more}:\n{text}"
+
+    def t_python(self, code):
+        sb = self.cfg.get("python", {})
+        bwrap = shutil.which("bwrap")
+        if not bwrap:
+            raise Refused("bubblewrap (bwrap) is not installed: no sandbox, so no python tool "
+                          "(re-run ~/.config/scripts/setup-agent.sh)")
+        r = subprocess.run(sandbox_argv(bwrap), input=sandbox_prelude(sb) + code, capture_output=True, text=True,
+                           timeout=int(sb.get("timeout", 30)) + 5)
+        out = (r.stdout + (("\n[stderr]\n" + r.stderr) if r.stderr.strip() else "")).strip()
+        return f"exit {r.returncode}\n{out or '(no output: print() what you need)'}"
 
     # --- timers (systemd user timers -> notification) ----------------------------
     def t_timer(self, action, minutes=None, at="", message="", id=""):
@@ -805,6 +915,8 @@ Rules:
   theme ({themes}), desktop for workspaces/volume/brightness/power mode/window transparency/lock, look_at_screen for what's on
   screen, timer for reminders ("remind me in 10 minutes to ..."). {web}
 - memory: save only lasting facts or preferences the user wants remembered.
+- python: any calculation, unit/date math or data crunching: compute it, never guess numbers.
+- read_document: files the user mentions (PDF, image, text); [Attached: path] in a message means read it.
 - Replies may be spoken aloud: short, plain sentences, no markdown, no lists or code blocks unless asked.
 {notes}"""
 
@@ -899,8 +1011,29 @@ class Agent:
             self.tools.new_turn()
         tools = tool_list(self.cfg) if self.tools is not None else None
         nudged = False
+        # Plan + self-check, only for multi-step requests: a planning hint now,
+        # and before the answer one check round ("is every part done?"). The
+        # first answer is not streamed then, so nothing is said twice.
+        check = bool(tools) and self.cfg.get("agent", {}).get("self_check", True) and multi_step(text)
+        if check:
+            self.messages[-1]["content"] = (text + "\n\n(This request has several parts. Plan them, then do every "
+                                            "part with tools before you answer.)")
+        used_tools = False
         for step in range(llm["max_steps"]):
-            content, calls = self._stream(tools, on_text)
+            content, calls = self._stream(tools, None if check else on_text)
+            if check and not calls and used_tools and not self.cancel.is_set():
+                check = False
+                self.messages.append({"role": "assistant", "content": content})
+                self.messages.append({"role": "user", "content": (
+                    "(Self-check: compare each part of my request with the tool results above. If a part is not "
+                    "done or failed without being reported, do it now with tools. Then give the final answer in "
+                    "one or two sentences.)")})
+                print("\033[2m[agent] self-check\033[0m", file=sys.stderr)
+                continue
+            if check and not calls and not used_tools:
+                check = False          # answered without tools: nothing to check; say it now
+                if on_text and content:
+                    on_text(content)
             if not calls and not content.strip() and not self.cancel.is_set() and step > 0 and not nudged:
                 # Some models stop with an empty turn after a tool result (all of it
                 # went to hidden thinking). Nudge once instead of ending silently.
@@ -927,8 +1060,15 @@ class Agent:
                     if on_tool and out.startswith(("REFUSED", "ERROR")):
                         on_tool(name, args, result=out)
                 self.messages.append({"role": "tool", "content": out, "tool_name": call.function.name})
+            used_tools = True
             if self.cancel.is_set():
                 return ""
+            if getattr(self.tools, "end_turn", None):
+                reply = self.tools.end_turn
+                self.messages.append({"role": "assistant", "content": reply})
+                if on_text:
+                    on_text(reply)
+                return reply
         return "Stopped: too many tool steps for one request."
 
     def _stream(self, tools, on_text) -> tuple[str, list]:
@@ -1423,6 +1563,16 @@ class Voice:
         self.ptt = threading.Event()          # SIGUSR1 from `agent --ptt`
         self.confirming = threading.Event()   # barge-in watcher yields the mic
 
+        self.paused = False                   # gaming mode: Whisper unloaded, wake word ignored
+        self.stt = None
+        if not gaming():
+            self._load_stt()
+
+        self.speaker = Speaker(self.v, np, sd)
+        self.feed: MicFeed | None = None    # started by start(): --check only loads models
+
+    def _load_stt(self):
+        np = self.np
         self.stt = None
         if self.v["stt_device"] == "cuda":
             try:
@@ -1434,8 +1584,23 @@ class Voice:
         if self.stt is None:
             self.stt = self._whisper("cpu")
 
-        self.speaker = Speaker(self.v, np, sd)
-        self.feed: MicFeed | None = None    # started by start(): --check only loads models
+    def check_gaming(self) -> bool:
+        """Gaming mode (power-mode.sh flag): drop Whisper from the GPU and
+        ignore the wake word until it ends; then load Whisper again."""
+        if gaming():
+            if not self.paused:
+                import gc
+                self.paused, self.stt = True, None
+                gc.collect()
+                bar_state("idle")
+                status("gaming mode: voice paused, Whisper unloaded (resumes when gaming mode ends)")
+            return True
+        if self.paused:
+            self.paused = False
+            status("gaming mode off: loading Whisper, voice resumes")
+            self._load_stt()
+            bar_state("listening")
+        return False
 
     def _whisper(self, device: str):
         from faster_whisper import WhisperModel
@@ -1448,6 +1613,9 @@ class Voice:
     def transcribe(self, audio) -> str:
         """Whisper; on CUDA out-of-memory (the LLM holds the VRAM) move to CPU
         for the rest of the session and retry once."""
+        if self.stt is None:
+            self._load_stt()
+
         def run():
             segs, _ = self.stt.transcribe(audio, language="en", beam_size=int(self.v.get("beam_size", 5)),
                                           hotwords=self.hotwords, condition_on_previous_text=False)
@@ -1484,8 +1652,19 @@ class Voice:
         self.ww.reset()
         self.feed.flush()
         self.ptt.clear()
+        next_check = 0.0
         while True:
             frame = self.feed.get()
+            if time.monotonic() >= next_check:
+                next_check = time.monotonic() + 1.0
+                was = self.paused
+                if self.check_gaming() or was:
+                    self.ww.reset()
+            if self.paused:
+                if self.ptt.is_set():
+                    self.ptt.clear()
+                    status("push-to-talk ignored: gaming mode is on")
+                continue
             if self.ptt.is_set():
                 self.ptt.clear()
                 return "push-to-talk"
@@ -1745,7 +1924,7 @@ def voice_loop(cfg: dict, voice: Voice, agent: Agent, log: ActionLog) -> int:
         if voice.respond(agent, heard):
             mode = "request"
             continue
-        mode = "follow" if follow_s > 0 else "wake"
+        mode = "follow" if follow_s > 0 and not gaming() else "wake"
         if mode == "wake":
             status(f"listening for '{wake}'")
 
@@ -1800,6 +1979,8 @@ def main() -> int:
     ap.add_argument("--devices", action="store_true", help="list audio input devices")
     ap.add_argument("--device", help="input device number or name (overrides [voice].input_device)")
     ap.add_argument("--ptt", action="store_true", help="push-to-talk: wake the running --voice loop")
+    ap.add_argument("--file", "-f", action="append", default=[], metavar="PATH",
+                    help="attach a file (PDF, image, text) to the request; repeatable")
     ap.add_argument("--threshold", type=float, help="wake-word threshold (overrides [voice].threshold)")
     a = ap.parse_args()
     if a.ptt:
@@ -1839,6 +2020,13 @@ def main() -> int:
 
     if voice:
         return voice_loop(cfg, voice, make_agent(False), log)
+
+    if a.file:
+        if a.chat:
+            print("--file needs agent mode (tools), not --chat", file=sys.stderr)
+            return 2
+        files = "\n".join(f"[Attached: {Path(f).expanduser().resolve()}]" for f in a.file)
+        return run_once(make_agent(False), (" ".join(a.prompt) or "Summarize this.") + "\n" + files)
 
     if a.prompt:
         return run_once(make_agent(a.chat), " ".join(a.prompt))

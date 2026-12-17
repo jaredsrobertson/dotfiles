@@ -20,6 +20,8 @@ vision_model = ""
 [files]
 # read_file / write_file only touch paths under these roots ($HOME-relative ok).
 roots = ["~/.config", "~/.local/bin", "~/bootstrap.sh", "~/.claude/CLAUDE.md", "~/.claude/settings.json", "~/.claude/hooks"]
+# Also readable (never written): read_file, list_dir, read_document.
+read_roots = ["~/Documents", "~/Downloads", "~/Pictures", "~/Desktop", "/tmp"]
 # Never read or written, even under a root (glob, matched on the resolved path).
 deny = [
     "~/.ssh/*", "~/.gnupg/*", "~/.config/git/local",
@@ -56,6 +58,19 @@ confirm = [
 # Refused anywhere in argv (glob): file-writing or never-ending flags.
 deny_args = ["--output*", "--exec*", "--upload-pack*", "--vacuum*", "--rotate", "--flush", "-f", "--follow", "--watch"]
 timeout = 60            # seconds per command
+
+[agent]
+# Requests with 2+ parts ("switch to nord and open the battery panel"): plan
+# hint up front, one self-check round before answering. Single commands skip it.
+self_check = true
+
+[python]
+# `python` tool: bubblewrap sandbox, no network, no home/tmp of yours, numpy ok.
+timeout   = 30          # CPU seconds
+memory_mb = 2048
+
+[documents]
+max_pages = 50          # read_document: PDF pages read
 
 [shell]
 # `shell` tool: any bash command line, outside the whitelist. Shows the exact
