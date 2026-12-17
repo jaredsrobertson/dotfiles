@@ -1267,40 +1267,6 @@ class MicFeed:
             return None
 
 
-TTS_EFFECTS = ("none", "robot", "retro")
-
-
-def voice_effect(np, x, rate: int, name: str, strength: float = 0.5):
-    """Post-process TTS audio (float32 mono, -1..1). Pure numpy, per sentence,
-    so it works with streaming. strength 0..1 mixes the effect with the clean
-    voice; ~0.5 keeps every word clear.
-      robot: ring modulation (the classic sci-fi robot) + a short metallic comb
-      retro: 8-bit-ish crush + 8 kHz sample-and-hold + telephone band (300-3400 Hz)"""
-    if name == "none" or strength <= 0 or not len(x):
-        return x
-    k = min(1.0, float(strength))
-    t = np.arange(len(x)) / rate
-    if name == "robot":
-        wet = x * np.sin(2 * np.pi * 50 * t)                      # 50 Hz ring mod
-        d = int(rate * 0.006)                                     # 6 ms comb: metallic ring
-        comb = wet.copy()
-        comb[d:] += 0.6 * wet[:-d]
-        y = (1 - k) * x + k * (0.55 * comb + 0.45 * wet)
-    elif name == "retro":
-        hold = max(1, round(rate / 8000))                         # 8 kHz sample-and-hold
-        y = np.repeat(x[::hold], hold)[:len(x)]
-        bits = 12 - 6 * k                                         # 12 bits (subtle) .. 6 bits (harsh)
-        q = 2 ** (bits - 1)
-        y = np.round(y * q) / q
-        f = np.fft.rfftfreq(len(y), 1 / rate)                     # telephone band
-        y = np.fft.irfft(np.fft.rfft(y) * ((f >= 300) & (f <= 3400)), n=len(y))
-        y = (1 - k) * x + k * y
-    else:
-        raise RuntimeError(f"[voice].tts_effect must be one of {', '.join(TTS_EFFECTS)}, not {name!r}")
-    peak = float(np.max(np.abs(y))) or 1.0
-    return (y * (0.9 / peak if peak > 0.9 else 1.0)).astype(np.float32)
-
-
 class Speaker:
     """Text -> sentences -> TTS -> speakers on its own thread, so the first
     sentence plays while the LLM is still writing the next. stop() cuts it
@@ -1313,10 +1279,6 @@ class Speaker:
         import threading
         self.np, self.sd, self.out_dev = np, sd, v["output_device"] or None
         self.speed = float(v.get("tts_speed", 1.0))
-        self.effect = str(v.get("tts_effect", "none") or "none").lower()
-        self.strength = float(v.get("tts_effect_strength", 0.5))
-        if self.effect not in TTS_EFFECTS:
-            raise RuntimeError(f"[voice].tts_effect must be one of {', '.join(TTS_EFFECTS)}, not {self.effect!r}")
         if tts_engine(v) == "kokoro":
             from kokoro_onnx import Kokoro
             kdir = VOICE_DATA / "kokoro"
@@ -1408,10 +1370,6 @@ class Speaker:
     def _play(self, pcm, rate: int, gen: int):
         if gen != self.gen:
             return
-        if self.effect != "none":
-            np = self.np
-            x = pcm.astype(np.float32) / 32768 if pcm.dtype == np.int16 else pcm.astype(np.float32)
-            pcm = voice_effect(np, x, rate, self.effect, self.strength)
         self.sd.play(pcm, rate, device=self.out_dev)
         stream = self.sd.get_stream()
         while stream.active:
