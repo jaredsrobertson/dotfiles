@@ -109,11 +109,28 @@ chars_per_page = 4000
 # (except delegate). Runs on the same model, one at a time.
 max_steps = 15
 
+[embeddings]
+# Meaning search for memory notes and search_notes. Empty = off. Set an
+# embedding model you pulled (`ollama pull <name>`) in local.toml; changing it
+# re-embeds on the next use / `agent --index`.
+model = ""
+index = "~/.local/state/agent/index.sqlite"
+
+[knowledge]
+# search_notes: your notes/documents, searched by meaning. Set folders in
+# local.toml, then `agent --index` once; later changes are picked up on search
+# (up to auto_index_chunks new chunks, else run --index again).
+folders    = []
+extensions = [".md", ".txt", ".org", ".rst", ".pdf"]
+top_k      = 6
+auto_index_chunks = 300
+
 [memory]
 # memory tool: notes the agent keeps (one "- fact" per line, edit by hand too).
 # Put in every system prompt, newest first, up to max_chars.
 file = "~/.local/state/agent/memory.md"
-max_chars = 2000
+max_chars = 2000        # with [embeddings].model: most relevant notes first, else newest
+top_k = 8               # memory search results
 
 [apps]
 # launch_app: name -> command. Started through Hyprland (works over SSH),

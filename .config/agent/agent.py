@@ -13,6 +13,7 @@ agent.py — local "manager" agent: Ollama LLM + tools + optional voice.
     agent --devices             list audio inputs
     agent --ptt                 push-to-talk: wake the running `agent --voice` (keybind)
     agent -f FILE ["question"]  attach a PDF/image/text file (repeatable)
+    agent --index               index [knowledge] folders for search_notes (embeddings)
     agent --check [--voice]     health check (Ollama, model, tool call, voice libs)
 
 REPL: /model NAME, /models, /chat, /tools, /clear.
@@ -288,10 +289,14 @@ TOOLS = [
          "minutes": {"type": "number"}, "at": {"type": "string", "description": "HH:MM"},
          "message": S, "id": {"type": "string", "description": "for cancel: an id from list, or all"}},
         ["action"]),
-    _fn("memory", "Long-term notes about the user and their setup, shown to you in every conversation. "
+    _fn("memory", "Long-term notes about the user and their setup; the relevant ones are shown to you each turn. "
         "add: save `text` (one short fact or preference, only when the user asks you to remember something "
-        "or states a lasting preference). remove: delete the note containing `text`. list: show notes.",
-        {"action": {"type": "string", "enum": ["add", "remove", "list"]}, "text": S}, ["action"]),
+        "or states a lasting preference). remove: delete the note containing `text`. list: show all notes. "
+        "search: notes related to `text` by meaning.",
+        {"action": {"type": "string", "enum": ["add", "remove", "list", "search"]}, "text": S}, ["action"]),
+    _fn("search_notes", "Search the user's own notes and documents (the [knowledge] folders) by meaning. Returns "
+        "matching passages with file and line; read_document/read_file for more.",
+        {"query": S}, ["query"]),
     _fn("python", "Run Python 3 code in a sandbox (no network, no access to the user's files, 30 s, numpy available) "
         "for math, unit conversions, dates and data crunching. Print the results you need.",
         {"code": S}, ["code"]),
@@ -319,6 +324,8 @@ def tool_list(cfg: dict, exclude=()) -> list:
         off |= {"web_search", "research"}
     if not cfg.get("shell", {}).get("enabled", True):
         off.add("shell")
+    if not (cfg.get("embeddings", {}).get("model") and cfg.get("knowledge", {}).get("folders")):
+        off.add("search_notes")
     return [t for t in TOOLS if t["function"]["name"] not in off]
 
 
@@ -479,6 +486,154 @@ def research(cfg: dict, question: str, note=lambda m: None) -> str:
         f"Question: {question}\n\nSources:\n{src}")
     refs = "\n".join(f"[{i}] {r.get('title', '')} - {r['href']}" for i, (r, _) in enumerate(pages, 1))
     return f"{answer}\n\nSources:\n{refs}"
+
+
+# =============================================================================
+# Embeddings: meaning search for memory notes and the user's files
+# =============================================================================
+class Embeddings:
+    """Ollama embedding model ([embeddings].model, the user's pick; empty =
+    off) + one SQLite file of unit vectors. Brute-force cosine search: fine for
+    tens of thousands of chunks, and no extra dependency."""
+
+    def __init__(self, cfg: dict):
+        import sqlite3
+        self.cfg = cfg
+        e = cfg.get("embeddings", {})
+        self.model = (e.get("model") or "").strip()
+        self.path = xpath(e.get("index", "~/.local/state/agent/index.sqlite"))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.path)
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS chunks (id INTEGER PRIMARY KEY, kind TEXT, src TEXT, line INTEGER,
+                                               text TEXT, model TEXT, vec BLOB);
+            CREATE INDEX IF NOT EXISTS chunks_src ON chunks(kind, src);
+            CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, mtime REAL, model TEXT);""")
+
+    @property
+    def on(self) -> bool:
+        return bool(self.model)
+
+    def embed(self, texts: list[str]):
+        import numpy as np
+        import ollama
+        if not self.on:
+            raise Refused("no embedding model: set [embeddings].model in local.toml (a model you pulled)")
+        out = []
+        client = ollama.Client(host=self.cfg["llm"]["host"])
+        for i in range(0, len(texts), 32):
+            out.extend(client.embed(model=self.model, input=texts[i:i + 32]).embeddings)
+        v = np.asarray(out, dtype=np.float32)
+        return v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9)
+
+    def add(self, kind: str, rows: list[tuple[str, int, str]]):
+        """rows: (src, line, text)."""
+        if not rows:
+            return
+        vecs = self.embed([t for _, _, t in rows])
+        self.db.executemany("INSERT INTO chunks (kind, src, line, text, model, vec) VALUES (?,?,?,?,?,?)",
+                            [(kind, s, ln, t, self.model, v.tobytes()) for (s, ln, t), v in zip(rows, vecs)])
+        self.db.commit()
+
+    def drop(self, kind: str, src: str | None = None):
+        if src is None:
+            self.db.execute("DELETE FROM chunks WHERE kind=?", (kind,))
+        else:
+            self.db.execute("DELETE FROM chunks WHERE kind=? AND src=?", (kind, src))
+        self.db.commit()
+
+    def search(self, kind: str, query: str, k: int) -> list[tuple[float, str, int, str]]:
+        import numpy as np
+        rows = self.db.execute("SELECT src, line, text, vec FROM chunks WHERE kind=? AND model=?",
+                               (kind, self.model)).fetchall()
+        if not rows:
+            return []
+        q = self.embed([query])[0]
+        m = np.frombuffer(b"".join(r[3] for r in rows), dtype=np.float32).reshape(len(rows), -1)
+        if m.shape[1] != q.shape[0]:
+            return []
+        sims = m @ q
+        top = np.argsort(-sims)[:k]
+        return [(float(sims[i]), rows[i][0], rows[i][1], rows[i][2]) for i in top]
+
+    # --- memory notes ---------------------------------------------------------------
+    def sync_notes(self, notes: list[str]):
+        """Keep the 'memory' vectors equal to memory.md (the file stays the truth)."""
+        have = {t: m for t, m in self.db.execute("SELECT text, model FROM chunks WHERE kind='memory'")}
+        stale = [t for t, m in have.items() if t not in notes or m != self.model]
+        for t in stale:
+            self.db.execute("DELETE FROM chunks WHERE kind='memory' AND text=?", (t,))
+        self.db.commit()
+        new = [n for n in notes if n not in have or n in stale]
+        self.add("memory", [("memory.md", 0, n) for n in new])
+
+    # --- files (knowledge folders) ---------------------------------------------------
+    def index_files(self, files: list[Path], limit: int | None = None, note=lambda m: None) -> tuple[int, int]:
+        """Re-embed files whose mtime changed; drop deleted ones. Returns
+        (files updated, chunks added). Refused above `limit` new chunks."""
+        known = {p: (mt, md) for p, mt, md in self.db.execute("SELECT path, mtime, model FROM files")}
+        current = {str(f): f.stat().st_mtime for f in files}
+        for gone in set(known) - set(current):
+            self.drop("file", gone)
+            self.db.execute("DELETE FROM files WHERE path=?", (gone,))
+        todo = [f for f in files if known.get(str(f)) != (current[str(f)], self.model)]
+        pending = [(f, chunk_file(f)) for f in todo]
+        total = sum(len(c) for _, c in pending)
+        if limit is not None and total > limit:
+            raise Refused(f"{len(todo)} changed files ({total} chunks) need indexing: run `agent --index` first")
+        for i, (f, chunks) in enumerate(pending, 1):
+            note(f"[{i}/{len(pending)}] {f}")
+            self.drop("file", str(f))
+            self.add("file", [(str(f), ln, t) for ln, t in chunks])
+            self.db.execute("INSERT OR REPLACE INTO files VALUES (?,?,?)", (str(f), current[str(f)], self.model))
+        self.db.commit()
+        return len(pending), total
+
+
+def knowledge_files(cfg: dict, guard: "Guard | None" = None) -> list[Path]:
+    k = cfg.get("knowledge", {})
+    exts = tuple(e.lower() for e in k.get("extensions", [".md", ".txt"]))
+    out = []
+    for folder in k.get("folders", []):
+        root = xpath(folder)
+        if not root.is_dir():
+            continue
+        for dirpath, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
+            for n in names:
+                p = Path(dirpath) / n
+                if n.startswith(".") or p.suffix.lower() not in exts:
+                    continue
+                if guard and any(fnmatch.fnmatch(str(p), pat) for pat in guard.deny):
+                    continue
+                if p.stat().st_size <= 5_000_000:
+                    out.append(p)
+    return sorted(out)
+
+
+def chunk_file(p: Path, size: int = 1200) -> list[tuple[int, str]]:
+    """(start line, text) chunks of ~size chars on paragraph boundaries."""
+    if p.suffix.lower() == ".pdf":
+        try:
+            from pypdf import PdfReader
+            text = "\n\n".join((pg.extract_text() or "") for pg in PdfReader(str(p)).pages)
+        except Exception:
+            return []
+    else:
+        text = p.read_text(errors="replace")
+    chunks, cur, cur_line, line = [], [], 1, 1
+    for para in re.split(r"(\n\s*\n)", text):
+        if not para.strip():
+            line += para.count("\n")
+            continue
+        if cur and sum(len(c) for c in cur) + len(para) > size:
+            chunks.append((cur_line, "\n\n".join(cur)))
+            cur, cur_line = [], line
+        cur.append(para.strip()[: size * 2])
+        line += para.count("\n")
+    if cur:
+        chunks.append((cur_line, "\n\n".join(cur)))
+    return [(ln, f"{p.name}: {t}") for ln, t in chunks]
 
 
 GAMING_FLAG = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "gaming-mode"   # power-mode.sh
@@ -925,6 +1080,11 @@ class Tools:
         text = " ".join(text.split())
         if action == "list":
             return "\n".join(f"- {n}" for n in notes) or "no notes"
+        if action == "search":
+            e = self.emb()
+            e.sync_notes(notes)
+            hits = e.search("memory", text, int(self.cfg.get("memory", {}).get("top_k", 8)))
+            return "\n".join(f"- {t} (match {sc:.2f})" for sc, _, _, t in hits) or "no notes"
         if action == "add":
             if not text:
                 return "ERROR: add needs text"
@@ -940,7 +1100,26 @@ class Tools:
             return f"ERROR: unknown action {action}"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(f"- {n}\n" for n in notes))
+        if self.cfg.get("embeddings", {}).get("model"):
+            try:
+                self.emb().sync_notes(notes)
+            except Exception as e:      # the note is saved either way
+                return f"{action}: ok ({len(notes)} notes; embedding failed: {e})"
         return f"{action}: ok ({len(notes)} notes)"
+
+    def emb(self) -> "Embeddings":
+        if getattr(self, "_emb", None) is None:
+            self._emb = Embeddings(self.cfg)
+        return self._emb
+
+    def t_search_notes(self, query):
+        e = self.emb()
+        files = knowledge_files(self.cfg, self.g)
+        if not files:
+            return "ERROR: no [knowledge].folders with matching files (set them in local.toml)"
+        e.index_files(files, limit=int(self.cfg.get("knowledge", {}).get("auto_index_chunks", 300)))
+        hits = e.search("file", query, int(self.cfg.get("knowledge", {}).get("top_k", 6)))
+        return "\n\n".join(f"{src}:{ln} (match {sc:.2f})\n{t}" for sc, src, ln, t in hits) or "no matches"
 
     def t_web_search(self, query):
         try:
@@ -1027,6 +1206,7 @@ Rules:
 - memory: save only lasting facts or preferences the user wants remembered.
 - research for "research / look into / compare" questions (slow, cited); delegate big multi-step side jobs
   to a helper agent so this conversation stays short. Pass on research citations when the user reads them.
+- search_notes: the user's own notes/documents ("what did I write about ..."); memory search for saved facts.
 - python: any calculation, unit/date math or data crunching: compute it, never guess numbers.
 - read_document: files the user mentions (PDF, image, text); [Attached: path] in a message means read it.
 - Replies may be spoken aloud: short, plain sentences, no markdown, no lists or code blocks unless asked.
@@ -1056,7 +1236,31 @@ def read_notes(cfg: dict) -> list[str]:
     return [ln[2:].strip() for ln in p.read_text().splitlines() if ln.startswith("- ") and ln[2:].strip()]
 
 
-def system_prompt(cfg: dict) -> str:
+def pick_notes(cfg: dict, query: str) -> list[str]:
+    """Notes for the system prompt within [memory].max_chars: by meaning when
+    an embedding model is set (most relevant to this request, plus the newest
+    few), else newest first."""
+    notes = read_notes(cfg)
+    budget = int(cfg.get("memory", {}).get("max_chars", 2000))
+    order = list(reversed(notes))
+    if query and cfg.get("embeddings", {}).get("model") and len(notes) > 5:
+        try:
+            e = Embeddings(cfg)
+            e.sync_notes(notes)
+            ranked = [t for _, _, _, t in e.search("memory", query, len(notes))]
+            order = list(dict.fromkeys(order[:3] + ranked))
+        except Exception as ex:
+            print(f"\033[2m[memory] meaning search off: {ex}\033[0m", file=sys.stderr)
+    out = []
+    for n in order:
+        budget -= len(n) + 3
+        if budget < 0:
+            break
+        out.append(n)
+    return [n for n in notes if n in out]          # file order
+
+
+def system_prompt(cfg: dict, query: str = "") -> str:
     host = cfg["peer"].get("host")
     peer = f"reach the other machine ({host}) with remote_command." if host else "remote_command is not configured."
     dirs = ", ".join(cfg["claude"]["workdirs"])
@@ -1065,12 +1269,7 @@ def system_prompt(cfg: dict) -> str:
     shell = ("Anything else: shell (the user approves each command at the keyboard; not in voice mode)."
              if "shell" in names else "No shell tool.")
     web = "web_search for current facts you don't know." if "web_search" in names else ""
-    notes, budget = [], int(cfg.get("memory", {}).get("max_chars", 2000))
-    for n in reversed(read_notes(cfg)):      # newest first within the budget
-        budget -= len(n) + 3
-        if budget < 0:
-            break
-        notes.insert(0, f"- {n}")
+    notes = [f"- {n}" for n in pick_notes(cfg, query)]
     notes_txt = ("\nSaved notes (memory tool):\n" + "\n".join(notes)) if notes else ""
     return SYSTEM.format(machine=machine(), peer=peer, claude_dirs=dirs, apps=apps, shell=shell, web=web,
                          themes=", ".join(theme_ids()) or "none found", notes=notes_txt,
@@ -1103,10 +1302,10 @@ class Agent:
         self.cancel = threading.Event()   # set by voice barge-in: stop after the current chunk/tool
         self.reset()
 
-    def _system(self) -> dict:
+    def _system(self, query: str = "") -> dict:
         if self.system_text:
             return {"role": "system", "content": self.system_text}
-        return {"role": "system", "content": system_prompt(self.cfg) if self.tools else CHAT_SYSTEM}
+        return {"role": "system", "content": system_prompt(self.cfg, query) if self.tools else CHAT_SYSTEM}
 
     def reset(self):
         self.messages: list = [self._system()]
@@ -1124,7 +1323,7 @@ class Agent:
         (also text a model writes before a tool call); returns the final reply."""
         llm = self.cfg["llm"]
         self.cancel.clear()
-        self.messages[0] = self._system()      # fresh notes, time
+        self.messages[0] = self._system(text)  # fresh notes (relevant to this request), time
         self.messages.append({"role": "user", "content": text})
         self._trim()
         if self.tools is not None:
@@ -1917,6 +2116,22 @@ NO_MODEL = ("no model set: `ollama pull <name>`, then set [llm].model in ~/.conf
             "or pass --model (`agent --models` lists pulled models)")
 
 
+def build_index(cfg: dict) -> int:
+    e = Embeddings(cfg)
+    if not e.on:
+        print("set [embeddings].model in ~/.config/agent/local.toml (an embedding model you pulled)", file=sys.stderr)
+        return 2
+    files = knowledge_files(cfg, Guard(cfg, lambda s: False))
+    if not files:
+        print("no files: set [knowledge].folders (and extensions) in ~/.config/agent/local.toml", file=sys.stderr)
+        return 2
+    t = time.time()
+    n, chunks = e.index_files(files, note=lambda m: print(f"\r\033[K{m}"[:160], end="", file=sys.stderr, flush=True))
+    e.sync_notes(read_notes(cfg))
+    print(f"\nindexed {n} changed of {len(files)} files ({chunks} chunks) in {time.time() - t:.0f} s -> {e.path}")
+    return 0
+
+
 def list_models(cfg: dict) -> int:
     import ollama
     models = ollama.Client(host=cfg["llm"]["host"]).list().models
@@ -2101,6 +2316,7 @@ def main() -> int:
     ap.add_argument("--devices", action="store_true", help="list audio input devices")
     ap.add_argument("--device", help="input device number or name (overrides [voice].input_device)")
     ap.add_argument("--ptt", action="store_true", help="push-to-talk: wake the running --voice loop")
+    ap.add_argument("--index", action="store_true", help="(re)index the [knowledge] folders for search_notes")
     ap.add_argument("--file", "-f", action="append", default=[], metavar="PATH",
                     help="attach a file (PDF, image, text) to the request; repeatable")
     ap.add_argument("--threshold", type=float, help="wake-word threshold (overrides [voice].threshold)")
@@ -2124,6 +2340,8 @@ def main() -> int:
         return voice_debug(cfg, a.device)
     if a.check:
         return check(cfg, voice=a.voice)
+    if a.index:
+        return build_index(cfg)
     if not cfg["llm"]["model"]:
         print(NO_MODEL, file=sys.stderr)
         return 2
