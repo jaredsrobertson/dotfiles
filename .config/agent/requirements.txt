@@ -3,6 +3,7 @@
 # Installed by ~/.config/scripts/setup-agent.sh; re-run it after editing.
 ollama>=0.5
 ddgs>=9                  # web_search tool (DuckDuckGo)
+pypdf>=5                 # read_document: PDF text
 # --- voice (skipped with setup-agent.sh --no-voice) ---
 faster-whisper>=1.1
 piper-tts>=1.9

@@ -27,7 +27,7 @@
 #   --no-check        skip the final `agent --check`
 #
 # Root changes (what sudo is for):
-#   pacman -S --needed: ollama-cuda uv tailscale openssh curl [flatpak] [portaudio]
+#   pacman -S --needed: ollama-cuda uv tailscale openssh curl bubblewrap [flatpak] [portaudio]
 #   /etc/systemd/system/ollama.service.d/override.conf  (generated per GPU)
 #   systemctl enable --now ollama tailscaled
 # =============================================================================
@@ -132,7 +132,7 @@ fi
 # 2. Packages (official repos)
 # =============================================================================
 section "Packages"
-PKGS=(ollama-cuda uv tailscale openssh curl)
+PKGS=(ollama-cuda uv tailscale openssh curl bubblewrap)
 $VOICE  && PKGS+=(portaudio)
 $ALPACA && PKGS+=(flatpak)
 mapfile -t MISSING < <(pacman -T "${PKGS[@]}" 2>/dev/null)
