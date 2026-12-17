@@ -607,9 +607,46 @@ def knowledge_files(cfg: dict, guard: "Guard | None" = None) -> list[Path]:
                     continue
                 if guard and any(fnmatch.fnmatch(str(p), pat) for pat in guard.deny):
                     continue
-                if p.stat().st_size <= 5_000_000:
-                    out.append(p)
+                try:
+                    if p.stat().st_size <= 5_000_000:
+                        out.append(p)
+                except OSError:             # broken symlink, permission
+                    continue
     return sorted(out)
+
+
+def knowledge_report(cfg: dict, guard: "Guard | None" = None) -> str:
+    """Why `agent --index` found nothing: per-folder counts, and a [knowledge]
+    key that TOML put under another table (keys after a [header] belong to it)."""
+    k = cfg.get("knowledge", {})
+    folders = k.get("folders", [])
+    lines = [f"[knowledge].folders as loaded: {folders}", f"extensions: {k.get('extensions')}"]
+    for f in folders:
+        root = xpath(f)
+        if not root.is_dir():
+            lines.append(f"  {f} -> {root}: not a directory")
+        else:
+            n = len(knowledge_files({**cfg, "knowledge": {**k, "folders": [f]}}, guard))
+            lines.append(f"  {f} -> {root}: {n} matching files")
+    local = CFG_DIR / "local.toml"
+    if local.exists():
+        def walk(d, path):
+            for key, v in d.items():
+                if isinstance(v, dict):
+                    yield from walk(v, f"{path}.{key}" if path else key)
+                elif key == "folders" and path != "knowledge":
+                    yield path
+        try:
+            with open(local, "rb") as fh:
+                stray = list(walk(tomllib.load(fh), ""))
+        except Exception as e:
+            stray, lines = [], lines + [f"local.toml does not parse: {e}"]
+        for t in stray:
+            lines.append(f"local.toml has `folders` under [{t}], not [knowledge]: move the line right below a "
+                         "[knowledge] header")
+    if not folders:
+        lines.append("set folders under a [knowledge] header in ~/.config/agent/local.toml")
+    return "\n".join(lines)
 
 
 def chunk_file(p: Path, size: int = 1200) -> list[tuple[int, str]]:
@@ -1278,7 +1315,7 @@ class Tools:
         e = self.emb()
         files = knowledge_files(self.cfg, self.g)
         if not files:
-            return "ERROR: no [knowledge].folders with matching files (set them in local.toml)"
+            return "ERROR: no files to search\n" + knowledge_report(self.cfg, self.g)
         e.index_files(files, limit=int(self.cfg.get("knowledge", {}).get("auto_index_chunks", 300)))
         hits = e.search("file", query, int(self.cfg.get("knowledge", {}).get("top_k", 6)))
         return "\n\n".join(f"{src}:{ln} (match {sc:.2f})\n{t}" for sc, src, ln, t in hits) or "no matches"
@@ -2283,9 +2320,10 @@ def build_index(cfg: dict) -> int:
     if not e.on:
         print("set [embeddings].model in ~/.config/agent/local.toml (an embedding model you pulled)", file=sys.stderr)
         return 2
-    files = knowledge_files(cfg, Guard(cfg, lambda s: False))
+    guard = Guard(cfg, lambda s: False)
+    files = knowledge_files(cfg, guard)
     if not files:
-        print("no files: set [knowledge].folders (and extensions) in ~/.config/agent/local.toml", file=sys.stderr)
+        print("no files to index\n" + knowledge_report(cfg, guard), file=sys.stderr)
         return 2
     t = time.time()
     n, chunks = e.index_files(files, note=lambda m: print(f"\r\033[K{m}"[:160], end="", file=sys.stderr, flush=True))
