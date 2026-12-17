@@ -326,7 +326,8 @@ def tool_list(cfg: dict, exclude=()) -> list:
         off.add("shell")
     if not (cfg.get("embeddings", {}).get("model") and cfg.get("knowledge", {}).get("folders")):
         off.add("search_notes")
-    return [t for t in TOOLS if t["function"]["name"] not in off]
+    hub = mcp_hub(cfg)
+    return [t for t in TOOLS if t["function"]["name"] not in off] + (hub.schemas() if hub else [])
 
 
 SESSION_KEYS = ("WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
@@ -636,6 +637,159 @@ def chunk_file(p: Path, size: int = 1200) -> list[tuple[int, str]]:
     return [(ln, f"{p.name}: {t}") for ln, t in chunks]
 
 
+# =============================================================================
+# MCP client: stdio servers from [mcp.servers.*]; only enabled ones load
+# =============================================================================
+MCP_PROTOCOL = "2025-06-18"
+
+
+class McpServer:
+    """One stdio MCP server: newline-delimited JSON-RPC over the child's
+    stdin/stdout. Synchronous; a reader thread routes responses by id."""
+
+    def __init__(self, name: str, spec: dict):
+        import queue
+        import threading
+        self.name, self.spec = name, spec
+        self.timeout = float(spec.get("timeout", 60))
+        argv = [os.path.expanduser(str(x)) for x in [spec["command"], *spec.get("args", [])]]
+        env = {**os.environ, **{k: str(v) for k, v in spec.get("env", {}).items()}}
+        logdir = xpath("~/.local/state/agent")
+        logdir.mkdir(parents=True, exist_ok=True)
+        logf = open(logdir / f"mcp-{name}.log", "ab")
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logf,
+                                     env=env, cwd=HOME, start_new_session=True)
+        self.lock, self.next_id, self.waiting = threading.Lock(), 0, {}
+        self.queue = queue
+        threading.Thread(target=self._read, daemon=True).start()
+        self.request("initialize", {"protocolVersion": MCP_PROTOCOL, "capabilities": {},
+                                    "clientInfo": {"name": "dotfiles-agent", "version": "1"}})
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.tools, cursor = [], None
+        while True:
+            r = self.request("tools/list", {"cursor": cursor} if cursor else {})
+            self.tools += r.get("tools", [])
+            cursor = r.get("nextCursor")
+            if not cursor:
+                break
+
+    def _send(self, msg: dict):
+        with self.lock:
+            self.proc.stdin.write((json.dumps(msg) + "\n").encode())
+            self.proc.stdin.flush()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if "method" in msg and "id" in msg:      # server -> client request (ping, roots, sampling)
+                reply = {"result": {}} if msg["method"] == "ping" else \
+                    {"error": {"code": -32601, "message": "not supported by this client"}}
+                self._send({"jsonrpc": "2.0", "id": msg["id"], **reply})
+            elif "id" in msg and msg["id"] in self.waiting:
+                self.waiting[msg["id"]].put(msg)
+        for q in list(self.waiting.values()):          # server exited
+            q.put({"error": {"message": f"server exited ({self.proc.poll()})"}})
+
+    def request(self, method: str, params: dict, timeout: float | None = None) -> dict:
+        with self.lock:
+            self.next_id += 1
+            rid = self.next_id
+        q = self.waiting[rid] = self.queue.Queue()
+        try:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"server exited ({self.proc.returncode}); see mcp-{self.name}.log")
+            self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+            end = time.time() + (timeout or self.timeout)
+            while True:
+                try:
+                    msg = q.get(timeout=0.5)
+                    break
+                except self.queue.Empty:
+                    if self.proc.poll() is not None:
+                        raise RuntimeError(f"server exited ({self.proc.returncode}); see mcp-{self.name}.log")
+                    if time.time() > end:
+                        self._send({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                                    "params": {"requestId": rid, "reason": "timeout"}})
+                        raise RuntimeError(f"{method} timed out")
+        finally:
+            self.waiting.pop(rid, None)
+        if "error" in msg:
+            raise RuntimeError(msg["error"].get("message", str(msg["error"])))
+        return msg.get("result", {})
+
+    def call(self, tool: str, args: dict) -> str:
+        r = self.request("tools/call", {"name": tool, "arguments": args})
+        out = []
+        for c in r.get("content", []):
+            if c.get("type") == "text":
+                out.append(c["text"])
+            elif c.get("type") == "resource":
+                out.append(c.get("resource", {}).get("text") or f"[resource {c.get('resource', {}).get('uri')}]")
+            else:
+                out.append(f"[{c.get('type')} content]")
+        if not out and r.get("structuredContent") is not None:
+            out.append(json.dumps(r["structuredContent"]))
+        text = "\n".join(out) or "(no output)"
+        return f"ERROR: {text}" if r.get("isError") else text
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(3)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+
+class Mcp:
+    """Enabled servers, started once per process (the voice loop keeps them).
+    Each tool is offered as mcp_<server>_<tool>; [mcp.servers.X].tools limits
+    which (small models get lost in long tool lists)."""
+
+    def __init__(self, cfg: dict):
+        self.servers, self.tools, self.errors = {}, {}, {}
+        for name, spec in cfg.get("mcp", {}).get("servers", {}).items():
+            if not spec.get("enabled", False) or not spec.get("command"):
+                continue
+            try:
+                s = McpServer(name, spec)
+            except Exception as e:
+                self.errors[name] = str(e)
+                print(f"\033[2m[mcp] {name}: {e}\033[0m", file=sys.stderr)
+                continue
+            self.servers[name] = s
+            allow = set(spec.get("tools", []))
+            for t in s.tools:
+                if allow and t["name"] not in allow:
+                    continue
+                full = re.sub(r"[^A-Za-z0-9_]", "_", f"mcp_{name}_{t['name']}")[:64]
+                self.tools[full] = (s, t)
+        atexit.register(self.close)
+
+    def schemas(self) -> list:
+        return [{"type": "function", "function": {
+            "name": full, "description": f"[{s.name} MCP] " + (t.get("description") or "")[:600],
+            "parameters": t.get("inputSchema") or {"type": "object", "properties": {}}}}
+            for full, (s, t) in self.tools.items()]
+
+    def close(self):
+        for s in self.servers.values():
+            s.close()
+
+
+_MCP = None
+
+
+def mcp_hub(cfg: dict) -> "Mcp | None":
+    global _MCP
+    if _MCP is None and any(s.get("enabled") for s in cfg.get("mcp", {}).get("servers", {}).values()):
+        _MCP = Mcp(cfg)
+    return _MCP
+
+
 GAMING_FLAG = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "gaming-mode"   # power-mode.sh
 
 
@@ -666,6 +820,8 @@ class Tools:
 
     def dispatch(self, name: str, args: dict) -> str:
         fn = getattr(self, f"t_{name}", None)
+        if fn is None and name.startswith("mcp_") and (hub := mcp_hub(self.cfg)) and name in hub.tools:
+            fn = functools.partial(self._mcp, *hub.tools[name])
         if getattr(self, "claude_failed", None) and name in self.WRITE_TOOLS:
             out = (f"REFUSED: claude_code failed this turn ({self.claude_failed}). Do not do the job with "
                    "other tools: tell the user why Claude Code could not run.")
@@ -686,6 +842,12 @@ class Tools:
             self.claude_failed = out.splitlines()[0][:200]
         self.log.write(tool=name, args=args, status=status, output=out)
         return clip(out)
+
+    def _mcp(self, server: "McpServer", tool: dict, **args) -> str:
+        if server.spec.get("confirm", True) and not self.g.ask(
+                f"MCP {server.name}.{tool['name']}\n{json.dumps(args, indent=1)[:1500]}"):
+            raise Refused("user declined")
+        return server.call(tool["name"], args)
 
     # --- files ---------------------------------------------------------------
     def t_read_file(self, path):
@@ -2132,6 +2294,29 @@ def build_index(cfg: dict) -> int:
     return 0
 
 
+def list_mcp(cfg: dict) -> int:
+    servers = cfg.get("mcp", {}).get("servers", {})
+    if not servers:
+        print("no servers: add [mcp.servers.NAME] tables to ~/.config/agent/local.toml")
+        return 2
+    hub = mcp_hub(cfg)
+    for name, spec in servers.items():
+        if not spec.get("enabled"):
+            print(f"{name}: disabled")
+        elif hub and name in hub.servers:
+            s = hub.servers[name]
+            allow = set(spec.get("tools", []))
+            print(f"{name}: {len(s.tools)} tools" + (f", {len(allow)} offered" if allow else "")
+                  + (", confirm each call" if spec.get("confirm", True) else ""))
+            for t in s.tools:
+                mark = "+" if not allow or t["name"] in allow else " "
+                desc = (t.get("description") or "").strip().splitlines()
+                print(f"  {mark} {t['name']}: {desc[0][:90] if desc else ''}")
+        else:
+            print(f"{name}: FAILED: {hub.errors.get(name) if hub else '?'} (log ~/.local/state/agent/mcp-{name}.log)")
+    return 0
+
+
 def list_models(cfg: dict) -> int:
     import ollama
     models = ollama.Client(host=cfg["llm"]["host"]).list().models
@@ -2316,6 +2501,7 @@ def main() -> int:
     ap.add_argument("--devices", action="store_true", help="list audio input devices")
     ap.add_argument("--device", help="input device number or name (overrides [voice].input_device)")
     ap.add_argument("--ptt", action="store_true", help="push-to-talk: wake the running --voice loop")
+    ap.add_argument("--mcp", action="store_true", help="start the enabled MCP servers and list their tools")
     ap.add_argument("--index", action="store_true", help="(re)index the [knowledge] folders for search_notes")
     ap.add_argument("--file", "-f", action="append", default=[], metavar="PATH",
                     help="attach a file (PDF, image, text) to the request; repeatable")
@@ -2342,6 +2528,8 @@ def main() -> int:
         return check(cfg, voice=a.voice)
     if a.index:
         return build_index(cfg)
+    if a.mcp:
+        return list_mcp(cfg)
     if not cfg["llm"]["model"]:
         print(NO_MODEL, file=sys.stderr)
         return 2
