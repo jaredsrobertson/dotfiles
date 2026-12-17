@@ -987,13 +987,56 @@ def tts_engine(v: dict) -> str:
     return e
 
 
+BUILTIN_WAKE_WORDS = ("hey_jarvis", "alexa", "hey_mycroft", "hey_rhasspy")
+
+
+class WakeWord:
+    """[voice].wake_word: an openWakeWord pre-trained name (hey_jarvis, alexa,
+    hey_mycroft, hey_rhasspy) or a path to a custom .onnx model (~ expands),
+    e.g. one from the home-assistant-wakewords-collection. The older key
+    `wakeword` still works. [voice].wake_phrase overrides the spoken/printed
+    name (default: from the model name, "hey_jarvis_v0.1" -> "hey jarvis")."""
+
+    def __init__(self, v: dict):
+        name = str(v.get("wake_word") or "").strip()
+        legacy = str(v.get("wakeword") or "").strip()
+        if legacy and (not name or name == "hey_jarvis"):   # old local.toml key wins over the default
+            name = legacy
+        name = name or "hey_jarvis"
+        self.custom = "/" in name or name.startswith("~") or name.lower().endswith((".onnx", ".tflite"))
+        if self.custom:
+            self.path = Path(os.path.expanduser(name))
+            if self.path.suffix.lower() != ".onnx":
+                raise RuntimeError(f"[voice].wake_word {name!r}: only .onnx models are supported")
+            self.model = str(self.path)
+            stem = self.path.stem
+        else:
+            self.path, self.model, stem = None, name, name
+        stem = re.sub(r"_v\d+(\.\d+)*$", "", stem)          # hey_jarvis_v0.1 -> hey_jarvis
+        self.phrase = str(v.get("wake_phrase") or "").strip() or stem.replace("_", " ").replace("-", " ")
+
+    def missing(self) -> str | None:
+        if self.custom:
+            return None if self.path.is_file() else f"wake word file {self.path} (put the .onnx there)"
+        import openwakeword
+        ww_dir = Path(openwakeword.__file__).parent / "resources/models"
+        return None if list(ww_dir.glob(f"{self.model}*.onnx")) else f"wake word {self.model}"
+
+    def load(self):
+        from openwakeword.model import Model
+        if self.custom and not self.path.is_file():
+            raise RuntimeError(f"wake word file not found: {self.path}")
+        return Model(wakeword_models=[self.model], inference_framework="onnx")
+
+    def __str__(self):
+        return f"'{self.phrase}'" + (f" ({self.path})" if self.custom else "")
+
+
 def voice_missing(cfg: dict) -> list[str]:
     """Voice model files not on disk yet (nothing is downloaded implicitly)."""
-    import openwakeword
     v, missing = cfg["voice"], []
-    ww_dir = Path(openwakeword.__file__).parent / "resources/models"
-    if not list(ww_dir.glob(f"{v['wakeword']}*.onnx")):
-        missing.append(f"wake word {v['wakeword']}")
+    if m := WakeWord(v).missing():
+        missing.append(m)
     if tts_engine(v) == "kokoro":
         for f in (v["kokoro_model"], KOKORO_VOICES):
             if not (VOICE_DATA / "kokoro" / f).exists():
@@ -1029,8 +1072,12 @@ def fetch_voice(cfg: dict) -> int:
     from faster_whisper import download_model
     from openwakeword.utils import download_models
     v = cfg["voice"]
-    print(f"wake word: {v['wakeword']}")
-    download_models(model_names=[v["wakeword"]])
+    ww = WakeWord(v)
+    if ww.custom:
+        print(f"wake word: custom file {ww.path}, nothing to download")
+    else:
+        print(f"wake word: {ww.model}")
+        download_models(model_names=[ww.model])
     print(f"Whisper: {v['stt_model']}")
     download_model(v["stt_model"], cache_dir=str(VOICE_DATA / "whisper"))
     rc = 0
@@ -1138,15 +1185,15 @@ def list_inputs():
 def voice_debug(cfg: dict, device=None) -> int:
     """Wake-word only: live mic level + score. No Whisper/Piper/LLM needed."""
     import numpy as np
-    from openwakeword.model import Model
     v = cfg["voice"]
     list_inputs()
     mic = Mic(v, device)
-    ww = Model(wakeword_models=[v["wakeword"]], inference_framework="onnx")
+    wake = WakeWord(v)
+    ww = wake.load()
     from openwakeword.vad import VAD
     vad = VAD()
     thr = v["threshold"]
-    print(f"\nusing {mic.describe()}\nwake word '{v['wakeword']}', threshold {thr}. "
+    print(f"\nusing {mic.describe()}\nwake word {wake}, threshold {thr}. "
           f"Say it a few times, then talk: 'speech' should pass {v.get('vad_on', 0.5)} while you speak. Ctrl-C to stop.\n")
     peak, quiet_s = 0.0, 0.0
     for frame, score in wake_scores(ww, mic):  # until Ctrl-C
@@ -1360,7 +1407,6 @@ class Voice:
 
         import numpy as np
         import sounddevice as sd
-        from openwakeword.model import Model
 
         missing = voice_missing(cfg)
         if missing:
@@ -1369,7 +1415,8 @@ class Voice:
         self.np, self.sd, self.v = np, sd, cfg["voice"]
         self.mic = Mic(self.v, device)
         self.out_dev = self.v["output_device"] or None
-        self.ww = Model(wakeword_models=[self.v["wakeword"]], inference_framework="onnx")
+        self.wake = WakeWord(self.v)
+        self.ww = self.wake.load()
         from openwakeword.vad import VAD
         self.vad = VAD()
         self.hotwords = hotwords(cfg) or None
@@ -1655,7 +1702,7 @@ def run_once(agent: Agent, text: str) -> int:
 
 def voice_loop(cfg: dict, voice: Voice, agent: Agent, log: ActionLog) -> int:
     v = cfg["voice"]
-    wake = v["wakeword"].replace("_", " ")
+    wake = voice.wake.phrase
     follow_s = float(v.get("follow_up_s", 0))
     voice.start()
     print(f"[voice] mic {voice.mic.describe()}\n[voice] listening for '{wake}' or push-to-talk "

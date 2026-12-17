@@ -109,7 +109,12 @@ connect_timeout = 8
 [voice]
 # Voice models are fetched only by `agent --fetch-voice` (you run it): the
 # wake word, stt_model and the voice of tts_engine. Change one, run it again.
-wakeword   = "hey_jarvis"       # openWakeWord pre-trained model name
+# Wake word: a built-in openWakeWord name (hey_jarvis, alexa, hey_mycroft,
+# hey_rhasspy) or the path to a custom .onnx model (~ ok), e.g. from the
+# home-assistant-wakewords-collection kept in ~/.local/share/agent/wakewords/.
+# Custom files are never downloaded; --fetch-voice only fetches built-ins.
+wake_word   = "hey_jarvis"
+wake_phrase = ""                # name shown/spoken; empty: from the model name
 threshold  = 0.5
 # faster-whisper model. Bigger = better accuracy, more VRAM, slower:
 #   small.en (~0.5 GB VRAM), distil-large-v3 (~1.5 GB, English),
@@ -143,7 +148,7 @@ vad_on     = 0.5                # Silero speech prob that starts recording (see 
 vad_off    = 0.3                # below this counts as silence
 max_record_s = 20
 follow_up_s  = 5                # after a reply, listen this long without the wake word (0: off)
-barge_in     = true             # wake word while it talks/thinks stops it ("hey jarvis, stop")
+barge_in     = true             # wake word while it talks/thinks stops it ("<wake word>, stop")
 # Mic of the machine running the agent (over SSH: the remote machine's mic).
 # `agent --devices` lists inputs; `agent --voice-debug` shows level + score.
 # Per machine in local.toml.
