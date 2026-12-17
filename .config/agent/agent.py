@@ -298,16 +298,25 @@ TOOLS = [
     _fn("read_document", "Read a file the user points to: PDF (text), image (described or answered by the vision "
         "model, OCR fallback), or text/code. Optional `question` focuses the image description.",
         {"path": S, "question": S}, ["path"]),
+    _fn("research", "Research a question on the web: several searches, reads the top pages, returns an answer "
+        "with numbered citations and the source list. Slower than web_search (~30-60 s); use it when the user "
+        "asks to research/compare/look into something, or a quick search is not enough.",
+        {"question": S}, ["question"]),
+    _fn("delegate", "Hand a self-contained sub-task to a helper agent with a fresh, empty context and the same "
+        "tools (except delegate). Use for big or noisy jobs (read many files, long research, step-by-step "
+        "investigation) so this conversation stays short. The task must include every detail the helper needs; "
+        "it returns the helper's final answer.",
+        {"task": {"type": "string", "description": "complete instructions and what to report back"}}, ["task"]),
     _fn("web_search", "Search the web (DuckDuckGo). Returns titles, URLs and snippets. For facts that may be "
         "recent or that you don't know.",
         {"query": S}, ["query"]),
 ]
 
 
-def tool_list(cfg: dict) -> list:
-    off = set()
+def tool_list(cfg: dict, exclude=()) -> list:
+    off = set(exclude)
     if not cfg.get("web", {}).get("search", True):
-        off.add("web_search")
+        off |= {"web_search", "research"}
     if not cfg.get("shell", {}).get("enabled", True):
         off.add("shell")
     return [t for t in TOOLS if t["function"]["name"] not in off]
@@ -394,6 +403,82 @@ def sandbox_prelude(sb: dict) -> str:
     cpu = int(sb.get("timeout", 30))
     return (f"import resource as _r\n_r.setrlimit(_r.RLIMIT_AS, ({mem}, {mem}))\n"
             f"_r.setrlimit(_r.RLIMIT_CPU, ({cpu}, {cpu}))\ndel _r\n")
+
+
+def fetch_text(url: str, limit: int, timeout: float = 10) -> str:
+    """Readable text of a web page (HTML only), at most `limit` chars."""
+    import urllib.request
+    from urllib.parse import urlsplit
+    if urlsplit(url).scheme not in ("http", "https"):
+        return ""
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) local-agent"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        if "html" not in (r.headers.get("Content-Type") or "html"):
+            return ""
+        raw = r.read(3_000_000)
+        charset = r.headers.get_content_charset() or "utf-8"
+    import lxml.html  # ddgs dependency
+    doc = lxml.html.fromstring(raw.decode(charset, errors="replace"))
+    for bad in doc.xpath("//script|//style|//noscript|//nav|//footer|//header|//form|//aside"):
+        bad.drop_tree()
+    main = doc.xpath("//article|//main") or [doc]
+    text = " ".join(main[0].text_content().split())
+    return text[:limit]
+
+
+def llm_once(cfg: dict, system: str, user: str, model: str | None = None) -> str:
+    """One model call with a fresh context (no tools, no history)."""
+    import ollama
+    llm = cfg["llm"]
+    r = ollama.Client(host=llm["host"]).chat(model=model or llm["model"], think=False, options=llm_options(cfg),
+                                             messages=[{"role": "system", "content": system},
+                                                       {"role": "user", "content": user}])
+    return (r.message.content or "").strip()
+
+
+def research(cfg: dict, question: str, note=lambda m: None) -> str:
+    """Research mode: model writes queries -> DuckDuckGo -> read top pages ->
+    model answers from those pages only, citing [n]. Each model call starts
+    fresh, so the conversation's context isn't filled with page text."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ddgs import DDGS
+    rc = cfg.get("research", {})
+    nq, npages, per = int(rc.get("queries", 3)), int(rc.get("pages", 5)), int(rc.get("chars_per_page", 4000))
+    qs = llm_once(cfg, "Write web search queries. Output only the queries, one per line, no numbering.",
+                  f"Up to {nq} different short search queries to research: {question}")
+    queries = [q.strip(" -*\"'0123456789.") for q in qs.splitlines() if q.strip()][:nq] or [question]
+    note("queries: " + " | ".join(queries))
+    hits, seen = [], set()
+    for q in queries:
+        try:
+            for r in DDGS().text(q, max_results=6):
+                url = r.get("href", "")
+                if url and url not in seen:
+                    seen.add(url)
+                    hits.append(r)
+        except Exception as e:
+            note(f"search failed for {q!r}: {e}")
+    if not hits:
+        return "ERROR: no search results"
+
+    def grab(r):
+        try:
+            return r, fetch_text(r["href"], per)
+        except Exception:
+            return r, ""
+    with ThreadPoolExecutor(max_workers=6) as ex:     # network only; the GPU sees one call at a time
+        pages = [(r, t) for r, t in ex.map(grab, hits[: npages * 2]) if len(t) > 300][:npages]
+    if not pages:   # sites blocked/JS-only: fall back to the search snippets
+        pages = [(r, r.get("body", "")) for r in hits[:npages]]
+    note(f"read {len(pages)} pages")
+    src = "\n\n".join(f"[{i}] {r.get('title', '')} ({r['href']})\n{t}" for i, (r, t) in enumerate(pages, 1))
+    answer = llm_once(cfg, (
+        "Answer the question using only the numbered sources. Cite every claim like [1] or [2][3]. If the "
+        "sources disagree, say so; if they don't answer it, say what is missing. Be concise."),
+        f"Question: {question}\n\nSources:\n{src}")
+    refs = "\n".join(f"[{i}] {r.get('title', '')} - {r['href']}" for i, (r, _) in enumerate(pages, 1))
+    return f"{answer}\n\nSources:\n{refs}"
 
 
 GAMING_FLAG = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "gaming-mode"   # power-mode.sh
@@ -867,6 +952,31 @@ class Tools:
         return "\n\n".join(f"{r.get('title', '')}\n{r.get('href', '')}\n{r.get('body', '')}" for r in res) \
             or "no results"
 
+    # --- research, sub-agents -------------------------------------------------------
+    def t_research(self, question):
+        return research(self.cfg, question, note=lambda m: print(f"\033[2m  · research: {m}\033[0m",
+                                                                  file=sys.stderr))
+
+    def t_delegate(self, task):
+        parent = getattr(self, "agent", None)
+        sub = Agent(self.cfg, self, system=SUB_SYSTEM.format(base=system_prompt(self.cfg)), exclude=("delegate",))
+        if parent is not None:
+            sub.cancel = parent.cancel          # barge-in stops the helper too
+        on_tool = getattr(self, "on_tool", None)
+
+        def sub_tool(name, args, result=None):
+            if on_tool:
+                on_tool(f"sub:{name}", args, result=result)
+
+        saved = (self.claude_failed, self.end_turn, getattr(self, "agent", None), on_tool)
+        steps = int(self.cfg.get("subagents", {}).get("max_steps", 15))
+        try:
+            sub.cfg = {**self.cfg, "llm": {**self.cfg["llm"], "max_steps": steps}}
+            reply = sub.ask(task, on_tool=sub_tool)
+        finally:
+            self.claude_failed, self.end_turn, self.agent, self.on_tool = saved
+        return f"[helper agent's answer]\n{reply}"
+
     # --- Claude Code -----------------------------------------------------------
     def t_claude_code(self, task, workdir):
         c = self.cfg["claude"]
@@ -915,6 +1025,8 @@ Rules:
   theme ({themes}), desktop for workspaces/volume/brightness/power mode/window transparency/lock, look_at_screen for what's on
   screen, timer for reminders ("remind me in 10 minutes to ..."). {web}
 - memory: save only lasting facts or preferences the user wants remembered.
+- research for "research / look into / compare" questions (slow, cited); delegate big multi-step side jobs
+  to a helper agent so this conversation stays short. Pass on research citations when the user reads them.
 - python: any calculation, unit/date math or data crunching: compute it, never guess numbers.
 - read_document: files the user mentions (PDF, image, text); [Attached: path] in a message means read it.
 - Replies may be spoken aloud: short, plain sentences, no markdown, no lists or code blocks unless asked.
@@ -965,6 +1077,11 @@ def system_prompt(cfg: dict) -> str:
                          now=dt.datetime.now().strftime("%A %Y-%m-%d %H:%M"))
 
 
+SUB_SYSTEM = """{base}
+
+You are a helper agent: the main agent handed you one task. Do it with tools, then reply with a complete,
+self-contained report of the result (facts, file paths, numbers, what failed). Do not ask questions back."""
+
 CHAT_SYSTEM = "You are a helpful assistant running locally. Be concise."
 
 
@@ -976,16 +1093,19 @@ def llm_options(cfg: dict) -> dict:
 class Agent:
     """tools=None: plain chat (no tools). Replies stream to on_text."""
 
-    def __init__(self, cfg: dict, tools: Tools | None):
+    def __init__(self, cfg: dict, tools: Tools | None, system: str | None = None, exclude=()):
         import threading
 
         import ollama  # venv dependency
         self.cfg, self.tools = cfg, tools
+        self.system_text, self.exclude = system, tuple(exclude)
         self.client = ollama.Client(host=cfg["llm"]["host"])
         self.cancel = threading.Event()   # set by voice barge-in: stop after the current chunk/tool
         self.reset()
 
     def _system(self) -> dict:
+        if self.system_text:
+            return {"role": "system", "content": self.system_text}
         return {"role": "system", "content": system_prompt(self.cfg) if self.tools else CHAT_SYSTEM}
 
     def reset(self):
@@ -1009,12 +1129,14 @@ class Agent:
         self._trim()
         if self.tools is not None:
             self.tools.new_turn()
-        tools = tool_list(self.cfg) if self.tools is not None else None
+            self.tools.agent, self.tools.on_tool = self, on_tool     # for delegate
+        tools = tool_list(self.cfg, self.exclude) if self.tools is not None else None
         nudged = False
         # Plan + self-check, only for multi-step requests: a planning hint now,
         # and before the answer one check round ("is every part done?"). The
         # first answer is not streamed then, so nothing is said twice.
-        check = bool(tools) and self.cfg.get("agent", {}).get("self_check", True) and multi_step(text)
+        check = (bool(tools) and self.system_text is None            # not in helper agents
+                 and self.cfg.get("agent", {}).get("self_check", True) and multi_step(text))
         if check:
             self.messages[-1]["content"] = (text + "\n\n(This request has several parts. Plan them, then do every "
                                             "part with tools before you answer.)")

@@ -96,6 +96,19 @@ browser = "env MOZ_APP_REMOTINGNAME=zen-default zen-browser"
 search = true
 search_results = 5
 
+[research]
+# research tool: the model writes `queries` searches, the top `pages` pages
+# are read (`chars_per_page` each), then a fresh model call answers with [n]
+# citations. More pages = better answers, more context (num_ctx) needed.
+queries = 3
+pages   = 5
+chars_per_page = 4000
+
+[subagents]
+# delegate tool: a helper agent with an empty context and the same tools
+# (except delegate). Runs on the same model, one at a time.
+max_steps = 15
+
 [memory]
 # memory tool: notes the agent keeps (one "- fact" per line, edit by hand too).
 # Put in every system prompt, newest first, up to max_chars.
