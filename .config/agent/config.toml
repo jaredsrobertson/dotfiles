@@ -142,6 +142,8 @@ tts_voice    = "en_US-lessac-medium"
 kokoro_model = "kokoro-v1.0.int8.onnx"
 kokoro_voice = "af_heart"
 tts_speed    = 1.0              # >1 faster
+tts_effect   = "none"           # none | robot (ring mod, classic robot) | retro (8-bit telephone)
+tts_effect_strength = 0.5       # 0..1 mix with the clean voice; higher = stronger, less clear
 
 silence_ms = 900                # end of request after this long without speech
 vad_on     = 0.5                # Silero speech prob that starts recording (see agent --voice-debug "speech")
